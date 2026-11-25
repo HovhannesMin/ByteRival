@@ -7,7 +7,8 @@ import { Server } from 'socket.io'
 import { z } from 'zod'
 import { openDatabase, Problem } from './db'
 import { GameEngine } from './game'
-import { body, buildApi, media, roomToken, signedIn, validOrigin } from './http'
+import { body, buildApi, media, roomToken, signedIn } from './http'
+import { allowedRoomRequest } from './socket-security'
 import { gameIdSchema, identifiers } from '../shared/model'
 
 const production = process.env.NODE_ENV === 'production'
@@ -55,13 +56,7 @@ const io = new Server(server, {
   maxHttpBufferSize: 8192,
   connectTimeout: 8000,
   allowRequest: (req, callback) => {
-    // Same-origin polling sends no Origin on the first GET. Socket middleware
-    // independently verifies the room, role, and cookie before subscribing.
-    const origin = req.headers.origin
-    const allowed = origin
-      ? validOrigin(origin, req.headers.host)
-      : req.headers['sec-fetch-site'] === 'same-origin' && !req.url?.includes('transport=websocket')
-    callback(null, allowed)
+    callback(null, allowedRoomRequest(req))
   },
 })
 const errorMessage = (error: unknown) =>

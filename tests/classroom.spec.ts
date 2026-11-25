@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { networkInterfaces } from 'node:os'
 import { io, type Socket } from 'socket.io-client'
 import {
   scoreAnswer,
@@ -14,6 +15,11 @@ import {
 } from '../shared/model'
 
 const origin = 'http://localhost:54173'
+const lanAddress = Object.values(networkInterfaces())
+  .flat()
+  .find((a) => a?.family === 'IPv4' && !a.internal)?.address
+if (!lanAddress) throw new Error('The classroom regression requires a LAN interface.')
+const lanOrigin = `http://${lanAddress}:54173`
 const headers = { Origin: origin }
 const quizName = 'Browser verification quiz'
 const questionText = 'What does a transaction guarantee?'
@@ -95,8 +101,8 @@ async function expectSocketError(socket: Socket, expected: RegExp) {
     socket.close()
   }
 }
-async function joinPlayer(page: Page, pin: string, code: string) {
-  await page.goto(`/join?pin=${pin}`)
+async function joinPlayer(page: Page, pin: string, code: string, base = origin) {
+  await page.goto(`${base}/join?pin=${pin}`)
   await page.getByLabel('Student access code').fill(code)
   await page.getByRole('button', { name: 'Join game' }).click()
   await expect(page.getByRole('heading', { name: 'Waiting for the lecturer' })).toBeVisible()
@@ -272,7 +278,9 @@ test('one lecturer and five students complete a persistent ranked game', async (
       data: { pin, code: outsideStudent.code },
     })
     expect(wrongGroup.status()).toBe(403)
-    await Promise.all(pages.map((page, i) => joinPlayer(page, pin, codes[i])))
+    await Promise.all(
+      pages.map((page, i) => joinPlayer(page, pin, codes[i], i === 4 ? lanOrigin : origin)),
+    )
     await expect(host.getByText('5 connected')).toBeVisible()
     await expect(host.locator('.player-chip img')).toHaveCount(5)
     await expectNoOverflow(pages[0])

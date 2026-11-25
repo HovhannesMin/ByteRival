@@ -14,7 +14,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'PORT=54171 WEB_PORT=54173 npm exec -- vite --host 127.0.0.1',
+    command: 'PORT=54171 WEB_PORT=54173 npm exec -- vite --host 0.0.0.0',
     url: 'http://localhost:54173',
     reuseExistingServer: false,
     timeout: 30_000,

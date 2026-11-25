@@ -24,3 +24,10 @@ Updated 2026-11-25.
 - Local app only. No public hosting was provisioned.
 - A separate physical classroom device and its Wi-Fi policies still need an on-site check. For remote classrooms follow the HTTPS guide. PostgreSQL and multi-instance serving need the port and acceptance tests in DEPLOYMENT.md.
 - Kahoot’s public join page and support docs were reviewed. Its creator required sign-in and no authorized demonstration PIN was provided. QuizArena’s own classroom workflow was tested directly.
+
+## LAN reconnection fix
+
+- Reproduced an offline student after successful joining when Chrome used the HTTP LAN address. The first Socket.IO polling request omitted both Origin and Sec-Fetch-Site and was incorrectly rejected.
+- Allowed development polling GET handshakes with absent fetch metadata. Cookie-based room authorization still verifies every connection. Foreign origins, explicit cross-site requests and originless direct WebSockets remain rejected. Production checks retain their configured HTTPS behavior.
+- The classroom browser regression now sends one of five students through the actual LAN IPv4 origin. It failed before the fix and passed afterward through gameplay, scoring, podium and result persistence. Four handshake unit tests passed, alongside the nine existing tests, type checking, lint and production build.
+- Restarted the local services with this fix. Existing room and participant records are preserved.
