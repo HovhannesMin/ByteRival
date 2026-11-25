@@ -2,7 +2,7 @@ import { useTranslation } from './i18n'
 import { useState } from 'react'
 import { ChevronRight, Download, Radio, Trophy } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { type SessionReport, type SessionSummary } from '../shared/model'
+import { type SessionReport, type SessionSummary, type Student } from '../shared/model'
 import { api, date, number, percent } from './api'
 import { SessionRows } from './admin'
 import { Analytics, BarChart } from './academy'
@@ -145,6 +145,7 @@ export function ReportPage() {
   const { refresh } = useWorkspace()
   const result = useResource<SessionReport>(`/reports/${id}`)
   const [eligibility, setEligibility] = useState(false)
+  const [linking, setLinking] = useState<string | null>(null)
   const [error, setError] = useState('')
   if (!result.data)
     return result.error ? (
@@ -153,6 +154,7 @@ export function ReportPage() {
       <p role="status">{t('Loading session report…')}</p>
     )
   const { session, rankings, questions, answers } = result.data
+  const linkingResult = rankings.find((row) => row.id === linking)
   const lowest = rankings.at(-1)?.score ?? 0
   const highest = rankings[0]?.score ?? 0
   const difficult = [...questions]
@@ -225,7 +227,8 @@ export function ReportPage() {
             <thead>
               <tr>
                 <th>{t('Rank')}</th>
-                <th>{t('Student')}</th>
+                <th>{t('Player')}</th>
+                <th>{t('Student profile')}</th>
                 <th>{t('Score')}</th>
                 <th>{t('Correct')}</th>
                 <th>{t('Answered')}</th>
@@ -239,8 +242,30 @@ export function ReportPage() {
                   <td>
                     <span className="table-person">
                       <Avatar value={r.avatar} size={38} />
-                      {r.student ? <Link to={`/students/${r.student}`}>{r.name}</Link> : r.name}
+                      {r.name}
                     </span>
+                  </td>
+                  <td>
+                    <div className="result-student">
+                      {r.student && (
+                        <Link to={`/students/${r.student}`}>
+                          {r.linkedStudentName ?? t('Verified profile')}
+                        </Link>
+                      )}
+                      {(!r.student || r.linkedStudentName !== null) && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => setLinking(r.id)}
+                          aria-label={t(
+                            r.student ? 'Change student for {0}' : 'Link {0} to a student',
+                            r.name,
+                          )}
+                        >
+                          {r.student ? t('Change link') : t('Link to student')}
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td>{number(r.score)}</td>
                   <td>{r.correct}</td>
@@ -331,6 +356,19 @@ export function ReportPage() {
           </table>
         </div>
       </section>
+      {linkingResult && (
+        <LinkStudentResult
+          key={linkingResult.id}
+          report={result.data}
+          participant={linkingResult}
+          close={() => setLinking(null)}
+          saved={() => {
+            setLinking(null)
+            result.refresh()
+            refresh()
+          }}
+        />
+      )}
       {eligibility && (
         <Modal
           title={session.invalidated ? t('Restore ranked eligibility') : t('Exclude ranked session')}
@@ -370,5 +408,105 @@ export function ReportPage() {
         </Modal>
       )}
     </>
+  )
+}
+
+function LinkStudentResult({
+  report,
+  participant,
+  close,
+  saved,
+}: {
+  report: SessionReport
+  participant: SessionReport['rankings'][number]
+  close: () => void
+  saved: () => void
+}) {
+  const { t } = useTranslation()
+  const roster = useResource<{ students: Student[] }>(`/groups/${report.session.group_id}`)
+  const [selected, setSelected] = useState(participant.student ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const occupied = new Set(
+    report.rankings.filter((row) => row.id !== participant.id).map((row) => row.student),
+  )
+  const available =
+    roster.data?.students.filter(
+      (student) => !student.archived && !student.membership_archived && !occupied.has(student.id),
+    ) ?? []
+
+  async function saveLink(studentId: string | null) {
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/reports/${report.session.id}/participants/${participant.id}/student`, 'PUT', {
+        studentId,
+      })
+      saved()
+    } catch (error) {
+      setError((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title={t('Link {0} to a student', participant.name)} close={close}>
+      <form
+        className="form-stack"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void saveLink(selected)
+        }}
+      >
+        <p>{t('Choose the student who played under this nickname.')}</p>
+        <label>
+          {t('Student')}
+          <select
+            value={selected}
+            onChange={(event) => setSelected(event.target.value)}
+            required
+            disabled={busy || !roster.data}
+          >
+            <option value="">{t('Select a student')}</option>
+            {participant.student && !available.some((student) => student.id === participant.student) && (
+              <option value={participant.student}>{participant.linkedStudentName}</option>
+            )}
+            {available.map((student) => {
+              const fullName = `${student.first_name} ${student.last_name}`
+              return (
+                <option key={student.id} value={student.id}>
+                  {student.display_name === fullName
+                    ? fullName
+                    : `${student.display_name} · ${fullName}`}
+                </option>
+              )
+            })}
+          </select>
+        </label>
+        {roster.data && !available.length && (
+          <p className="subtle">{t('All active students already have results for this game.')}</p>
+        )}
+        <Alert>{error || roster.error}</Alert>
+        <div className="header-actions">
+          <button
+            className="button primary"
+            disabled={busy || !selected || selected === participant.student}
+          >
+            {t('Save link')}
+          </button>
+          {participant.student && (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => void saveLink(null)}
+            >
+              {t('Remove link')}
+            </button>
+          )}
+        </div>
+      </form>
+    </Modal>
   )
 }

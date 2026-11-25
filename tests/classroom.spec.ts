@@ -12,6 +12,7 @@ import {
   type Leader,
   type Question,
   type SessionReport,
+  type StudentProfile,
 } from '../shared/model'
 
 const origin = 'http://localhost:54173'
@@ -108,7 +109,7 @@ async function joinVerifiedStudent(page: Page, pin: string, code: string) {
 }
 async function joinByNicknameInArmenian(page: Page, pin: string, nickname: string) {
   await page.goto(`${lanOrigin}/join`)
-  await page.getByRole('combobox', { name: 'Language' }).selectOption('hy')
+  await page.getByRole('combobox', { name: /^(Language|Լեզու)$/ }).selectOption('hy')
   await expect(page.locator('html')).toHaveAttribute('lang', 'hy')
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Միացեք խաղին' })).toBeVisible()
@@ -357,7 +358,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await pages[1].getByRole('button', { name: correct, exact: true }).click()
     await pages[2].getByRole('button', { name: 'A color theme', exact: true }).click()
     await pages[3].getByRole('button', { name: correct, exact: true }).click()
-    await pages[4].getByRole('button', { name: 'A network cable', exact: true }).click()
+    await pages[4].getByRole('button', { name: correct, exact: true }).click()
     await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible()
     await expect(host.getByText('Correct', { exact: true })).toBeVisible()
     await host.getByRole('button', { name: 'Show Top 3' }).click()
@@ -442,6 +443,68 @@ test('one lecturer and five students complete a persistent ranked game', async (
       'PATCH',
     )
     expect(await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).toEqual(board)
+    const nicknameResult = report.rankings.find((row) => row.name === 'LAN Player')!
+    expect(nicknameResult.score).toBeGreaterThan(0)
+    const studentId = more[3].id
+    const linkPath = `/reports/${game}/participants/${nicknameResult.id}/student`
+    const linkResult = (studentId: string, request: APIRequestContext = teacher.request) =>
+      request.put(`${origin}/api${linkPath}`, { headers, data: { studentId } })
+    expect((await linkResult(studentId, pages[0].request)).status()).toBe(401)
+    expect((await linkResult(outsideStudent.id)).status()).toBe(404)
+    expect((await linkResult(more[0].id)).status()).toBe(409)
+
+    await host.getByRole('button', { name: 'Link LAN Player to a student' }).click()
+    const association = host.getByRole('dialog', { name: 'Link LAN Player to a student' })
+    await association
+      .getByRole('combobox', { name: 'Student', exact: true })
+      .selectOption(studentId, { timeout: 5000 })
+    await association.getByRole('button', { name: 'Save link' }).click()
+    const cell = host.getByRole('row').filter({ has: host.getByText('LAN Player', { exact: true }) })
+    await expect(cell.getByRole('link', { name: 'Player Five' })).toBeVisible()
+    const credited = async () =>
+      (await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).find(
+        (row) => row.id === studentId,
+      )
+    expect(await credited()).toMatchObject({ score: nicknameResult.score, played: 1 })
+    const guestGroupAccess = await pages[4].request.get(`${lanOrigin}/api/player/${game}/leaderboard`)
+    expect(guestGroupAccess.status()).toBe(403)
+
+    const followUp = await write<{ id: string }>(teacher.request, `/quizzes/${quizId}/assign`, {
+      group_id: groupId,
+      name: 'Follow-up round',
+    })
+    const nextGame = await write<{ id: string; pin: string }>(teacher.request, '/games', {
+      assignment_id: followUp.id,
+    })
+    await joinByNicknameInArmenian(pages[4], nextGame.pin, 'A Different Nickname')
+    await write(teacher.request, `/games/${nextGame.id}/action`, { action: 'start' })
+    await expect(pages[4].getByRole('heading', { name: questionText })).toBeVisible()
+    await pages[4].getByRole('button', { name: correct, exact: true }).click()
+    await expect(pages[4].locator('.game-feedback')).toContainText('Ճիշտ է։')
+    await write(teacher.request, `/games/${nextGame.id}/action`, { action: 'finish' })
+    const followUpReport = await read<SessionReport>(teacher.request, `/reports/${nextGame.id}`)
+    const followUpNickname = followUpReport.rankings[0]
+    expect(followUpNickname.score).toBeGreaterThan(0)
+    await write(
+      teacher.request,
+      `/reports/${nextGame.id}/participants/${followUpNickname.id}/student`,
+      { studentId },
+      'PUT',
+    )
+    expect(await credited()).toMatchObject({
+      score: nicknameResult.score + followUpNickname.score,
+      played: 2,
+    })
+    expect(
+      (await read<StudentProfile>(teacher.request, `/students/${studentId}`)).history.map(
+        (entry) => entry.id,
+      ),
+    ).toEqual([nextGame.id, game])
+
+    await cell.getByRole('button', { name: 'Change student for LAN Player' }).click()
+    await association.getByRole('button', { name: 'Remove link' }).click()
+    await expect(cell.getByRole('button', { name: 'Link LAN Player to a student' })).toBeVisible()
+    expect(await credited()).toMatchObject({ score: followUpNickname.score, played: 1 })
     expect(errors).toEqual([])
   } finally {
     await Promise.all([teacher, ...students].map((context) => context.close()))

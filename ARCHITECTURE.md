@@ -19,6 +19,8 @@ Each result is keyed by session and participant. Finalization writes ranks and c
 
 Cumulative results select the first eligible completed ranked attempt per assignment and student across history. Group and date filters apply to those credited attempts. If the earliest session is excluded, the next eligible attempt can take its place. Invalidation and restoration are audited. Group standings, reports and achievements are calculated from durable historical rows.
 
+The lecturer can link a nickname result to an active student in the same group after a game. The link supplies the student identity for profile history and cumulative results. It leaves the participant's sign-in identity, nickname and saved score intact. A unique database index limits each student to one result per game, including verified participants. Link changes and removals are audited.
+
 ## Storage and recovery
 
 The schema uses relational tables for the roster, quiz metadata, assignments, sessions, participants, answers, results, files and audit logs. Each quiz draft holds a structured collection of questions and answer options. Its immutable session version preserves the full playable content with stable question and option IDs. Course and group labels are live metadata. Participant display names and characters are copied into the session when joining.

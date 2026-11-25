@@ -197,7 +197,7 @@ export type Lecturer = {
 }
 export type SessionReport = {
   session: SessionSummary
-  rankings: Ranking[]
+  rankings: (Ranking & { linkedStudentName: string | null })[]
   questions: {
     index: number
     text: string

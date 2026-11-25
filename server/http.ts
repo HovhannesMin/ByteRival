@@ -831,6 +831,65 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       throw new Problem(404, 'A completed report could not be found.')
     res.json(report(db, owner(res), req.params.id))
   })
+  staff.put('/reports/:id/participants/:participant/student', (req, res) => {
+    const { studentId } = body(z.object({ studentId: identifiers.nullable() }), req.body)
+    const lecturerId = owner(res)
+    db.transaction(() => {
+      const session = sessions(db, lecturerId, undefined, req.params.id)[0]
+      if (!session?.completed) throw new Problem(404, 'A completed report could not be found.')
+      const participant = required(
+        db.one<{
+          id: string
+          display_name: string
+          student_id: string | null
+          linked_student_id: string | null
+          linked_name: string | null
+        }>(
+          `SELECT p.id,p.display_name,p.student_id,p.linked_student_id,s.display_name AS linked_name
+          FROM participants p JOIN results r ON r.game_id=p.game_id AND r.participant_id=p.id
+          LEFT JOIN students s ON s.id=p.linked_student_id
+          WHERE p.game_id=? AND p.id=? AND p.removed=0`,
+          session.id,
+          req.params.participant,
+        ),
+        'Participant not found in this report.',
+      )
+      if (participant.student_id) throw new Problem(409, 'This result belongs to a verified student.')
+      if (participant.linked_student_id === studentId) return
+
+      let studentName = participant.linked_name
+      if (studentId !== null) {
+        studentName = required(
+          db.one<{ display_name: string }>(
+            `SELECT s.display_name FROM memberships m JOIN students s ON s.id=m.student_id
+            WHERE m.group_id=? AND s.id=? AND s.owner=? AND m.archived=0 AND s.archived=0`,
+            session.group_id,
+            studentId,
+            lecturerId,
+          ),
+          'Choose an active student from this group.',
+        ).display_name
+        if (
+          db.one(
+            'SELECT id FROM participants WHERE game_id=? AND coalesce(student_id,linked_student_id)=?',
+            session.id,
+            studentId,
+          )
+        )
+          throw new Problem(409, 'This student already has a result for this game.')
+      }
+      db.run('UPDATE participants SET linked_student_id=? WHERE id=?', studentId, participant.id)
+      const names = [participant.display_name, participant.linked_name, studentId ? studentName : null]
+      audit(
+        db,
+        lecturerId,
+        studentId === null ? 'unlink_student_result' : 'link_student_result',
+        session.id,
+        [...new Set(names.filter(Boolean))].join(' → '),
+      )
+    })
+    res.json({ ok: true })
+  })
   staff.patch('/reports/:id/eligibility', (req, res) => {
     const input = body(z.object({ invalidated: z.boolean(), reason: textField(500) }), req.body)
     const session = sessions(db, owner(res), undefined, req.params.id)[0]

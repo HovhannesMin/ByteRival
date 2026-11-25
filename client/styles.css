@@ -1305,6 +1305,15 @@ th {
 .chart meter::-webkit-meter-optimum-value {
   background: #8a67ed;
 }
+.result-student {
+  display: grid;
+  justify-items: start;
+  gap: 0.15rem;
+}
+.result-student a {
+  color: var(--purple);
+  font-weight: 700;
+}
 .report-eligibility {
   display: flex;
   gap: 0.7rem;

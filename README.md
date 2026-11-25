@@ -34,7 +34,7 @@ The command prints the email and a generated password. Give both directly to the
 
 Use **English / Հայերեն** in the header to switch the interface language. Each browser remembers its choice. Quiz questions, roster names and other authored content appear as entered.
 
-Nickname play contributes to the game’s standings. The cumulative group leaderboard credits verified student profiles. Existing access-code clients can still join as verified students through the API.
+After a game, open **View full results** and choose **Link to student** next to a nickname. Select the student from the game’s group and save. Repeat for each new game whose results should appear on that student’s profile. You can use **Change link** to correct or remove a match. The group leaderboard counts the first eligible ranked result per assignment and student.
 
 ## Wi-Fi troubleshooting
 

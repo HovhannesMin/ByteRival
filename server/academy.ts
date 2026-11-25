@@ -6,7 +6,6 @@ import type {
   Leader,
   Question,
   Quiz,
-  Ranking,
   SessionReport,
   SessionSummary,
   Student,
@@ -157,11 +156,11 @@ export function leaderboard(
     rank: number
   }>(
     `WITH candidates AS (
-    SELECT p.student_id,x.completed,x.id AS game_id,r.score,r.correct,r.correct_time,r.questions,r.rank,
-      row_number() OVER (PARTITION BY x.assignment_id,p.student_id ORDER BY x.completed,x.id) AS attempt
+    SELECT coalesce(p.student_id,p.linked_student_id) AS student_id,x.completed,x.id AS game_id,r.score,r.correct,r.correct_time,r.questions,r.rank,
+      row_number() OVER (PARTITION BY x.assignment_id,coalesce(p.student_id,p.linked_student_id) ORDER BY x.completed,x.id) AS attempt
     FROM results r JOIN games x ON x.id=r.game_id JOIN assignments a ON a.id=x.assignment_id
     JOIN participants p ON p.id=r.participant_id
-    WHERE a.group_id=? AND x.ranked=1 AND x.completed IS NOT NULL AND x.invalidated=0 AND p.student_id IS NOT NULL
+    WHERE a.group_id=? AND x.ranked=1 AND x.completed IS NOT NULL AND x.invalidated=0 AND coalesce(p.student_id,p.linked_student_id) IS NOT NULL
   ) SELECT s.id,s.display_name AS name,s.avatar,c.* FROM candidates c JOIN students s ON s.id=c.student_id
     WHERE c.attempt=1 AND (? IS NULL OR c.completed>=?) AND (? IS NULL OR c.completed<?)
     ORDER BY c.completed DESC,c.game_id DESC`,
@@ -258,9 +257,13 @@ export function report(db: DB, owner: string, game: string): SessionReport {
     ),
   )
   const questions = JSON.parse(version.questions) as Question[]
-  const rankings = db.all<Ranking>(
-    `SELECT p.id,p.display_name AS name,p.avatar,p.student_id AS student,r.rank,r.score,r.correct,r.correct_time AS correctTime,
-    r.answered,0 AS latest,0 AS movement,0 AS streak FROM results r JOIN participants p ON p.id=r.participant_id WHERE r.game_id=? ORDER BY r.rank`,
+  const rankings = db.all<SessionReport['rankings'][number]>(
+    `SELECT p.id,p.display_name AS name,p.avatar,coalesce(p.student_id,p.linked_student_id) AS student,
+    linked.display_name AS linkedStudentName,r.rank,r.score,r.correct,r.correct_time AS correctTime,
+    r.answered,0 AS latest,0 AS movement,0 AS streak
+    FROM results r JOIN participants p ON p.id=r.participant_id
+    LEFT JOIN students linked ON linked.id=p.linked_student_id
+    WHERE r.game_id=? ORDER BY r.rank`,
     game,
   )
   const answers = db.all<{
@@ -337,7 +340,7 @@ export function studentProfile(db: DB, owner: string, studentId: string): Studen
     `SELECT x.id,v.title,a.group_id,g.name AS "group",x.completed,
     r.score,r.rank,r.correct,r.questions,p.id AS participant,0 AS streak FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
     JOIN games x ON x.id=r.game_id JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
-    JOIN groups g ON g.id=a.group_id WHERE p.student_id=? AND x.completed IS NOT NULL ORDER BY x.completed DESC`,
+    JOIN groups g ON g.id=a.group_id WHERE coalesce(p.student_id,p.linked_student_id)=? AND x.completed IS NOT NULL ORDER BY x.completed DESC`,
     studentId,
   )
   return {

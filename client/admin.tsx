@@ -575,6 +575,13 @@ export function LeaderRows({ rows, profile = false }: { rows: Leader[]; profile?
   )
 }
 
+const auditActions: Record<string, string> = {
+  exclude_session: 'Excluded a session',
+  restore_session: 'Restored a session',
+  link_student_result: 'Linked a result to a student',
+  unlink_student_result: 'Removed a student link',
+}
+
 export function Settings() {
   const { t } = useTranslation()
   const { user, preferences, signOut } = useWorkspace()
@@ -658,18 +665,14 @@ export function Settings() {
         </form>
       </section>
       <section className="panel section">
-        <h2>{t('Ranked score audit')}</h2>
+        <h2>{t('Results audit')}</h2>
         {audit.data?.length ? (
           <div className="flex-list">
             {audit.data.map((row, i) => (
               <div className="file-row" key={`${row.entity}-${i}`}>
                 <Target size={17} />
                 <span>
-                  <strong>
-                    {row.action === 'exclude_session'
-                      ? t('Excluded a session')
-                      : t('Restored a session')}
-                  </strong>
+                  <strong>{t(auditActions[row.action] ?? row.action)}</strong>
                   <small>{row.detail}</small>
                 </span>
                 <small>{date(row.created)}</small>
@@ -677,7 +680,7 @@ export function Settings() {
             ))}
           </div>
         ) : (
-          <p className="subtle">{t('No ranking eligibility changes have been recorded.')}</p>
+          <p className="subtle">{t('No changes to results have been recorded.')}</p>
         )}
       </section>
       <button className="button secondary section" onClick={() => void signOut()}>
