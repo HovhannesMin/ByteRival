@@ -1109,3 +1109,42 @@
 :root[data-motion='reduced'] .join-characters .avatar {
   animation: none;
 }
+
+@media (min-width: 1440px) {
+  .arena-body {
+    width: min(100%, 77.5rem);
+  }
+  .join-card {
+    width: min(26.875rem, calc(100% - 26px));
+  }
+  .question-scene {
+    max-width: 68.75rem;
+  }
+  .student-game .question-scene {
+    max-width: 43.75rem;
+  }
+  .round-board {
+    max-width: 48.75rem;
+  }
+  .podium-scene {
+    max-width: 56.25rem;
+  }
+  .arena-top,
+  .arena-top-right {
+    flex-wrap: wrap;
+  }
+  .arena-top .brand img {
+    width: 2rem;
+    height: 2rem;
+  }
+  .invite-card {
+    width: min(100%, 32.8125rem);
+  }
+  .room-qr {
+    width: 8.75rem;
+  }
+  .game-answers .answer-symbol {
+    width: 2.4375rem;
+    height: 2.4375rem;
+  }
+}

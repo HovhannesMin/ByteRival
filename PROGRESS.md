@@ -44,3 +44,9 @@ Updated 2026-11-25.
 - After a game, the lecturer can link a nickname result to a student in the game's group, correct the link, or remove it. The link appears on the report and updates student history and eligible group scores. It does not grant a nickname player access to the roster profile.
 - The existing result and nickname are preserved. A unique database index prevents two results for the same student in one game. Changes are recorded in the results audit.
 - Passed unit tests, type checking, lint, production build and the classroom browser regression. The browser test completed two games under different nicknames, confirmed their combined score under one student, and verified unlinking, duplicate protection and group isolation. The running local server has applied the schema update.
+
+## Large-screen sizing
+
+- Increased the default type and spacing scale to 150% at viewport widths of 1440px and above. Larger sidebar, controls and course covers follow this scale, and content grids reflow to fit.
+- Fixed narrow header overflow in English and Armenian and allowed long metric labels and breadcrumbs to wrap.
+- Verified login, dashboard, editor and live lobby at 320, 390, 768, 1024, 1440, 1920 and 2560px in both languages. The browser checks confirmed no horizontal page overflow, a 24px root size on large screens, and the compact 16px size below 1440px. The full classroom workflow passed.

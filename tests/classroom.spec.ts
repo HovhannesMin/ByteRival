@@ -124,6 +124,31 @@ async function expectNoOverflow(page: Page) {
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(1)
 }
+async function checkResponsiveLayouts(
+  page: Page,
+  testInfo: { outputPath: (name: string) => string },
+  name: string,
+) {
+  for (const language of ['en', 'hy']) {
+    await page.getByRole('combobox', { name: /^(Language|Լեզու)$/ }).selectOption(language)
+    for (const width of [320, 390, 768, 1024, 1440, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 1000 })
+      await expectNoOverflow(page)
+      const fontSize = await page.evaluate(() =>
+        parseFloat(getComputedStyle(document.documentElement).fontSize),
+      )
+      expect(fontSize).toBe(width >= 1440 ? 24 : 16)
+      if (width === 390 || width === 1920) {
+        await page.screenshot({
+          path: testInfo.outputPath(`${name}-${language}-${width}.png`),
+          fullPage: true,
+        })
+      }
+    }
+  }
+  await page.getByRole('combobox', { name: /^(Language|Լեզու)$/ }).selectOption('en')
+  await page.setViewportSize({ width: 1440, height: 950 })
+}
 test.beforeAll(async () => {
   const { mkdirSync } = await import('node:fs')
   mkdirSync(join(process.cwd(), 'data'), { recursive: true })
@@ -165,6 +190,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
   try {
     await host.goto(origin)
     await expect(host.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
+    await checkResponsiveLayouts(host, testInfo, 'login-scale')
     await expect(host.getByRole('button', { name: /create lecturer|set up/i })).toHaveCount(0)
     const publicSetup = await teacher.request.post(`${origin}/api/setup`, { headers, data: {} })
     expect(publicSetup.status()).toBe(401)
@@ -175,6 +201,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     const initial = await read<Dashboard>(teacher.request, '/dashboard')
     expect(initial.metrics).toMatchObject({ courses: 6, groups: 0, students: 0, quizzes: 0 })
     await host.screenshot({ path: testInfo.outputPath('dashboard.png') })
+    await checkResponsiveLayouts(host, testInfo, 'dashboard-scale')
     const rejected = await pages[0].request.get(`${origin}/api/dashboard`)
     expect(rejected.status()).toBe(401)
     expect(
@@ -268,6 +295,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
       .toBe('Արդյո՞ք 2 + 2 = 4։')
     await host.getByRole('button', { name: 'Publish quiz' }).click()
     await expect(host.getByText('Published · 2 questions')).toBeVisible()
+    await checkResponsiveLayouts(host, testInfo, 'editor-scale')
     await host.getByRole('button', { name: 'Host live', exact: true }).click()
     await expect(host.getByRole('dialog', { name: 'Host a live quiz' })).toBeVisible()
     await expect(
@@ -315,6 +343,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await expect(host.locator('.player-chip img')).toHaveCount(5)
     await expectNoOverflow(pages[0])
     await host.screenshot({ path: testInfo.outputPath('host-lobby.png') })
+    await checkResponsiveLayouts(host, testInfo, 'lobby-scale')
     await expectSocketError(await observeSocket(students[0], unrelated.id), /unauthorized/)
     await expectSocketError(await observeSocket(students[0], game, 'host'), /unauthorized/)
     const forbidden = await pages[0].request.post(`${origin}/api/games/${game}/action`, {
