@@ -1,0 +1,71 @@
+import { lazy, Suspense } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
+import '@fontsource-variable/dm-sans'
+import '@fontsource-variable/space-grotesk'
+import './styles.css'
+import './arena.css'
+import { Empty } from './ui'
+
+const Admin = lazy(() => import('./admin').then((m) => ({ default: m.Admin })))
+const Overview = lazy(() => import('./admin').then((m) => ({ default: m.Overview })))
+const Settings = lazy(() => import('./admin').then((m) => ({ default: m.Settings })))
+const Courses = lazy(() => import('./academy').then((m) => ({ default: m.Courses })))
+const CoursePage = lazy(() => import('./academy').then((m) => ({ default: m.CoursePage })))
+const Groups = lazy(() => import('./academy').then((m) => ({ default: m.Groups })))
+const GroupPage = lazy(() => import('./academy').then((m) => ({ default: m.GroupPage })))
+const Students = lazy(() => import('./academy').then((m) => ({ default: m.Students })))
+const StudentPage = lazy(() => import('./academy').then((m) => ({ default: m.StudentPage })))
+const Leaderboards = lazy(() => import('./academy').then((m) => ({ default: m.Leaderboards })))
+const QuizLibrary = lazy(() => import('./editor').then((m) => ({ default: m.QuizLibrary })))
+const NewQuiz = lazy(() => import('./editor').then((m) => ({ default: m.NewQuiz })))
+const QuizEditor = lazy(() => import('./editor').then((m) => ({ default: m.QuizEditor })))
+const Reports = lazy(() => import('./reports').then((m) => ({ default: m.Reports })))
+const ReportPage = lazy(() => import('./reports').then((m) => ({ default: m.ReportPage })))
+const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
+const Join = lazy(() => import('./game').then((m) => ({ default: m.Join })))
+
+createRoot(document.getElementById('root')!).render(
+  <BrowserRouter>
+    <Suspense
+      fallback={
+        <div className="center-screen" role="status">
+          Loading QuizArena…
+        </div>
+      }
+    >
+      <Routes>
+        <Route path="/join" element={<Join />} />
+        <Route path="/play/:id" element={<Arena role="student" />} />
+        <Route path="/host/:id" element={<Arena role="host" />} />
+        <Route element={<Admin />}>
+          <Route index element={<Overview />} />
+          <Route path="/courses" element={<Courses />} />
+          <Route path="/courses/:id" element={<CoursePage />} />
+          <Route path="/groups" element={<Groups />} />
+          <Route path="/groups/:id" element={<GroupPage />} />
+          <Route path="/students" element={<Students />} />
+          <Route path="/students/:id" element={<StudentPage />} />
+          <Route path="/quizzes" element={<QuizLibrary />} />
+          <Route path="/quizzes/new" element={<NewQuiz />} />
+          <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
+          <Route path="/sessions" element={<Reports live />} />
+          <Route path="/leaderboards/:id?" element={<Leaderboards />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/reports/:id" element={<ReportPage />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route
+            path="*"
+            element={
+              <Empty title="Page unavailable">
+                <Link className="button secondary" to="/">
+                  Back to overview
+                </Link>
+              </Empty>
+            }
+          />
+        </Route>
+      </Routes>
+    </Suspense>
+  </BrowserRouter>,
+)

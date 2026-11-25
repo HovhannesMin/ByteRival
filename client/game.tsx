@@ -1,0 +1,1087 @@
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  CirclePlay,
+  Crown,
+  Flag,
+  Lock,
+  Maximize,
+  Medal,
+  Music2,
+  Radio,
+  ShieldCheck,
+  Trophy,
+  Unlock,
+  Users,
+  Volume2,
+  VolumeX,
+  Wifi,
+  WifiOff,
+  X,
+  Zap,
+} from 'lucide-react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { io, type Socket } from 'socket.io-client'
+import { api, number, percent } from './api'
+import { Alert, Avatar, Badge, Brand, Copy, QuestionCode } from './ui'
+import { useResource } from './state'
+import {
+  defaultPreferences,
+  shapes,
+  type GameState,
+  type HostAction,
+  type Leader,
+  type Lecturer,
+  type Preferences,
+  type Ranking,
+} from '../shared/model'
+
+type Feedback = { ok: boolean; error?: string }
+function useRoom(room: string, role: 'host' | 'student') {
+  const [state, setState] = useState<GameState>()
+  const [connection, setConnection] = useState<'connecting' | 'live' | 'lost'>('connecting')
+  const [error, setError] = useState('')
+  const [offset, setOffset] = useState(0)
+  const ref = useRef<Socket | null>(null)
+  useEffect(() => {
+    const socket = io({ auth: { room, role }, timeout: 8000 })
+    ref.current = socket
+    socket.on('connect', () => {
+      setConnection('live')
+      setError('')
+    })
+    socket.on('disconnect', () => setConnection('lost'))
+    socket.on('connect_error', (error: Error) => {
+      setConnection('lost')
+      setError(error.message === 'xhr poll error' ? 'Reconnecting to QuizArena…' : error.message)
+    })
+    socket.on('room:error', (error: string) => setError(error))
+    socket.on('room:state', (value: GameState) => {
+      setOffset(value.now - Date.now())
+      setState(value)
+      setConnection('live')
+    })
+    return () => {
+      socket.disconnect()
+      ref.current = null
+    }
+  }, [room, role])
+  return { state, connection, error, offset, socket: ref }
+}
+export function Join() {
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const supplied = params.get('pin') ?? ''
+  const [pin, setPin] = useState(/^\d{6}$/.test(supplied) ? supplied : '')
+  const [identifying, setIdentifying] = useState(/^\d{6}$/.test(supplied))
+  const [guest, setGuest] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const resume = localStorage.getItem('qa.lastRoom')
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError('')
+    if (!identifying) {
+      setIdentifying(true)
+      return
+    }
+    setBusy(true)
+    const fields = new FormData(e.currentTarget)
+    try {
+      const result = await api<{ id: string }>('/join', 'POST', {
+        pin,
+        ...(guest ? { guest: fields.get('guest') } : { code: fields.get('code') }),
+      })
+      localStorage.setItem('qa.lastRoom', result.id)
+      navigate(`/play/${result.id}`)
+    } catch (error) {
+      setError((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <main className="join-page arena">
+      <header className="arena-top">
+        <Brand to="/join" />
+        <Link className="button translucent" to="/">
+          Lecturer sign in
+        </Link>
+      </header>
+      <div className="join-characters" aria-hidden="true">
+        <Avatar value={0} size={124} animate />
+        <Avatar value={2} size={149} animate />
+        <Avatar value={12} size={115} animate />
+        <Avatar value={5} size={132} animate />
+      </div>
+      <section className="join-card">
+        <span className="join-icon">
+          <Zap size={27} fill="currentColor" />
+        </span>
+        <h1>{identifying ? 'Ready to join?' : 'Join the arena'}</h1>
+        <p>
+          {identifying
+            ? `Room PIN ${pin.slice(0, 3)} ${pin.slice(3)}`
+            : 'Enter the game PIN your lecturer is sharing.'}
+        </p>
+        <form className="form-stack" onSubmit={submit}>
+          {!identifying ? (
+            <label>
+              Game PIN
+              <input
+                className="pin-input"
+                value={pin}
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                autoComplete="off"
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                placeholder="000000"
+              />
+            </label>
+          ) : guest ? (
+            <label>
+              Guest name
+              <input
+                name="guest"
+                required
+                maxLength={40}
+                autoComplete="nickname"
+                placeholder="Name on the scoreboard"
+              />
+            </label>
+          ) : (
+            <label>
+              Student access code
+              <input
+                name="code"
+                required
+                maxLength={30}
+                autoCapitalize="characters"
+                autoComplete="off"
+                placeholder="XXXX-XXXX-XXXX"
+              />
+            </label>
+          )}
+          <Alert>{error}</Alert>
+          <button className="button arena-primary" disabled={busy}>
+            {busy ? 'Joining…' : identifying ? 'Join game' : 'Continue'}
+            <ChevronRight size={18} />
+          </button>
+        </form>
+        {identifying ? (
+          <div className="join-links">
+            <button
+              className="text-button"
+              onClick={() => {
+                setIdentifying(false)
+                setError('')
+              }}
+            >
+              Change PIN
+            </button>
+            <button
+              className="text-button"
+              onClick={() => {
+                setGuest(!guest)
+                setError('')
+              }}
+            >
+              {guest ? 'Use student access code' : 'Join as guest'}
+            </button>
+          </div>
+        ) : (
+          resume && (
+            <Link className="join-resume" to={`/play/${resume}`}>
+              Resume your last game
+            </Link>
+          )
+        )}
+      </section>
+    </main>
+  )
+}
+
+function useClock(deadline: number | null, offset: number) {
+  const [tick, setTick] = useState(Date.now)
+  useEffect(() => {
+    if (!deadline) return
+    setTick(Date.now())
+    const timer = setInterval(() => setTick(Date.now()), 90)
+    return () => clearInterval(timer)
+  }, [deadline, offset])
+  return deadline === null ? 0 : Math.max(0, deadline - (tick + offset))
+}
+function Timer({ state, offset }: { state: GameState; offset: number }) {
+  const remaining = useClock(state.deadline, offset)
+  const duration = Math.max(
+    1,
+    state.deadline !== null && state.started !== null ? state.deadline - state.started : 1,
+  )
+  const ring = Math.min(100, (remaining / duration) * 100)
+  return (
+    <div
+      className={`clock ${remaining < 3500 ? 'urgent' : ''}`}
+      style={{ '--time': ring + '%' } as CSSProperties}
+      aria-label="Seconds remaining"
+    >
+      <span>
+        {Math.ceil(remaining / 1000)}
+        <small>s</small>
+      </span>
+    </div>
+  )
+}
+function Intro({ state, offset }: { state: GameState; offset: number }) {
+  const remaining = useClock(state.deadline, offset)
+  return (
+    <div className="arena-center round-intro">
+      <p className="eyebrow">
+        Question {state.index + 1} of {state.total}
+      </p>
+      <div className="intro-number" key={Math.ceil(remaining / 1000)}>
+        {Math.max(1, Math.ceil(remaining / 1000))}
+      </div>
+      <h1>Get ready</h1>
+    </div>
+  )
+}
+
+const fanfare = [523.25, 659.25, 783.99, 1046.5]
+function useSound(preferences: Preferences, state: GameState | undefined) {
+  const context = useRef<AudioContext | null>(null)
+  const old = useRef('')
+  const unlock = () => {
+    try {
+      context.current ??= new AudioContext()
+      void context.current.resume().catch(() => {})
+    } catch {
+      /* Audio is optional. */
+    }
+  }
+  const notes = (list: number[], volume: number, spacing = 0.125) => {
+    const audio = context.current
+    if (!audio || audio.state !== 'running' || !volume) return
+    list.forEach((pitch, i) => {
+      const oscillator = audio.createOscillator()
+      const envelope = audio.createGain()
+      const start = audio.currentTime + i * spacing
+      oscillator.type = i % 2 ? 'sine' : 'triangle'
+      oscillator.frequency.value = pitch
+      envelope.gain.setValueAtTime(0.001, start)
+      envelope.gain.exponentialRampToValueAtTime(Math.max(0.0011, volume * 0.12), start + 0.025)
+      envelope.gain.exponentialRampToValueAtTime(0.001, start + spacing + 0.13)
+      oscillator.connect(envelope).connect(audio.destination)
+      oscillator.start(start)
+      oscillator.stop(start + spacing + 0.18)
+    })
+  }
+  const generate = useRef(notes)
+  generate.current = notes
+  useEffect(() => {
+    if (!state) return
+    const key = `${state.phase}-${state.index}`
+    if (key === old.current) return
+    if (old.current) {
+      if (state.phase === 'FINAL_PODIUM') generate.current(fanfare, preferences.effects, 0.19)
+      if (state.phase === 'ROUND_LEADERBOARD')
+        generate.current([392, 523.25, 659.25], preferences.effects)
+      if (state.phase === 'QUESTION_INTRO')
+        generate.current([330, 392, 523.25], preferences.effects, 0.6)
+      if (state.phase === 'ANSWER_REVEAL')
+        generate.current(
+          state.me?.correct === false ? [293.66, 246.94] : [523.25, 659.25],
+          preferences.effects,
+        )
+    }
+    old.current = key
+  }, [state, preferences.effects])
+  useEffect(() => {
+    if (!preferences.music || state?.phase !== 'LOBBY') return
+    const play = () =>
+      generate.current([220, 261.63, 329.63, 293.66, 261.63], preferences.music * 0.55, 0.33)
+    play()
+    const timer = setInterval(play, 3400)
+    return () => clearInterval(timer)
+  }, [preferences.music, state?.phase])
+  return { unlock, submit: () => notes([440, 587.33], preferences.effects) }
+}
+
+function Connection({ value }: { value: 'connecting' | 'live' | 'lost' }) {
+  return (
+    <span className={`connection ${value}`} role="status">
+      {value === 'live' ? <Wifi size={16} /> : <WifiOff size={16} />}
+      <span>
+        {value === 'live' ? 'Connected' : value === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
+      </span>
+    </span>
+  )
+}
+function GameAnswers({
+  state,
+  host,
+  selected,
+  choose,
+}: {
+  state: GameState
+  host: boolean
+  selected: string[]
+  choose?: (id: string) => void
+}) {
+  const q = state.question
+  if (!q) return null
+  return (
+    <div className="answers game-answers">
+      {q.answers.map((a, i) => {
+        const confirmed = state.me?.selected?.includes(a.id)
+        const chosen = Boolean(confirmed || selected.includes(a.id))
+        const correct = state.reveal?.correct.includes(a.id)
+        const count = state.reveal?.counts[a.id]
+        const content = (
+          <>
+            <span className="answer-symbol" aria-hidden="true">
+              {shapes[i]}
+            </span>
+            <strong>{a.text || `Option ${i + 1}`}</strong>
+            {a.image && <img src={a.image} alt={a.text ? '' : 'Answer illustration'} />}
+            {correct && (
+              <span className="answer-indicator">
+                <Check size={19} /> Correct
+              </span>
+            )}
+            {chosen && !correct && (
+              <span className="answer-indicator">
+                <Check size={19} /> {confirmed ? 'Submitted' : 'Selected'}
+              </span>
+            )}
+            {count !== undefined && !state.reveal?.skipped && (
+              <small className="answer-count">
+                {count} {count === 1 ? 'vote' : 'votes'}
+              </small>
+            )}
+          </>
+        )
+        const theme = `answer-card answer-${i} ${correct ? 'answer-correct' : ''} ${chosen ? 'answer-selected' : ''} ${state.reveal && !correct && !state.reveal.skipped ? 'answer-dim' : ''}`
+        return host || state.phase !== 'QUESTION_ACTIVE' || state.me?.selected ? (
+          <div className={theme} key={a.id}>
+            {content}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className={theme}
+            key={a.id}
+            aria-pressed={chosen}
+            onClick={() => choose?.(a.id)}
+          >
+            {content}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(value)
+  useEffect(() => {
+    if (
+      matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement.dataset.motion === 'reduced'
+    )
+      return
+    const start = performance.now()
+    let request = 0
+    const frame = (at: number) => {
+      const part = Math.min(1, (at - start) / 520)
+      setShown(Math.round(value * (1 - (1 - part) ** 3)))
+      if (part < 1) request = requestAnimationFrame(frame)
+    }
+    request = requestAnimationFrame(frame)
+    return () => cancelAnimationFrame(request)
+  }, [value])
+  return <span aria-label={number(value)}>{number(shown)}</span>
+}
+function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
+  const [expanded, setExpanded] = useState(false)
+  return (
+    <section className="round-board">
+      <div className="arena-title">
+        <span className="eyebrow">
+          <Trophy size={18} /> Round standings
+        </span>
+        <h1>{expanded ? 'Full rankings' : 'Live Top 3'}</h1>
+      </div>
+      <ol className="round-ranking">
+        {rankings.slice(0, expanded ? undefined : 3).map((p, i) => (
+          <li
+            className={`round-row place-${p.rank}`}
+            key={p.id}
+            style={{ '--stagger': `${i * 110}ms` } as CSSProperties}
+          >
+            <span className="rank-chip">{p.rank}</span>
+            <Avatar value={p.avatar} size={54} animate />
+            <div className="rank-name">
+              <strong>{p.name}</strong>
+              <small>{p.streak > 1 ? `${p.streak} correct in a row` : `${p.correct} correct`}</small>
+            </div>
+            <div
+              className="rank-movement"
+              aria-label={
+                p.movement > 0
+                  ? `Up ${p.movement}`
+                  : p.movement < 0
+                    ? `Down ${-p.movement}`
+                    : 'Rank unchanged'
+              }
+            >
+              {p.movement > 0 ? `↑ ${p.movement}` : p.movement < 0 ? `↓ ${-p.movement}` : '—'}
+            </div>
+            <div className="rank-score">
+              <strong>
+                <CountUp value={p.score} />
+              </strong>
+              <small>+{number(p.latest)} this round</small>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {rankings.length > 3 && (
+        <button className="button translucent" onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Show Top 3' : 'Show all rankings'}
+        </button>
+      )}
+    </section>
+  )
+}
+function Podium({ rankings }: { rankings: Ranking[] }) {
+  const winners = rankings.slice(0, 3)
+  return (
+    <section className="podium-scene">
+      <div className="confetti" aria-hidden="true">
+        {Array.from({ length: 44 }, (_, i) => (
+          <i
+            key={i}
+            style={
+              {
+                '--confetti-x': `${(i * 37) % 100}%`,
+                '--confetti-delay': `${((i * 13) % 33) / 12}s`,
+                '--confetti-turn': `${(i * 73) % 360}deg`,
+                '--confetti-color': ['#ffd975', '#b993ff', '#7bf1e0', '#ff8ebe'][i % 4],
+              } as CSSProperties
+            }
+          />
+        ))}
+      </div>
+      <div className="arena-title">
+        <span className="eyebrow">
+          <Trophy size={19} /> Final results
+        </span>
+        <h1>Winner podium</h1>
+      </div>
+      <div className="podium-grid" data-size={winners.length}>
+        {[winners[1], winners[0], winners[2]].filter(Boolean).map((p) => (
+          <article
+            className={`podium-winner podium-${p.rank}`}
+            key={p.id}
+            style={{ '--stagger': `${(3 - p.rank) * 540}ms` } as CSSProperties}
+          >
+            <span className="podium-medal">
+              {p.rank === 1 ? <Crown size={30} /> : <Medal size={25} />}
+            </span>
+            <Avatar value={p.avatar} size={103} animate className="victory-avatar" />
+            <strong>{p.name}</strong>
+            <span>{number(p.score)} pts</span>
+            <div className="podium-block">{p.rank}</div>
+          </article>
+        ))}
+      </div>
+      {!winners.length && <p>No participants finished this session.</p>}
+    </section>
+  )
+}
+function QuestionScene({
+  state,
+  offset,
+  host,
+  selected = [],
+  choose,
+}: {
+  state: GameState
+  offset: number
+  host: boolean
+  selected?: string[]
+  choose?: (id: string) => void
+}) {
+  const reveal = state.phase === 'ANSWER_REVEAL'
+  const closed = state.phase === 'QUESTION_CLOSED'
+  return (
+    <section className="question-scene" key={state.question?.id}>
+      <div className="question-meta">
+        <span>
+          Question {state.index + 1} of {state.total}
+        </span>
+        {host && (
+          <span>
+            <Users size={17} /> {state.submitted} / {state.players.length} submitted
+          </span>
+        )}
+      </div>
+      <progress
+        className="question-progress"
+        max={state.total}
+        value={state.index + 1}
+        aria-label="Quiz progress"
+      />
+      <div className="game-question-head">
+        <h1>{state.question?.text}</h1>
+        {state.phase === 'QUESTION_ACTIVE' && <Timer state={state} offset={offset} />}
+      </div>
+      {state.question?.image && (
+        <img src={state.question.image} className="question-image" alt="Question illustration" />
+      )}
+      {state.question?.code && <QuestionCode code={state.question.code} />}
+      {!!reveal && state.reveal?.skipped && <div className="game-feedback">Question skipped</div>}
+      {reveal && !state.reveal?.skipped && !host && (
+        <div className={`game-feedback ${state.me?.correct ? 'positive' : ''}`}>
+          {state.me?.correct ? (
+            <>
+              <Check size={19} /> Correct! +{number(state.me.latest ?? 0)} points
+            </>
+          ) : state.me?.selected ? (
+            'Answer revealed. Keep going!'
+          ) : (
+            'Time’s up. Keep going!'
+          )}
+          {(state.me?.streak ?? 0) > 1 && <small>{state.me?.streak} correct in a row</small>}
+        </div>
+      )}
+      {state.me?.selected && !reveal && (
+        <p className="game-feedback positive" role="status">
+          <Check size={18} /> Answer locked. Waiting for the reveal.
+        </p>
+      )}
+      {closed && host && <p className="game-feedback">Answers closed</p>}
+      {!host && !reveal && !state.me?.selected && state.question?.type === 'multiple' && (
+        <p className="multiple-hint">Select all answers you think are correct.</p>
+      )}
+      <GameAnswers host={host} state={state} selected={selected} choose={choose} />
+      {state.reveal?.explanation && <p className="game-explanation">{state.reveal.explanation}</p>}
+    </section>
+  )
+}
+function Lobby({
+  state,
+  host,
+  remove,
+}: {
+  state: GameState
+  host: boolean
+  remove?: (id: string) => void
+}) {
+  const [image, setImage] = useState('')
+  const joinUrl = host ? `${state.joinOrigin || location.origin}/join?pin=${state.pin}` : ''
+  useEffect(() => {
+    if (!joinUrl) return
+    let active = true
+    void import('qrcode')
+      .then((QRCode) =>
+        QRCode.toDataURL(joinUrl, {
+          margin: 2,
+          width: 244,
+          color: { dark: '#1f1546', light: '#ffffff' },
+        }),
+      )
+      .then(
+        (result) => {
+          if (active) setImage(result)
+        },
+        () => {
+          if (active) setImage('')
+        },
+      )
+    return () => {
+      active = false
+    }
+  }, [joinUrl])
+  return (
+    <section className="lobby">
+      <div className="arena-title">
+        <span className="eyebrow">
+          <Radio size={17} /> {state.ranked ? 'Private ranked room' : 'Practice room'}
+        </span>
+        <h1>{host ? state.title : `You’re in, ${state.me?.name ?? 'player'}!`}</h1>
+        <p>
+          {state.course} · {state.group}
+        </p>
+      </div>
+      {host ? (
+        <div className="invite-card">
+          <div>
+            <p>Game PIN</p>
+            <strong data-testid="room-pin">{state.pin}</strong>
+            <span>{new URL(joinUrl).host}/join</span>
+            <div className="invite-actions">
+              <Copy value={joinUrl} label="Copy join link" />
+              <span title={state.locked ? 'Room locked' : 'Room open'}>
+                {state.locked ? <Lock size={19} /> : <Unlock size={19} />}
+              </span>
+            </div>
+          </div>
+          {image && <img className="room-qr" src={image} alt="Scan the QR code to join" />}
+        </div>
+      ) : (
+        <div className="player-welcome">
+          <Avatar value={state.me?.avatar ?? 0} size={118} animate className="welcome-avatar" />
+          <h2>Waiting for the lecturer</h2>
+          <p>The game will start here automatically.</p>
+        </div>
+      )}
+      <div className="lobby-roster">
+        <div className="lobby-roster-title">
+          <Users size={19} />{' '}
+          <strong>{state.players.filter((p) => p.connected).length} connected</strong>
+          <span>· {state.players.length} joined</span>
+        </div>
+        {state.players.length ? (
+          <div className="player-grid">
+            {state.players.map((p) => (
+              <article className={`player-chip ${p.connected ? '' : 'offline'}`} key={p.id}>
+                <Avatar value={p.avatar} size={53} animate />
+                <strong>{p.name}</strong>
+                {!p.connected && <small>Offline</small>}
+                {host && (
+                  <button
+                    className="icon-button"
+                    onClick={() => remove?.(p.id)}
+                    aria-label={`Remove ${p.name}`}
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="subtle-arena">Share the PIN or QR code to invite students.</p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+export function Arena({ role }: { role: 'host' | 'student' }) {
+  const { id = '' } = useParams()
+  const { state, connection, error, offset, socket } = useRoom(id, role)
+  const host = role === 'host'
+  const [prefs, setPrefs] = useState<Preferences>(
+    host ? defaultPreferences : { ...defaultPreferences, effects: 0 },
+  )
+  const [audioMenu, setAudioMenu] = useState(false)
+  const [localError, setLocalError] = useState('')
+  const [selected, setSelected] = useState<{ question: string; options: string[] }>({
+    question: '',
+    options: [],
+  })
+  const [pending, setPending] = useState(false)
+  const sound = useSound(prefs, state)
+  const [finalBoard, setFinalBoard] = useState(false)
+  const [showFull, setShowFull] = useState(false)
+  const hostAuth = useResource<{ user: Lecturer | null }>(host ? '/auth' : '/health')
+  useEffect(() => {
+    if (host && hostAuth.data?.user) setPrefs(hostAuth.data.user.preferences)
+  }, [host, hostAuth.data])
+  useEffect(() => {
+    document.documentElement.dataset.motion = prefs.reduceMotion ? 'reduced' : 'full'
+    return () => {
+      document.documentElement.dataset.motion = 'full'
+    }
+  }, [prefs.reduceMotion])
+  const action = async (action: HostAction, participant?: string) => {
+    sound.unlock()
+    setLocalError('')
+    setPending(true)
+    try {
+      await api(`/games/${id}/action`, 'POST', { action, participant })
+    } catch (error) {
+      setLocalError((error as Error).message)
+    } finally {
+      setPending(false)
+    }
+  }
+  const actionRef = useRef(action)
+  actionRef.current = action
+  useEffect(() => {
+    function keyboard(event: KeyboardEvent) {
+      if (
+        !host ||
+        event.repeat ||
+        event.key !== ' ' ||
+        (event.target as HTMLElement).matches('input,select,textarea,button,a')
+      )
+        return
+      if (!state || !['LOBBY', 'ANSWER_REVEAL', 'ROUND_LEADERBOARD'].includes(state.phase)) return
+      event.preventDefault()
+      void actionRef.current(state.phase === 'LOBBY' ? 'start' : 'next')
+    }
+    window.addEventListener('keydown', keyboard)
+    return () => window.removeEventListener('keydown', keyboard)
+  }, [host, state])
+  const question = state?.question
+  const chosen = selected.question === question?.id ? selected.options : []
+  function send(options: string[]) {
+    if (!question || pending || connection !== 'live' || !socket.current) return
+    sound.unlock()
+    setLocalError('')
+    setPending(true)
+    socket.current
+      .timeout(5000)
+      .emit(
+        'room:answer',
+        { question: question.id, selected: options },
+        (error: Error | null, result?: Feedback) => {
+          setPending(false)
+          if (error || !result?.ok)
+            setLocalError(
+              result?.error ?? 'Connection interrupted. Check whether your answer was saved.',
+            )
+          else {
+            sound.submit()
+            if (localStorage.getItem('qa.haptics') === 'on') navigator.vibrate?.(30)
+          }
+        },
+      )
+  }
+  function choose(answer: string) {
+    if (question?.type === 'multiple')
+      setSelected({
+        question: question.id,
+        options: chosen.includes(answer) ? chosen.filter((x) => x !== answer) : [...chosen, answer],
+      })
+    else send([answer])
+  }
+  function savePreferences(value: Preferences) {
+    sound.unlock()
+    setPrefs(value)
+    if (host) void api('/preferences', 'PUT', value).catch((error) => setLocalError(error.message))
+  }
+  const fullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else
+      void document.documentElement
+        .requestFullscreen?.()
+        .catch(() => setLocalError('Fullscreen is unavailable in this browser.'))
+  }
+  const ended = state?.phase === 'FINAL_PODIUM' || state?.phase === 'COMPLETED'
+  return (
+    <main
+      className={`arena game-page ${host ? 'presenter' : 'student-game'}`}
+      onPointerDown={sound.unlock}
+    >
+      <header className="arena-top">
+        <Brand to={host ? '/sessions' : '/join'} />
+        <div className="arena-top-right">
+          {state?.me && (
+            <div className="arena-me">
+              <Avatar value={state.me.avatar} size={39} />
+              <span>
+                <strong>{state.me.name}</strong>
+                <small>
+                  {number(state.me.score)} pts{state.me.rank ? ` · #${state.me.rank}` : ''}
+                </small>
+              </span>
+            </div>
+          )}
+          <Connection value={connection} />
+          <button
+            className="icon-button"
+            onClick={() => {
+              sound.unlock()
+              setAudioMenu(!audioMenu)
+            }}
+            aria-label="Audio and motion settings"
+            aria-expanded={audioMenu}
+          >
+            {prefs.effects || prefs.music ? <Volume2 size={20} /> : <VolumeX size={20} />}
+          </button>
+          {host && (
+            <button className="icon-button" onClick={fullscreen} aria-label="Toggle fullscreen">
+              <Maximize size={20} />
+            </button>
+          )}
+        </div>
+        {audioMenu && (
+          <div className="game-audio form-stack">
+            <label>
+              <Music2 size={16} /> Music
+              <input
+                type="range"
+                aria-label="Music volume"
+                value={prefs.music}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={(e) => savePreferences({ ...prefs, music: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              <Volume2 size={16} /> Effects
+              <input
+                type="range"
+                aria-label="Effects volume"
+                value={prefs.effects}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={(e) => savePreferences({ ...prefs, effects: Number(e.target.value) })}
+              />
+            </label>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={prefs.reduceMotion}
+                onChange={(e) => savePreferences({ ...prefs, reduceMotion: e.target.checked })}
+              />{' '}
+              Reduce motion
+            </label>
+            {!host && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  defaultChecked={localStorage.getItem('qa.haptics') === 'on'}
+                  onChange={(e) => localStorage.setItem('qa.haptics', e.target.checked ? 'on' : 'off')}
+                />{' '}
+                Answer haptics
+              </label>
+            )}
+          </div>
+        )}
+      </header>
+      <div className="arena-body">
+        <Alert>{localError || error}</Alert>
+        {!state && (
+          <div className="arena-center">
+            <h1>{error ? 'Room unavailable' : 'Connecting to the room'}</h1>
+            {error && (
+              <Link className="button translucent" to={host ? '/sessions' : '/join'}>
+                <ArrowLeft size={17} /> {host ? 'Live sessions' : 'Back to join'}
+              </Link>
+            )}
+          </div>
+        )}
+        {state?.phase === 'LOBBY' && (
+          <Lobby
+            state={state}
+            host={host}
+            remove={(id) => {
+              if (confirm('Remove this participant from the lobby?')) void action('remove', id)
+            }}
+          />
+        )}
+        {state?.phase === 'QUESTION_INTRO' && <Intro state={state} offset={offset} />}
+        {state && ['QUESTION_ACTIVE', 'QUESTION_CLOSED', 'ANSWER_REVEAL'].includes(state.phase) && (
+          <QuestionScene state={state} host={host} offset={offset} selected={chosen} choose={choose} />
+        )}
+        {!host &&
+          state?.phase === 'QUESTION_ACTIVE' &&
+          question?.type === 'multiple' &&
+          !state.me?.selected && (
+            <div className="arena-controls">
+              <button
+                className="button arena-primary"
+                disabled={!chosen.length || pending || connection !== 'live'}
+                onClick={() => send(chosen)}
+              >
+                Submit answers
+              </button>
+            </div>
+          )}
+        {state?.phase === 'ROUND_LEADERBOARD' && <RoundLeaderboard rankings={state.rankings ?? []} />}
+        {state && ended && (
+          <>
+            <Podium rankings={state.rankings ?? []} />
+            {!host && state.me && (
+              <div className="personal-summary">
+                <Avatar value={state.me.avatar} size={58} />
+                <div>
+                  <strong>{state.me.name}</strong>
+                  <p>
+                    {number(state.me.score)} points · Rank {state.me.rank ?? '—'}
+                  </p>
+                </div>
+              </div>
+            )}
+            <div className="arena-controls">
+              {host ? (
+                <>
+                  <Link className="button arena-primary" to={`/reports/${state.id}`}>
+                    View full results
+                  </Link>
+                  <Link className="button translucent" to={`/leaderboards/${state.groupId}`}>
+                    Group leaderboard
+                  </Link>
+                  <Link className="button translucent" to={`/groups/${state.groupId}`}>
+                    Return to group
+                  </Link>
+                  <Link
+                    className="button translucent"
+                    to={`/quizzes?group=${state.groupId}&status=published`}
+                  >
+                    Host another quiz
+                  </Link>
+                  <button className="button translucent" onClick={() => setShowFull(!showFull)}>
+                    {showFull ? 'Hide rankings' : 'Show rankings'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  {state.me?.member && (
+                    <button className="button arena-primary" onClick={() => setFinalBoard(!finalBoard)}>
+                      {finalBoard ? 'Hide group leaderboard' : 'View group leaderboard'}
+                    </button>
+                  )}
+                  <Link className="button translucent" to="/join">
+                    Join another game
+                  </Link>
+                </>
+              )}
+            </div>
+            {host && showFull && <RoundLeaderboard rankings={state.rankings ?? []} />}
+            {!host && finalBoard && <PlayerBoard id={state.id} />}
+          </>
+        )}
+        {state?.phase === 'CANCELLED' && (
+          <div className="arena-center">
+            <Flag size={38} />
+            <h1>Game ended</h1>
+            <p>This room has closed.</p>
+            <Link to={host ? '/sessions' : '/join'} className="button translucent">
+              Return
+            </Link>
+          </div>
+        )}
+        {host && state && !ended && state.phase !== 'CANCELLED' && (
+          <div className="arena-controls presenter-controls">
+            {state.phase === 'LOBBY' && (
+              <>
+                <button
+                  className="button translucent"
+                  disabled={pending}
+                  onClick={() => void action('lock')}
+                >
+                  {state.locked ? <Unlock size={17} /> : <Lock size={17} />}{' '}
+                  {state.locked ? 'Unlock room' : 'Lock room'}
+                </button>
+                <button
+                  className="button arena-primary"
+                  disabled={pending || !state.players.length}
+                  onClick={() => void action('start')}
+                >
+                  <CirclePlay size={19} /> Start game
+                </button>
+              </>
+            )}
+            {['QUESTION_INTRO', 'QUESTION_ACTIVE', 'QUESTION_CLOSED'].includes(state.phase) && (
+              <>
+                <button
+                  className="button translucent"
+                  disabled={pending}
+                  onClick={() => void action('skip')}
+                >
+                  Skip question
+                </button>
+                {state.phase !== 'QUESTION_INTRO' && (
+                  <button
+                    className="button arena-primary"
+                    disabled={pending}
+                    onClick={() => void action('reveal')}
+                  >
+                    Reveal answers
+                  </button>
+                )}
+              </>
+            )}
+            {state.phase === 'ANSWER_REVEAL' && (
+              <button
+                className="button arena-primary"
+                disabled={pending}
+                onClick={() => void action('next')}
+              >
+                <Trophy size={18} /> Show Top 3
+              </button>
+            )}
+            {state.phase === 'ROUND_LEADERBOARD' && (
+              <button
+                className="button arena-primary"
+                disabled={pending}
+                onClick={() => void action('next')}
+              >
+                {state.index + 1 === state.total ? 'Reveal final podium' : 'Next question'}
+                <ChevronRight size={18} />
+              </button>
+            )}
+            <button
+              className="button translucent"
+              disabled={pending}
+              onClick={() => {
+                if (
+                  confirm(
+                    state.phase === 'LOBBY'
+                      ? 'Cancel this room?'
+                      : 'End this game early? Ranked results will be saved for played questions.',
+                  )
+                )
+                  void action(state.phase === 'LOBBY' ? 'cancel' : 'finish')
+              }}
+            >
+              {state.phase === 'LOBBY' ? 'Cancel room' : 'End game'}
+            </button>
+          </div>
+        )}
+      </div>
+      {host && state && (
+        <footer className="arena-foot">
+          <ShieldCheck size={16} /> Presenter view{' '}
+          {state.phase === 'LOBBY' ||
+          state.phase === 'ANSWER_REVEAL' ||
+          state.phase === 'ROUND_LEADERBOARD'
+            ? '· Space to continue'
+            : ''}
+        </footer>
+      )}
+    </main>
+  )
+}
+function PlayerBoard({ id }: { id: string }) {
+  const result = useResource<{ group: string; rows: (Leader & { you: boolean })[] }>(
+    `/player/${id}/leaderboard`,
+  )
+  return (
+    <section className="player-board">
+      <h2>{result.data?.group ?? 'Group'} leaderboard</h2>
+      <Alert>{result.error}</Alert>
+      {result.data?.rows.length ? (
+        <ol>
+          {result.data.rows.map((row) => (
+            <li key={row.id}>
+              <span>#{row.rank}</span>
+              <Avatar value={row.avatar} size={37} />
+              <span>
+                {row.name} {row.you && <Badge tone="purple">You</Badge>}
+              </span>
+              <strong>
+                {percent(row.correct / Math.max(1, row.questions))} · {number(row.score)} pts
+              </strong>
+            </li>
+          ))}
+        </ol>
+      ) : result.data ? (
+        <p>No ranked points yet.</p>
+      ) : (
+        !result.error && <p role="status">Loading the leaderboard…</p>
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,966 @@
+import express, { type Request, type Response } from 'express'
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
+import { parseCookie, stringifySetCookie } from 'cookie'
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { z } from 'zod'
+import {
+  addOfficialCourses,
+  courses,
+  dashboard,
+  difficultQuestions,
+  groups,
+  leaderboard,
+  quizzes,
+  report,
+  roster,
+  sessions,
+  studentProfile,
+} from './academy'
+import { hash, id, passwordHash, Problem, required, token, verifyPassword, type DB } from './db'
+import {
+  artStyles,
+  coverField,
+  gameIdSchema,
+  hostActions,
+  identifiers,
+  preferencesSchema,
+  quizIssue,
+  quizSchema,
+  shortColor,
+  textField,
+  type Lecturer,
+} from '../shared/model'
+import type { GameEngine } from './game'
+
+const authCookie = 'qa_staff'
+const playerCookie = (room: string) => `qa_p_${room}`
+const signInDuration = 86_400_000 * 7
+const playerDuration = 86_400_000 * 30
+const dummyPassword = passwordHash('unused login digest')
+const production = () => process.env.NODE_ENV === 'production'
+const configOrigin = () => process.env.PUBLIC_ORIGIN
+export const body = <T>(schema: z.ZodType<T>, input: unknown): T => {
+  const parsed = schema.safeParse(input)
+  if (parsed.success) return parsed.data
+  const issue = parsed.error.issues[0]
+  throw new Problem(422, `${issue.path.length ? `${issue.path.join('.')}: ` : ''}${issue.message}`)
+}
+export function appCookie(header: string | undefined, name: string) {
+  return parseCookie(header ?? '')[name]
+}
+export function roomToken(header: string | undefined, room: string) {
+  return appCookie(header, playerCookie(room))
+}
+function setCookie(res: Response, name: string, value: string, duration: number) {
+  res.append(
+    'Set-Cookie',
+    stringifySetCookie({
+      name,
+      value,
+      httpOnly: true,
+      secure: production(),
+      sameSite: 'strict',
+      path: '/',
+      maxAge: Math.floor(duration / 1000),
+    }),
+  )
+}
+export function validOrigin(origin: string | undefined, host: string | undefined) {
+  if (!origin) return false
+  if (configOrigin()) return origin === configOrigin()
+  return Boolean(!production() && host && (origin === `http://${host}` || origin === `https://${host}`))
+}
+type LecturerRow = Omit<Lecturer, 'preferences' | 'demo'> & {
+  preferences: string
+  demo: number
+  password: string
+}
+function lecturer(row: LecturerRow): Lecturer {
+  return {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    demo: Boolean(row.demo),
+    preferences: preferencesSchema.parse(JSON.parse(row.preferences)),
+  }
+}
+export function signedIn(db: DB, header?: string) {
+  const raw = appCookie(header, authCookie)
+  return raw
+    ? db.one<LecturerRow>(
+        `SELECT l.* FROM lecturers l JOIN auth_sessions a ON a.lecturer_id=l.id
+    WHERE a.token=? AND a.expires>? AND (?=0 OR l.demo=0)`,
+        hash(raw),
+        Date.now(),
+        Number(production()),
+      )
+    : undefined
+}
+function makeAuth(db: DB, res: Response, owner: string) {
+  const raw = token()
+  db.run('DELETE FROM auth_sessions WHERE expires<=?', Date.now())
+  db.run('INSERT INTO auth_sessions VALUES (?,?,?)', hash(raw), owner, Date.now() + signInDuration)
+  setCookie(res, authCookie, raw, signInDuration)
+}
+function limit(max: number, windowMs: number, message: string) {
+  return rateLimit({
+    limit: max,
+    windowMs,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: message },
+    keyGenerator: (req) =>
+      ipKeyGenerator(
+        !production() && req.ip === '127.0.0.1'
+          ? (req.header('x-quiz-client') ?? req.ip)
+          : (req.ip ?? 'unknown'),
+      ),
+  })
+}
+
+const courseInput = z.object({
+  title: textField(),
+  description: z.string().max(1200).default(''),
+  color: shortColor,
+  artwork: z.enum(artStyles).default('code'),
+  cover: coverField,
+})
+const timezone = z
+  .string()
+  .max(80)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: value })
+      return true
+    } catch {
+      return false
+    }
+  })
+const groupInput = z.object({
+  course_id: identifiers,
+  name: textField(),
+  description: z.string().max(1200).default(''),
+  color: shortColor,
+  icon: z.enum(['users', 'rocket', 'sparkles', 'code', 'layers', 'target']).default('users'),
+  start_date: z.iso.date().nullable().optional(),
+  timezone: timezone.default('Asia/Yerevan'),
+})
+const studentInput = z.object({
+  first_name: textField(60),
+  last_name: textField(60),
+  display_name: z.string().trim().max(100).optional(),
+  group_id: identifiers.optional(),
+})
+const publishedOrDraft = z.object({ published: z.boolean() })
+const archive = z.object({ archived: z.boolean() })
+const groupCode = /^[A-Z2-9]{12}$/
+const codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+function newStudentCode() {
+  return Array.from(randomBytes(12), (value) => codeChars[value & 31]).join('')
+}
+function brandedCode(value: string) {
+  return value.match(/.{4}/g)?.join('-') ?? value
+}
+
+function getCourse(db: DB, owner: string, record: string) {
+  return required(
+    db.one<{ id: string; archived: number; cover: string | null; url: string | null }>(
+      'SELECT id,archived,cover,url FROM courses WHERE id=? AND owner=?',
+      record,
+      owner,
+    ),
+  )
+}
+function getGroup(db: DB, owner: string, record: string) {
+  return required(
+    db.one<{ id: string; course_id: string; archived: number; closed: number; timezone: string }>(
+      `SELECT g.*,c.archived AS closed
+    FROM groups g JOIN courses c ON c.id=g.course_id WHERE g.id=? AND c.owner=?`,
+      record,
+      owner,
+    ),
+  )
+}
+function getStudent(db: DB, owner: string, record: string) {
+  return required(
+    db.one<{ id: string; avatar: number; archived: number }>(
+      'SELECT id,avatar,archived FROM students WHERE id=? AND owner=?',
+      record,
+      owner,
+    ),
+  )
+}
+function getQuiz(db: DB, owner: string, record: string) {
+  return required(quizzes(db, owner).find((q) => q.id === record))
+}
+function validAssets(db: DB, owner: string, assets: (string | null | undefined)[]) {
+  for (const asset of new Set(assets)) {
+    if (
+      asset &&
+      !db.one('SELECT id FROM uploads WHERE id=? AND owner=?', asset.slice('/media/'.length), owner)
+    )
+      throw new Problem(422, 'Choose an image uploaded to this workspace.')
+  }
+}
+function audit(db: DB, owner: string, action: string, entity: string, detail: string) {
+  db.run('INSERT INTO audit_logs VALUES (?,?,?,?,?,?)', id(), owner, action, entity, detail, Date.now())
+}
+function avatar(db: DB, group?: string, previous?: number) {
+  const used = group
+    ? db
+        .all<{ avatar: number }>(
+          `SELECT s.avatar FROM students s JOIN memberships m ON m.student_id=s.id
+    WHERE m.group_id=? AND m.archived=0 AND s.archived=0`,
+          group,
+        )
+        .map((s) => s.avatar)
+    : []
+  const all = Array.from({ length: 20 }, (_, i) => i).filter((i) => i !== previous)
+  const free = all.filter((i) => !used.includes(i))
+  const choices = free.length ? free : all
+  return choices[randomInt(choices.length)]
+}
+function createStudent(db: DB, owner: string, info: z.infer<typeof studentInput>) {
+  const student = id()
+  const code = newStudentCode()
+  if (info.group_id) {
+    const group = getGroup(db, owner, info.group_id)
+    if (group.archived || group.closed)
+      throw new Problem(409, 'Restore the group and course before enrolling students.')
+  }
+  db.run(
+    'INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)',
+    student,
+    owner,
+    info.first_name,
+    info.last_name,
+    info.display_name || `${info.first_name} ${info.last_name}`,
+    avatar(db, info.group_id),
+    hash(code),
+    0,
+    Date.now(),
+  )
+  if (info.group_id)
+    db.run('INSERT INTO memberships VALUES (?,?,?,0)', info.group_id, student, Date.now())
+  return {
+    id: student,
+    display_name: info.display_name || `${info.first_name} ${info.last_name}`,
+    code: brandedCode(code),
+  }
+}
+
+function dateParts(time: number, zone: string) {
+  const date = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(time)
+  return date.filter((part) => part.type !== 'literal').map((part) => [part.type, Number(part.value)])
+}
+function midnight(date: string, zone: string) {
+  const wanted = Date.parse(`${date}T00:00:00Z`)
+  let guess = wanted
+  for (let i = 0; i < 4; i++) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(guess)
+    const p = Object.fromEntries(parts.map((x) => [x.type, Number(x.value)]))
+    const delta = wanted - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+    if (delta === 0) break
+    guess += delta
+  }
+  return guess
+}
+function boardPeriod(query: unknown, zone: string) {
+  const filter = body(
+    z.object({
+      period: z.enum(['all', 'week', 'month', 'custom']).default('all'),
+      from: z.iso.date().optional(),
+      to: z.iso.date().optional(),
+    }),
+    query,
+  )
+  if (filter.period === 'all') return [null, null] as const
+  if (filter.period === 'custom') {
+    if (!filter.from || !filter.to || filter.from > filter.to)
+      throw new Problem(422, 'Select a valid date range.')
+    const inclusiveEnd = new Date(Date.parse(filter.to) + 86_400_000).toISOString().slice(0, 10)
+    return [midnight(filter.from, zone), midnight(inclusiveEnd, zone)] as const
+  }
+  const p = Object.fromEntries(dateParts(Date.now(), zone))
+  const today = new Date(Date.UTC(p.year, p.month - 1, p.day))
+  if (filter.period === 'week') today.setUTCDate(today.getUTCDate() - ((today.getUTCDay() + 6) % 7))
+  else today.setUTCDate(1)
+  return [midnight(today.toISOString().slice(0, 10), zone), null] as const
+}
+export function csv(rows: (string | number | null | undefined)[][]) {
+  return rows
+    .map((row) =>
+      row
+        .map((cell) => {
+          const value = String(cell ?? '')
+          const safe = typeof cell === 'string' && /^[\s\uFEFF]*[=+@-]/.test(value) ? `'${value}` : value
+          return `"${safe.replaceAll('"', '""')}"`
+        })
+        .join(','),
+    )
+    .join('\r\n')
+}
+function exportCsv(res: Response, file: string, rows: (string | number | null | undefined)[][]) {
+  res
+    .attachment(file)
+    .type('text/csv')
+    .send('\ufeff' + csv(rows))
+}
+
+export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void) {
+  const api = express.Router()
+  api.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    if (
+      !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+      !validOrigin(req.headers.origin, req.headers.host)
+    )
+      return next(new Problem(403, 'Open QuizArena in the same browser origin.'))
+    next()
+  })
+  api.use(express.json({ limit: '4mb' }))
+  api.get('/health', (_req, res) => {
+    res.json({ ok: true })
+  })
+  api.get('/auth', (req, res) => {
+    const user = signedIn(db, req.headers.cookie)
+    const count =
+      db.one<{ count: number }>('SELECT count(*) AS count FROM lecturers WHERE demo=0')?.count ?? 0
+    const demo = !production() && Boolean(db.one('SELECT id FROM lecturers WHERE demo=1'))
+    res.json({ user: user ? lecturer(user) : null, needsSetup: count === 0, demo })
+  })
+  const access = limit(20, 60_000, 'Too many attempts. Try again in a minute.')
+  api.post('/setup', access, (req, res) => {
+    const input = body(
+      z.object({
+        name: textField(),
+        email: z.email().max(200),
+        password: z.string().min(12).max(128),
+        setupToken: z.string().max(256).optional(),
+      }),
+      req.body,
+    )
+    const configured = process.env.SETUP_TOKEN
+    const ip = req.header('x-quiz-client') ?? req.ip
+    const locally =
+      !production() &&
+      (ip === '127.0.0.1' || ip === '::ffff:127.0.0.1' || ip === '::1') &&
+      /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.headers.host ?? '')
+    if (
+      configured
+        ? !timingSafeEqual(
+            Buffer.from(hash(input.setupToken ?? ''), 'hex'),
+            Buffer.from(hash(configured), 'hex'),
+          )
+        : !locally
+    )
+      throw new Problem(403, 'A valid setup token is required, or open QuizArena on the host computer.')
+    const owner = db.transaction(() => {
+      if (db.one('SELECT id FROM lecturers WHERE demo=0'))
+        throw new Problem(409, 'An account already exists.')
+      const email = input.email.toLowerCase()
+      if (db.one('SELECT id FROM lecturers WHERE email=?', email))
+        throw new Problem(409, 'Choose another email for the independent workspace.')
+      const owner = id()
+      db.run(
+        'INSERT INTO lecturers(id,email,name,password) VALUES (?,?,?,?)',
+        owner,
+        email,
+        input.name,
+        passwordHash(input.password),
+      )
+      addOfficialCourses(db, owner)
+      return owner
+    })
+    makeAuth(db, res, owner)
+    res
+      .status(201)
+      .json({
+        user: lecturer(required(db.one<LecturerRow>('SELECT * FROM lecturers WHERE id=?', owner))),
+      })
+  })
+  api.post('/login', access, (req, res) => {
+    const input = body(
+      z.object({ email: z.email().max(200), password: z.string().min(1).max(128) }),
+      req.body,
+    )
+    const user = db.one<LecturerRow>(
+      'SELECT * FROM lecturers WHERE email=? AND (?=0 OR demo=0)',
+      input.email.toLowerCase(),
+      Number(production()),
+    )
+    const authorized = verifyPassword(input.password, user?.password ?? dummyPassword)
+    if (!user || !authorized) throw new Problem(401, 'Email or password is incorrect.')
+    makeAuth(db, res, user.id)
+    res.json({ user: lecturer(user) })
+  })
+  api.post('/join', limit(75, 60_000, 'Too many room attempts. Try again in a minute.'), (req, res) => {
+    const input = body(
+      z.object({
+        pin: z.string().regex(/^\d{6}$/),
+        code: z.string().max(30).optional(),
+        guest: textField(40).optional(),
+      }),
+      req.body,
+    )
+    if (input.code && !groupCode.test(input.code.replace(/[\s-]/g, '').toUpperCase()))
+      throw new Problem(403, 'This access code is invalid for the room.')
+    const { gameId, raw } = games.join(input, (room) => roomToken(req.headers.cookie, room))
+    setCookie(res, playerCookie(gameId), raw, playerDuration)
+    notify(gameId)
+    res.json({ id: gameId })
+  })
+  api.get('/player/:room/leaderboard', (req, res) => {
+    const gameId = body(gameIdSchema, req.params.room)
+    const game = required(games.game(gameId))
+    const raw = roomToken(req.headers.cookie, gameId)
+    const player = raw ? games.player(gameId, raw) : undefined
+    if (
+      !player?.student_id ||
+      !db.one(
+        `SELECT 1 FROM memberships m JOIN students s ON s.id=m.student_id
+      JOIN groups g ON g.id=m.group_id JOIN courses c ON c.id=g.course_id
+      WHERE m.group_id=? AND s.id=? AND m.archived=0 AND s.archived=0 AND g.archived=0 AND c.archived=0`,
+        game.group_id,
+        player.student_id,
+      )
+    )
+      throw new Problem(403, 'This group leaderboard is private.')
+    res.json({
+      group: game.group_name,
+      rows: leaderboard(db, game.group_id).map(({ id, ...row }) => ({
+        ...row,
+        id: hash(game.group_id + id).slice(0, 20),
+        you: id === player.student_id,
+      })),
+    })
+  })
+
+  const staff = express.Router()
+  api.use(staff)
+  staff.use((req, res, next) => {
+    const user = signedIn(db, req.headers.cookie)
+    if (!user) throw new Problem(401, 'Sign in to continue.')
+    res.locals.user = user
+    next()
+  })
+  const owner = (res: Response) => (res.locals.user as LecturerRow).id
+  staff.post('/logout', (req, res) => {
+    const raw = appCookie(req.headers.cookie, authCookie)
+    if (raw) db.run('DELETE FROM auth_sessions WHERE token=?', hash(raw))
+    setCookie(res, authCookie, '', 0)
+    res.json({ ok: true })
+  })
+  staff.put('/preferences', (req, res) => {
+    const preferences = body(preferencesSchema, req.body)
+    db.run('UPDATE lecturers SET preferences=? WHERE id=?', JSON.stringify(preferences), owner(res))
+    res.json(preferences)
+  })
+  staff.get('/dashboard', (_req, res) => {
+    res.json(dashboard(db, owner(res)))
+  })
+  staff.post('/courses', (req, res) => {
+    const input = body(courseInput, req.body)
+    validAssets(db, owner(res), [input.cover])
+    const course = id()
+    db.run(
+      'INSERT INTO courses(id,owner,title,description,color,artwork,cover) VALUES (?,?,?,?,?,?,?)',
+      course,
+      owner(res),
+      input.title,
+      input.description,
+      input.color,
+      input.artwork,
+      input.cover ?? null,
+    )
+    res.status(201).json({ id: course })
+  })
+  staff.put('/courses/:id', (req, res) => {
+    const course = getCourse(db, owner(res), req.params.id)
+    const input = body(courseInput, req.body)
+    validAssets(db, owner(res), [input.cover])
+    db.run(
+      'UPDATE courses SET title=?,description=?,color=?,artwork=?,cover=? WHERE id=?',
+      input.title,
+      input.description,
+      input.color,
+      input.artwork,
+      input.cover ?? null,
+      course.id,
+    )
+    res.json({ ok: true })
+  })
+  staff.patch('/courses/:id/archive', (req, res) => {
+    const course = getCourse(db, owner(res), req.params.id)
+    db.run(
+      'UPDATE courses SET archived=? WHERE id=?',
+      Number(body(archive, req.body).archived),
+      course.id,
+    )
+    res.json({ ok: true })
+  })
+  staff.get('/courses', (_req, res) => {
+    res.json(courses(db, owner(res)))
+  })
+  staff.get('/groups', (_req, res) => {
+    res.json(groups(db, owner(res)))
+  })
+  staff.post('/groups', (req, res) => {
+    const input = body(groupInput, req.body)
+    if (getCourse(db, owner(res), input.course_id).archived)
+      throw new Problem(409, 'Restore the course to add a group.')
+    const group = id()
+    db.run(
+      'INSERT INTO groups(id,course_id,name,description,color,icon,start_date,timezone) VALUES (?,?,?,?,?,?,?,?)',
+      group,
+      input.course_id,
+      input.name,
+      input.description,
+      input.color,
+      input.icon,
+      input.start_date ?? null,
+      input.timezone,
+    )
+    res.status(201).json({ id: group })
+  })
+  staff.get('/groups/:id', (req, res) => {
+    const owned = getGroup(db, owner(res), req.params.id)
+    const group = required(groups(db, owner(res)).find((g) => g.id === owned.id))
+    const assigned = quizzes(db, owner(res))
+      .flatMap((q) => q.assignments)
+      .filter((a) => a.group_id === group.id)
+    res.json({
+      group,
+      students: roster(db, owner(res), group.id),
+      assignments: assigned,
+      sessions: sessions(db, owner(res), group.id),
+      leaders: leaderboard(db, group.id),
+      difficulty: difficultQuestions(db, group.id),
+    })
+  })
+  staff.put('/groups/:id', (req, res) => {
+    const group = getGroup(db, owner(res), req.params.id)
+    const input = body(groupInput, req.body)
+    if (group.course_id !== input.course_id)
+      throw new Problem(422, 'A group stays in its original course.')
+    db.run(
+      'UPDATE groups SET name=?,description=?,color=?,icon=?,start_date=?,timezone=? WHERE id=?',
+      input.name,
+      input.description,
+      input.color,
+      input.icon,
+      input.start_date ?? null,
+      input.timezone,
+      group.id,
+    )
+    res.json({ ok: true })
+  })
+  staff.patch('/groups/:id/archive', (req, res) => {
+    const group = getGroup(db, owner(res), req.params.id)
+    db.run('UPDATE groups SET archived=? WHERE id=?', Number(body(archive, req.body).archived), group.id)
+    res.json({ ok: true })
+  })
+  staff.get('/groups/:id/leaderboard', (req, res) => {
+    const group = getGroup(db, owner(res), req.params.id)
+    const [from, to] = boardPeriod(req.query, group.timezone)
+    res.json(leaderboard(db, group.id, from, to))
+  })
+  staff.get('/groups/:id/leaderboard.csv', (req, res) => {
+    const group = getGroup(db, owner(res), req.params.id)
+    const [from, to] = boardPeriod(req.query, group.timezone)
+    exportCsv(res, 'group-leaderboard.csv', [
+      ['Rank', 'Student', 'Points', 'Correct', 'Questions', 'Ranked assignments'],
+      ...leaderboard(db, group.id, from, to).map((r) => [
+        r.rank,
+        r.name,
+        r.score,
+        r.correct,
+        r.questions,
+        r.played,
+      ]),
+    ])
+  })
+  staff.get('/groups/:id/roster.csv', (req, res) => {
+    const group = getGroup(db, owner(res), req.params.id)
+    exportCsv(res, 'group-roster.csv', [
+      ['Student ID', 'First name', 'Last name', 'Display name', 'Enrolled', 'Status'],
+      ...roster(db, owner(res), group.id).map((s) => [
+        s.id,
+        s.first_name,
+        s.last_name,
+        s.display_name,
+        new Date(s.enrolled ?? s.created).toISOString(),
+        s.archived || s.membership_archived ? 'Archived' : 'Active',
+      ]),
+    ])
+  })
+  staff.get('/students', (_req, res) => {
+    res.json(roster(db, owner(res)))
+  })
+  staff.post('/students', (req, res) => {
+    const info = body(studentInput, req.body)
+    res.status(201).json(db.transaction(() => createStudent(db, owner(res), info)))
+  })
+  staff.post('/students/import', (req, res) => {
+    const info = body(
+      z.object({ group_id: identifiers, students: z.array(studentInput).min(1).max(500) }),
+      req.body,
+    )
+    const added = db.transaction(() =>
+      info.students.map((student) =>
+        createStudent(db, owner(res), { ...student, group_id: info.group_id }),
+      ),
+    )
+    res.status(201).json(added)
+  })
+  staff.get('/students/:id', (req, res) => {
+    res.json(studentProfile(db, owner(res), req.params.id))
+  })
+  staff.get('/students/:id/results.csv', (req, res) => {
+    const profile = studentProfile(db, owner(res), req.params.id)
+    exportCsv(res, 'student-results.csv', [
+      ['Quiz', 'Group', 'Completed', 'Rank', 'Score', 'Correct', 'Questions'],
+      ...profile.history.map((x) => [
+        x.title,
+        x.group,
+        new Date(x.completed).toISOString(),
+        x.rank,
+        x.score,
+        x.correct,
+        x.questions,
+      ]),
+    ])
+  })
+  staff.put('/students/:id', (req, res) => {
+    const student = getStudent(db, owner(res), req.params.id)
+    const input = body(studentInput, req.body)
+    db.run(
+      'UPDATE students SET first_name=?,last_name=?,display_name=? WHERE id=?',
+      input.first_name,
+      input.last_name,
+      input.display_name || `${input.first_name} ${input.last_name}`,
+      student.id,
+    )
+    res.json({ ok: true })
+  })
+  staff.patch('/students/:id/archive', (req, res) => {
+    const student = getStudent(db, owner(res), req.params.id)
+    db.run(
+      'UPDATE students SET archived=? WHERE id=?',
+      Number(body(archive, req.body).archived),
+      student.id,
+    )
+    res.json({ ok: true })
+  })
+  staff.post('/students/:id/code', (req, res) => {
+    const student = getStudent(db, owner(res), req.params.id)
+    const code = newStudentCode()
+    db.run('UPDATE students SET code_hash=? WHERE id=?', hash(code), student.id)
+    res.json({ code: brandedCode(code) })
+  })
+  staff.post('/students/:id/avatar', (req, res) => {
+    const student = getStudent(db, owner(res), req.params.id)
+    const group = db.one<{ group_id: string }>(
+      'SELECT group_id FROM memberships WHERE student_id=? AND archived=0 ORDER BY enrolled LIMIT 1',
+      student.id,
+    )
+    db.run(
+      'UPDATE students SET avatar=? WHERE id=?',
+      avatar(db, group?.group_id, student.avatar),
+      student.id,
+    )
+    res.json({ ok: true })
+  })
+  staff.put('/groups/:group/members/:student', (req, res) => {
+    const group = getGroup(db, owner(res), req.params.group)
+    const student = getStudent(db, owner(res), req.params.student)
+    const { archived } = body(archive, req.body)
+    if (!archived && (group.archived || group.closed || student.archived))
+      throw new Problem(409, 'Restore these records before enrolling the student.')
+    db.run(
+      `INSERT INTO memberships VALUES (?,?,?,?) ON CONFLICT(group_id,student_id) DO UPDATE SET archived=excluded.archived`,
+      group.id,
+      student.id,
+      Date.now(),
+      Number(archived),
+    )
+    res.json({ ok: true })
+  })
+  staff.get('/quizzes', (_req, res) => {
+    res.json(quizzes(db, owner(res)))
+  })
+  staff.post('/quizzes', (req, res) => {
+    const input = body(quizSchema.extend({ group_id: identifiers.optional() }), req.body)
+    if (getCourse(db, owner(res), input.course_id).archived)
+      throw new Problem(409, 'Choose an active course.')
+    validAssets(db, owner(res), [
+      input.cover,
+      ...input.questions.flatMap((q) => [q.image, ...q.answers.map((a) => a.image)]),
+    ])
+    const group = input.group_id ? getGroup(db, owner(res), input.group_id) : undefined
+    if (group && (group.archived || group.closed))
+      throw new Problem(409, 'Choose an active group for the new quiz.')
+    const quiz = db.transaction(() => {
+      const quiz = id()
+      const now = Date.now()
+      db.run(
+        `INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,'draft',?)`,
+        quiz,
+        owner(res),
+        input.course_id,
+        input.title,
+        input.description,
+        input.cover ?? null,
+        JSON.stringify(input.questions),
+        now,
+      )
+      if (group)
+        db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', id(), group.id, quiz, 'Default', now)
+      return quiz
+    })
+    res.status(201).json({ id: quiz, status: 'draft' })
+  })
+  staff.get('/quizzes/:id', (req, res) => {
+    res.json(getQuiz(db, owner(res), req.params.id))
+  })
+  staff.put('/quizzes/:id', (req, res) => {
+    const quiz = getQuiz(db, owner(res), req.params.id)
+    const input = body(quizSchema, req.body)
+    if (quiz.status === 'archived' || getCourse(db, owner(res), input.course_id).archived)
+      throw new Problem(409, 'Restore this quiz and choose an active course.')
+    validAssets(db, owner(res), [
+      input.cover,
+      ...input.questions.flatMap((q) => [q.image, ...q.answers.map((a) => a.image)]),
+    ])
+    const status = quiz.status === 'published' && !quizIssue(input) ? 'published' : 'draft'
+    db.run(
+      'UPDATE quizzes SET course_id=?,title=?,description=?,cover=?,questions=?,status=?,updated=? WHERE id=?',
+      input.course_id,
+      input.title,
+      input.description,
+      input.cover ?? null,
+      JSON.stringify(input.questions),
+      status,
+      Date.now(),
+      quiz.id,
+    )
+    res.json({ id: quiz.id, status })
+  })
+  staff.patch('/quizzes/:id/publish', (req, res) => {
+    const quiz = getQuiz(db, owner(res), req.params.id)
+    const { published } = body(publishedOrDraft, req.body)
+    if (quiz.status === 'archived') throw new Problem(409, 'Restore the quiz first.')
+    const issue = published && quizIssue(quiz)
+    if (issue) throw new Problem(422, issue)
+    const status = published ? 'published' : 'draft'
+    db.run('UPDATE quizzes SET status=?,updated=? WHERE id=?', status, Date.now(), quiz.id)
+    res.json({ status })
+  })
+  staff.patch('/quizzes/:id/archive', (req, res) => {
+    const quiz = getQuiz(db, owner(res), req.params.id)
+    db.run(
+      'UPDATE quizzes SET status=?,updated=? WHERE id=?',
+      body(archive, req.body).archived ? 'archived' : 'draft',
+      Date.now(),
+      quiz.id,
+    )
+    res.json({ ok: true })
+  })
+  staff.post('/quizzes/:id/duplicate', (req, res) => {
+    const quiz = getQuiz(db, owner(res), req.params.id)
+    const copy = id()
+    db.run(
+      `INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,'draft',?)`,
+      copy,
+      owner(res),
+      quiz.course_id,
+      `${quiz.title.slice(0, 112)} (copy)`,
+      quiz.description,
+      quiz.cover ?? null,
+      JSON.stringify(quiz.questions),
+      Date.now(),
+    )
+    res.status(201).json({ id: copy })
+  })
+  staff.post('/quizzes/:id/assign', (req, res) => {
+    const quiz = getQuiz(db, owner(res), req.params.id)
+    const input = body(
+      z.object({ group_id: identifiers, name: textField().default('Default') }),
+      req.body,
+    )
+    const group = getGroup(db, owner(res), input.group_id)
+    if (group.archived || group.closed || quiz.status === 'archived')
+      throw new Problem(409, 'Choose an active quiz and group.')
+    const assignment = id()
+    db.run(
+      'INSERT INTO assignments VALUES (?,?,?,?,?) ON CONFLICT(group_id,quiz_id,name) DO NOTHING',
+      assignment,
+      group.id,
+      quiz.id,
+      input.name,
+      Date.now(),
+    )
+    res
+      .status(201)
+      .json(
+        required(
+          db.one<{ id: string }>(
+            'SELECT id FROM assignments WHERE group_id=? AND quiz_id=? AND name=?',
+            group.id,
+            quiz.id,
+            input.name,
+          ),
+        ),
+      )
+  })
+  staff.post('/games', (req, res) => {
+    const input = body(
+      z.object({
+        assignment_id: identifiers,
+        ranked: z.boolean().default(true),
+        guests: z.boolean().default(false),
+      }),
+      req.body,
+    )
+    res.status(201).json(games.create(owner(res), input.assignment_id, input.ranked, input.guests))
+  })
+  staff.post('/games/:room/action', (req, res) => {
+    const game = body(gameIdSchema, req.params.room)
+    const input = body(
+      z.object({ action: z.enum(hostActions), participant: identifiers.optional() }),
+      req.body,
+    )
+    games.action(game, owner(res), input.action, input.participant)
+    notify(game)
+    res.json({ ok: true })
+  })
+  staff.get('/reports', (_req, res) => {
+    res.json(sessions(db, owner(res)))
+  })
+  staff.get('/reports/:id.csv', (req, res) => {
+    if (!sessions(db, owner(res), undefined, req.params.id)[0]?.completed)
+      throw new Problem(404, 'A completed report could not be found.')
+    const result = report(db, owner(res), req.params.id)
+    exportCsv(res, 'session-report.csv', [
+      ['Quiz', 'Course', 'Group', 'Completed'],
+      [
+        result.session.title,
+        result.session.course,
+        result.session.group_name,
+        new Date(result.session.completed!).toISOString(),
+      ],
+      [],
+      ['Rank', 'Student', 'Points', 'Correct', 'Answered', 'Correct response time (ms)'],
+      ...result.rankings.map((r) => [r.rank, r.name, r.score, r.correct, r.answered, r.correctTime]),
+      [],
+      ['Student', 'Question', 'Selected', 'Correct', 'Points', 'Response time (ms)'],
+      ...result.answers.map((a) => [
+        a.name,
+        a.question,
+        a.selected.join(' / '),
+        a.skipped ? 'Skipped' : a.correct ? 'Yes' : 'No',
+        a.points,
+        a.elapsed,
+      ]),
+    ])
+  })
+  staff.get('/reports/:id', (req, res) => {
+    if (!sessions(db, owner(res), undefined, req.params.id)[0]?.completed)
+      throw new Problem(404, 'A completed report could not be found.')
+    res.json(report(db, owner(res), req.params.id))
+  })
+  staff.patch('/reports/:id/eligibility', (req, res) => {
+    const input = body(z.object({ invalidated: z.boolean(), reason: textField(500) }), req.body)
+    const session = sessions(db, owner(res), undefined, req.params.id)[0]
+    if (!session?.completed) throw new Problem(404, 'A completed report could not be found.')
+    db.transaction(() => {
+      db.run('UPDATE games SET invalidated=? WHERE id=?', Number(input.invalidated), session.id)
+      audit(
+        db,
+        owner(res),
+        input.invalidated ? 'exclude_session' : 'restore_session',
+        session.id,
+        input.reason,
+      )
+    })
+    res.json({ ok: true })
+  })
+  staff.post(
+    '/upload',
+    express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '3mb' }),
+    (req, res) => {
+      const data: unknown = req.body
+      const mime = req.header('content-type')
+      const signatures = {
+        'image/png': '89504e470d0a1a0a',
+        'image/jpeg': 'ffd8ff',
+        'image/webp': '52494646',
+      }
+      const marker = mime && signatures[mime as keyof typeof signatures]
+      if (
+        !Buffer.isBuffer(data) ||
+        !marker ||
+        !data.toString('hex', 0, 8).startsWith(marker) ||
+        (mime === 'image/webp' && data.toString('ascii', 8, 12) !== 'WEBP')
+      )
+        throw new Problem(422, 'Choose a PNG, JPEG, or WebP image under 3 MB.')
+      const image = id()
+      db.run('INSERT INTO uploads VALUES (?,?,?,?)', image, owner(res), mime!, data)
+      res.status(201).json({ url: `/media/${image}` })
+    },
+  )
+  staff.get('/audit', (_req, res) => {
+    res.json(
+      db.all(
+        'SELECT action,entity,detail,created FROM audit_logs WHERE owner=? ORDER BY created DESC LIMIT 100',
+        owner(res),
+      ),
+    )
+  })
+  staff.use((_req, _res, next) => {
+    next(new Problem(404, 'This request could not be found.'))
+  })
+  return api
+}
+
+export function media(db: DB, games: GameEngine, req: Request, res: Response) {
+  const fileId = body(gameIdSchema, req.params.id)
+  const media = required(
+    db.one<{ owner: string; mime: string; data: Uint8Array }>(
+      'SELECT owner,mime,data FROM uploads WHERE id=?',
+      fileId,
+    ),
+  )
+  const user = signedIn(db, req.headers.cookie)
+  if (user?.id !== media.owner) {
+    const cookies = parseCookie(req.headers.cookie ?? '')
+    const reference = `/media/${fileId}`
+    const allowed = Object.entries(cookies).some(([key, raw]) => {
+      if (!key.startsWith('qa_p_') || !raw) return false
+      const gameId = key.slice(5)
+      if (!gameIdSchema.safeParse(gameId).success || !games.player(gameId, raw)) return false
+      const game = games.game(gameId)
+      if (!game || game.owner !== media.owner || game.phase === 'CANCELLED') return false
+      const questions = quizSchema.shape.questions.parse(JSON.parse(game.questions))
+      return questions
+        .slice(0, game.phase === 'QUESTION_INTRO' ? game.question_index : game.question_index + 1)
+        .some((q) => q.image === reference || q.answers.some((option) => option.image === reference))
+    })
+    if (!allowed) throw new Problem(404, 'Image unavailable.')
+  }
+  res.set('Cache-Control', 'private, no-store').type(media.mime).send(Buffer.from(media.data))
+}

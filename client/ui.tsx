@@ -1,0 +1,287 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { ArrowUpRight, Check, ChevronRight, FileImage, Inbox, X } from 'lucide-react'
+import { upload } from './api'
+import type { Course } from '../shared/model'
+
+export const avatarNames = [
+  'Ember',
+  'Bamboo',
+  'Byte',
+  'Orbit',
+  'Pixel',
+  'Sprout',
+  'Pip',
+  'Chomp',
+  'Bubbles',
+  'Luna',
+  'Momo',
+  'Merlin',
+  'Boo',
+  'Blaze',
+  'Prism',
+  'Coral',
+  'Wisdom',
+  'Maple',
+  'Clover',
+  'Nova',
+]
+export function Avatar({
+  value,
+  size = 46,
+  animate = false,
+  className = '',
+}: {
+  value: number
+  size?: number
+  animate?: boolean
+  className?: string
+}) {
+  return (
+    <img
+      aria-hidden="true"
+      className={`avatar ${animate ? 'floating' : ''} ${className}`}
+      style={{ width: size, height: size }}
+      src={`/assets/avatars/${value}.svg`}
+      alt=""
+    />
+  )
+}
+export function Brand({ to = '/' }: { to?: string }) {
+  return (
+    <Link className="brand" to={to}>
+      <img src="/assets/mark.svg" alt="" width="35" height="35" />
+      <span>
+        QuizArena<span className="brand-dot">.</span>
+      </span>
+    </Link>
+  )
+}
+export function Header({
+  title,
+  description,
+  actions,
+  breadcrumb,
+}: {
+  title: string
+  description?: string
+  actions?: ReactNode
+  breadcrumb?: ReactNode
+}) {
+  return (
+    <header className="page-header">
+      <div>
+        {breadcrumb && <div className="breadcrumbs">{breadcrumb}</div>}
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
+      </div>
+      {actions && <div className="header-actions">{actions}</div>}
+    </header>
+  )
+}
+export function SeeAll({ children, to }: { children: ReactNode; to: string }) {
+  return (
+    <Link className="see-all" to={to}>
+      {children}
+      <ChevronRight size={15} />
+    </Link>
+  )
+}
+export function Empty({
+  title,
+  description,
+  children,
+}: {
+  title: string
+  description?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className="empty">
+      <Inbox size={29} aria-hidden="true" />
+      <h3>{title}</h3>
+      {description && <p>{description}</p>}
+      {children}
+    </div>
+  )
+}
+export function Alert({ children }: { children: ReactNode }) {
+  return children ? (
+    <p role="alert" className="form-error">
+      {children}
+    </p>
+  ) : null
+}
+export function Modal({
+  title,
+  children,
+  close,
+}: {
+  title: string
+  children: ReactNode
+  close: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    ref.current?.showModal()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      className="modal"
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault()
+        close()
+      }}
+    >
+      <header>
+        <h2>{title}</h2>
+        <button className="icon-button" aria-label="Close dialog" onClick={close}>
+          <X size={19} />
+        </button>
+      </header>
+      {children}
+    </dialog>
+  )
+}
+export function UploadInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value?: string | null
+  onChange: (url: string | null) => void
+}) {
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="upload-field">
+      <label>
+        {label}
+        <span className="upload-control">
+          <FileImage size={17} />
+          <span>{busy ? 'Uploading…' : value ? 'Replace image' : 'Choose PNG, JPEG or WebP'}</span>
+          <input
+            disabled={busy}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={async (e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              setBusy(true)
+              setMessage('')
+              try {
+                onChange(await upload(file))
+              } catch (error) {
+                setMessage((error as Error).message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          />
+        </span>
+      </label>
+      {value && (
+        <div className="upload-preview">
+          <img src={value} alt="Uploaded preview" />
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={`Remove ${label.toLowerCase()}`}
+            onClick={() => onChange(null)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+      <Alert>{message}</Alert>
+    </div>
+  )
+}
+export function CourseArt({ course }: { course: Pick<Course, 'title' | 'cover' | 'artwork'> }) {
+  return (
+    <img className="course-art" src={course.cover || `/assets/courses/${course.artwork}.svg`} alt="" />
+  )
+}
+export function ExternalCourse({ url }: { url: string }) {
+  return (
+    <a className="button secondary" href={url} target="_blank" rel="noreferrer">
+      Course website <ArrowUpRight size={15} />
+    </a>
+  )
+}
+export function Badge({
+  children,
+  tone = 'neutral',
+}: {
+  children: ReactNode
+  tone?: 'live' | 'neutral' | 'purple' | 'amber'
+}) {
+  return (
+    <span className={`badge ${tone}`}>
+      {tone === 'live' && <span className="status-dot" />}
+      {children}
+    </span>
+  )
+}
+export function Copy({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      className="button secondary"
+      onClick={async () => {
+        if (navigator.clipboard && isSecureContext) await navigator.clipboard.writeText(value)
+        else {
+          const input = document.createElement('textarea')
+          input.value = value
+          document.body.append(input)
+          input.select()
+          const done = document.execCommand('copy')
+          input.remove()
+          if (!done) return
+        }
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1600)
+      }}
+    >
+      {copied ? (
+        <>
+          <Check size={16} /> Copied
+        </>
+      ) : (
+        label
+      )}
+    </button>
+  )
+}
+
+export function QuestionCode({ code }: { code: string }) {
+  const parts = code.split(
+    /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/[^\n]*|\b(?:const|let|var|function|return|class|new|if|else|await|async|import|from|export|true|false|null|def|print|for|in|while)\b|\b\d+(?:\.\d+)?\b)/g,
+  )
+  return (
+    <pre className="code-snippet">
+      <code>
+        {parts.map((part, i) => (
+          <span
+            key={i}
+            className={
+              i % 2
+                ? part.startsWith('//')
+                  ? 'code-comment'
+                  : /^['"]/.test(part)
+                    ? 'code-string'
+                    : 'code-token'
+                : undefined
+            }
+          >
+            {part}
+          </span>
+        ))}
+      </code>
+    </pre>
+  )
+}

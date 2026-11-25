@@ -1,0 +1,391 @@
+import type {
+  Assignment,
+  Course,
+  Dashboard,
+  Group,
+  Leader,
+  Question,
+  Quiz,
+  Ranking,
+  SessionReport,
+  SessionSummary,
+  Student,
+  StudentProfile,
+} from '../shared/model'
+import { compareRank } from '../shared/model'
+import { type DB, required } from './db'
+
+export const officialCourses = [
+  [
+    'AI Modern Software Developer',
+    'Build software with modern tools and AI-assisted workflows.',
+    '#6d48ec',
+    'code',
+    'modern-ai-software-developer',
+  ],
+  [
+    'AI DevHack',
+    'Debug, prototype, and ship with AI-powered development tools.',
+    '#3c71e9',
+    'hack',
+    'devhack',
+  ],
+  ['AI UX/UI', 'Design thoughtful products, interfaces, and prototypes.', '#c24e92', 'design', 'uxui'],
+  [
+    'AI Application Development',
+    'Connect interfaces, APIs, and AI in real applications.',
+    '#128578',
+    'app',
+    'aiappdev',
+  ],
+  [
+    'AI Graphic Design',
+    'Explore composition, typography, color, and creative AI.',
+    '#aa5720',
+    'graphic',
+    'graphic-design',
+  ],
+  ['AI', 'Learn artificial intelligence fundamentals and prompt engineering.', '#584bd2', 'ai', 'ai'],
+] as const
+
+export function addOfficialCourses(db: DB, owner: string) {
+  for (const [title, description, color, artwork, slug] of officialCourses) {
+    db.run(
+      'INSERT INTO courses(id,owner,title,description,color,artwork,url) VALUES (?,?,?,?,?,?,?)',
+      `${owner}-${artwork}`,
+      owner,
+      title,
+      description,
+      color,
+      artwork,
+      `https://picsartacademy.am/en/courses/${slug}`,
+    )
+  }
+}
+
+export function courses(db: DB, owner: string) {
+  return db.all<Course>(
+    `SELECT c.id,c.title,c.description,c.color,c.artwork,c.cover,c.url,c.archived,
+    (SELECT count(*) FROM groups g WHERE g.course_id=c.id AND g.archived=0) AS groups,
+    (SELECT count(DISTINCT m.student_id) FROM memberships m JOIN groups g ON g.id=m.group_id
+      JOIN students s ON s.id=m.student_id WHERE g.course_id=c.id AND g.archived=0 AND m.archived=0 AND s.archived=0) AS students,
+    (SELECT count(*) FROM quizzes q WHERE q.course_id=c.id AND q.status!='archived') AS quizzes
+    FROM courses c WHERE c.owner=? ORDER BY c.archived,c.rowid`,
+    owner,
+  )
+}
+export function groups(db: DB, owner: string) {
+  return db.all<Group>(
+    `SELECT g.*,c.title AS course,
+    (SELECT count(*) FROM memberships m JOIN students s ON s.id=m.student_id WHERE m.group_id=g.id AND m.archived=0 AND s.archived=0) AS students,
+    (SELECT count(*) FROM games x JOIN assignments a ON a.id=x.assignment_id WHERE a.group_id=g.id AND x.completed IS NOT NULL) AS completed,
+    (SELECT COALESCE(1.0*sum(r.correct)/NULLIF(sum(r.questions),0),0) FROM results r JOIN games x ON x.id=r.game_id
+      JOIN assignments a ON a.id=x.assignment_id WHERE a.group_id=g.id AND x.invalidated=0 AND x.completed IS NOT NULL) AS accuracy
+    FROM groups g JOIN courses c ON c.id=g.course_id WHERE c.owner=? ORDER BY g.archived,c.rowid,g.name`,
+    owner,
+  )
+}
+export function roster(db: DB, owner: string, group?: string) {
+  const fields = 's.id,s.first_name,s.last_name,s.display_name,s.avatar,s.archived,s.created'
+  if (!group)
+    return db.all<Student>(
+      `SELECT ${fields} FROM students s WHERE s.owner=? ORDER BY s.archived,s.display_name COLLATE NOCASE`,
+      owner,
+    )
+  return db.all<Student>(
+    `SELECT ${fields},m.enrolled,m.archived AS membership_archived
+    FROM memberships m JOIN students s ON s.id=m.student_id WHERE m.group_id=? AND s.owner=?
+    ORDER BY m.archived,s.archived,s.display_name COLLATE NOCASE`,
+    group,
+    owner,
+  )
+}
+export function quizzes(db: DB, owner: string): Quiz[] {
+  const assignments = db.all<Assignment>(
+    `SELECT a.*,q.title,q.status,g.name AS "group",c.title AS course
+    FROM assignments a JOIN quizzes q ON q.id=a.quiz_id JOIN groups g ON g.id=a.group_id
+    JOIN courses c ON c.id=g.course_id WHERE q.owner=? ORDER BY a.created`,
+    owner,
+  )
+  return db
+    .all<Omit<Quiz, 'questions' | 'assignments'> & { questions: string }>(
+      `SELECT q.id,q.course_id,q.title,q.description,q.cover,q.questions,q.status,q.updated,
+    (SELECT count(*) FROM games x JOIN assignments a ON a.id=x.assignment_id WHERE a.quiz_id=q.id AND x.completed IS NOT NULL) AS completed
+    FROM quizzes q WHERE q.owner=? ORDER BY q.updated DESC`,
+      owner,
+    )
+    .map((q) => ({
+      ...q,
+      questions: JSON.parse(q.questions) as Question[],
+      assignments: assignments.filter((a) => a.quiz_id === q.id),
+    }))
+}
+export function sessions(db: DB, owner: string, group?: string, game?: string) {
+  return db.all<SessionSummary>(
+    `SELECT x.id,v.title,a.group_id,g.name AS group_name,c.title AS course,a.quiz_id,x.created,x.phase,x.completed,x.ranked,x.invalidated,
+    (SELECT count(*) FROM participants p WHERE p.game_id=x.id AND p.removed=0) AS players,
+    (SELECT COALESCE(1.0*sum(r.correct)/NULLIF(sum(r.questions),0),0) FROM results r WHERE r.game_id=x.id) AS accuracy,
+    (SELECT COALESCE(avg(r.score),0) FROM results r WHERE r.game_id=x.id) AS average
+    FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
+    JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id
+    WHERE c.owner=? AND (? IS NULL OR g.id=?) AND (? IS NULL OR x.id=?) ORDER BY COALESCE(x.completed,x.created) DESC,x.id`,
+    owner,
+    group ?? null,
+    group ?? null,
+    game ?? null,
+    game ?? null,
+  )
+}
+
+export function leaderboard(
+  db: DB,
+  group: string,
+  from: number | null = null,
+  to: number | null = null,
+): Leader[] {
+  // Resolve attempt eligibility before applying the view's date range.
+  const rows = db.all<{
+    id: string
+    name: string
+    avatar: number
+    completed: number
+    game_id: string
+    score: number
+    correct: number
+    correct_time: number
+    questions: number
+    rank: number
+  }>(
+    `WITH candidates AS (
+    SELECT p.student_id,x.completed,x.id AS game_id,r.score,r.correct,r.correct_time,r.questions,r.rank,
+      row_number() OVER (PARTITION BY x.assignment_id,p.student_id ORDER BY x.completed,x.id) AS attempt
+    FROM results r JOIN games x ON x.id=r.game_id JOIN assignments a ON a.id=x.assignment_id
+    JOIN participants p ON p.id=r.participant_id
+    WHERE a.group_id=? AND x.ranked=1 AND x.completed IS NOT NULL AND x.invalidated=0 AND p.student_id IS NOT NULL
+  ) SELECT s.id,s.display_name AS name,s.avatar,c.* FROM candidates c JOIN students s ON s.id=c.student_id
+    WHERE c.attempt=1 AND (? IS NULL OR c.completed>=?) AND (? IS NULL OR c.completed<?)
+    ORDER BY c.completed DESC,c.game_id DESC`,
+    group,
+    from,
+    from,
+    to,
+    to,
+  )
+  const newest = rows[0]?.game_id
+  const aggregate = (includeLatest: boolean) => {
+    const totals = new Map<string, Leader>()
+    for (const row of rows) {
+      if (!includeLatest && row.game_id === newest) continue
+      const total = totals.get(row.id) ?? {
+        id: row.id,
+        name: row.name,
+        avatar: row.avatar,
+        score: 0,
+        correct: 0,
+        correctTime: 0,
+        played: 0,
+        questions: 0,
+        wins: 0,
+        rank: 0,
+        movement: 0,
+      }
+      total.score += row.score
+      total.correct += row.correct
+      total.correctTime += row.correct_time
+      total.played++
+      total.questions += row.questions
+      total.wins += Number(row.rank === 1)
+      totals.set(row.id, total)
+    }
+    return [...totals.values()].sort(compareRank).map((row, i) => ({ ...row, rank: i + 1 }))
+  }
+  const previous = new Map(aggregate(false).map((row) => [row.id, row.rank]))
+  return aggregate(true).map((row) => ({
+    ...row,
+    movement: (previous.get(row.id) ?? row.rank) - row.rank,
+  }))
+}
+
+export function dashboard(db: DB, owner: string): Dashboard {
+  const courseList = courses(db, owner)
+  const groupList = groups(db, owner)
+  const quizList = quizzes(db, owner)
+  const sessionList = sessions(db, owner)
+  const mostActive = groupList
+    .filter((g) => !g.archived && courseList.some((c) => c.id === g.course_id && !c.archived))
+    .sort((a, b) => b.completed - a.completed || b.students - a.students)[0]
+  const accuracy =
+    db.one<{ value: number }>(
+      `SELECT COALESCE(1.0*sum(r.correct)/NULLIF(sum(r.questions),0),0) AS value
+    FROM results r JOIN games x ON x.id=r.game_id JOIN assignments a ON a.id=x.assignment_id
+    JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id WHERE c.owner=? AND x.invalidated=0 AND x.completed IS NOT NULL`,
+      owner,
+    )?.value ?? 0
+  return {
+    courses: courseList,
+    groups: groupList,
+    quizzes: quizList,
+    sessions: sessionList.slice(0, 30),
+    metrics: {
+      courses: courseList.filter((c) => !c.archived).length,
+      groups: groupList.filter(
+        (g) => !g.archived && courseList.some((c) => c.id === g.course_id && !c.archived),
+      ).length,
+      students:
+        db.one<{ count: number }>(
+          'SELECT count(*) AS count FROM students WHERE owner=? AND archived=0',
+          owner,
+        )?.count ?? 0,
+      quizzes: quizList.filter((q) => q.status !== 'archived').length,
+      completed: sessionList.filter((x) => x.completed).length,
+      accuracy,
+      mostActive: mostActive?.name,
+    },
+    leaders: mostActive ? leaderboard(db, mostActive.id).slice(0, 5) : [],
+    leaderGroup: mostActive
+      ? { id: mostActive.id, name: mostActive.name, course: mostActive.course }
+      : undefined,
+  }
+}
+
+export function report(db: DB, owner: string, game: string): SessionReport {
+  const session = required(sessions(db, owner, undefined, game)[0])
+  if (!session.completed) throw new Error('Reports are available after the game.')
+  const version = required(
+    db.one<{ questions: string }>(
+      'SELECT v.questions FROM games x JOIN quiz_versions v ON v.id=x.version_id WHERE x.id=?',
+      game,
+    ),
+  )
+  const questions = JSON.parse(version.questions) as Question[]
+  const rankings = db.all<Ranking>(
+    `SELECT p.id,p.display_name AS name,p.avatar,p.student_id AS student,r.rank,r.score,r.correct,r.correct_time AS correctTime,
+    r.answered,0 AS latest,0 AS movement,0 AS streak FROM results r JOIN participants p ON p.id=r.participant_id WHERE r.game_id=? ORDER BY r.rank`,
+    game,
+  )
+  const answers = db.all<{
+    name: string
+    question_index: number
+    selected: string
+    correct: number
+    points: number
+    elapsed: number
+  }>(
+    'SELECT p.display_name AS name,a.* FROM answers a JOIN participants p ON p.id=a.participant_id WHERE a.game_id=? ORDER BY a.question_index,p.display_name',
+    game,
+  )
+  const rounds = db.all<{ question_index: number; skipped: number }>(
+    'SELECT question_index,skipped FROM rounds WHERE game_id=? ORDER BY question_index',
+    game,
+  )
+  const skipped = new Set(rounds.filter((round) => round.skipped).map((round) => round.question_index))
+  return {
+    session,
+    rankings,
+    questions: rounds.map((round) => {
+      const q = questions[round.question_index]
+      const submitted = answers.filter((a) => a.question_index === round.question_index)
+      return {
+        index: round.question_index,
+        text: q.text,
+        skipped: Boolean(round.skipped),
+        accuracy:
+          round.skipped || !rankings.length
+            ? 0
+            : submitted.filter((a) => a.correct).length / rankings.length,
+        options: q.answers.map((a) => ({
+          id: a.id,
+          text: a.text,
+          correct: a.correct,
+          count: submitted.filter((x) => (JSON.parse(x.selected) as string[]).includes(a.id)).length,
+        })),
+      }
+    }),
+    answers: answers.map((a) => {
+      const q = questions[a.question_index]
+      return {
+        name: a.name,
+        question: q.text,
+        selected: (JSON.parse(a.selected) as string[]).map(
+          (option) => q.answers.find((x) => x.id === option)?.text ?? '',
+        ),
+        correct: Boolean(a.correct) && !skipped.has(a.question_index),
+        skipped: skipped.has(a.question_index),
+        points: skipped.has(a.question_index) ? 0 : a.points,
+        elapsed: a.elapsed,
+      }
+    }),
+  }
+}
+
+export function studentProfile(db: DB, owner: string, studentId: string): StudentProfile {
+  const student = required(
+    db.one<Student>(
+      'SELECT id,first_name,last_name,display_name,avatar,archived,created FROM students WHERE id=? AND owner=?',
+      studentId,
+      owner,
+    ),
+  )
+  const memberships = db.all<{ id: string; name: string; course: string; archived: number }>(
+    `SELECT g.id,g.name,c.title AS course,
+    max(m.archived,g.archived,c.archived) AS archived FROM memberships m JOIN groups g ON g.id=m.group_id
+    JOIN courses c ON c.id=g.course_id WHERE m.student_id=? AND c.owner=? ORDER BY c.title,g.name`,
+    studentId,
+    owner,
+  )
+  const history = db.all<StudentProfile['history'][number] & { participant: string }>(
+    `SELECT x.id,v.title,a.group_id,g.name AS "group",x.completed,
+    r.score,r.rank,r.correct,r.questions,p.id AS participant,0 AS streak FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
+    JOIN games x ON x.id=r.game_id JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
+    JOIN groups g ON g.id=a.group_id WHERE p.student_id=? AND x.completed IS NOT NULL ORDER BY x.completed DESC`,
+    studentId,
+  )
+  return {
+    student,
+    groups: memberships.map((g) => {
+      const entry = leaderboard(db, g.id).find((row) => row.id === studentId)
+      return { ...g, rank: entry?.rank, total: entry?.score ?? 0 }
+    }),
+    history: history.map(({ participant, ...entry }) => {
+      const rounds = db.all<{ correct: number | null }>(
+        `SELECT a.correct FROM rounds r LEFT JOIN answers a ON a.game_id=r.game_id
+      AND a.question_index=r.question_index AND a.participant_id=? WHERE r.game_id=? AND r.skipped=0 ORDER BY r.question_index`,
+        participant,
+        entry.id,
+      )
+      let current = 0
+      let best = 0
+      for (const round of rounds) {
+        current = round.correct ? current + 1 : 0
+        best = Math.max(best, current)
+      }
+      return { ...entry, streak: best }
+    }),
+  }
+}
+
+export function difficultQuestions(db: DB, groupId: string) {
+  const rows = db.all<{ questions: string; indexInQuiz: number; correct: number; players: number }>(
+    `SELECT v.questions,
+    rd.question_index AS indexInQuiz,COALESCE(sum(a.correct),0) AS correct,
+    (SELECT count(*) FROM results r WHERE r.game_id=x.id) AS players
+    FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments qa ON qa.id=x.assignment_id
+    JOIN rounds rd ON rd.game_id=x.id LEFT JOIN answers a ON a.game_id=x.id AND a.question_index=rd.question_index
+    WHERE qa.group_id=? AND x.completed IS NOT NULL AND x.invalidated=0 AND rd.skipped=0
+    GROUP BY x.id,v.questions,rd.question_index`,
+    groupId,
+  )
+  const totals = new Map<string, { correct: number; players: number }>()
+  for (const row of rows) {
+    const prompt = (JSON.parse(row.questions) as Question[])[row.indexInQuiz]?.text
+    if (!prompt || !row.players) continue
+    const total = totals.get(prompt) ?? { correct: 0, players: 0 }
+    total.correct += row.correct
+    total.players += row.players
+    totals.set(prompt, total)
+  }
+  return [...totals.entries()]
+    .map(([name, value]) => ({ name, accuracy: value.correct / value.players, attempts: value.players }))
+    .sort((a, b) => a.accuracy - b.accuracy || b.attempts - a.attempts)
+    .slice(0, 7)
+}
