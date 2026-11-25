@@ -1,3 +1,4 @@
+import { useTranslation } from './i18n'
 import { lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
@@ -25,47 +26,52 @@ const ReportPage = lazy(() => import('./reports').then((m) => ({ default: m.Repo
 const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
 const Join = lazy(() => import('./game').then((m) => ({ default: m.Join })))
 
-createRoot(document.getElementById('root')!).render(
-  <BrowserRouter>
-    <Suspense
-      fallback={
-        <div className="center-screen" role="status">
-          Loading QuizArena…
-        </div>
-      }
-    >
-      <Routes>
-        <Route path="/join" element={<Join />} />
-        <Route path="/play/:id" element={<Arena role="student" />} />
-        <Route path="/host/:id" element={<Arena role="host" />} />
-        <Route element={<Admin />}>
-          <Route index element={<Overview />} />
-          <Route path="/courses" element={<Courses />} />
-          <Route path="/courses/:id" element={<CoursePage />} />
-          <Route path="/groups" element={<Groups />} />
-          <Route path="/groups/:id" element={<GroupPage />} />
-          <Route path="/students" element={<Students />} />
-          <Route path="/students/:id" element={<StudentPage />} />
-          <Route path="/quizzes" element={<QuizLibrary />} />
-          <Route path="/quizzes/new" element={<NewQuiz />} />
-          <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
-          <Route path="/sessions" element={<Reports live />} />
-          <Route path="/leaderboards/:id?" element={<Leaderboards />} />
-          <Route path="/reports" element={<Reports />} />
-          <Route path="/reports/:id" element={<ReportPage />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route
-            path="*"
-            element={
-              <Empty title="Page unavailable">
-                <Link className="button secondary" to="/">
-                  Back to overview
-                </Link>
-              </Empty>
-            }
-          />
-        </Route>
-      </Routes>
-    </Suspense>
-  </BrowserRouter>,
-)
+function App() {
+  const { t } = useTranslation()
+  return (
+    <BrowserRouter>
+      <Suspense
+        fallback={
+          <div className="center-screen" role="status">
+            {t('Loading QuizArena…')}
+          </div>
+        }
+      >
+        <Routes>
+          <Route path="/join" element={<Join />} />
+          <Route path="/play/:id" element={<Arena role="student" />} />
+          <Route path="/host/:id" element={<Arena role="host" />} />
+          <Route element={<Admin />}>
+            <Route index element={<Overview />} />
+            <Route path="/courses" element={<Courses />} />
+            <Route path="/courses/:id" element={<CoursePage />} />
+            <Route path="/groups" element={<Groups />} />
+            <Route path="/groups/:id" element={<GroupPage />} />
+            <Route path="/students" element={<Students />} />
+            <Route path="/students/:id" element={<StudentPage />} />
+            <Route path="/quizzes" element={<QuizLibrary />} />
+            <Route path="/quizzes/new" element={<NewQuiz />} />
+            <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
+            <Route path="/sessions" element={<Reports live />} />
+            <Route path="/leaderboards/:id?" element={<Leaderboards />} />
+            <Route path="/reports" element={<Reports />} />
+            <Route path="/reports/:id" element={<ReportPage />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route
+              path="*"
+              element={
+                <Empty title={t('Page unavailable')}>
+                  <Link className="button secondary" to="/">
+                    {t('Back to overview')}
+                  </Link>
+                </Empty>
+              }
+            />
+          </Route>
+        </Routes>
+      </Suspense>
+    </BrowserRouter>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)

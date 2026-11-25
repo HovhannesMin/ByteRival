@@ -31,3 +31,10 @@ Updated 2026-11-25.
 - Allowed development polling GET handshakes with absent fetch metadata. Cookie-based room authorization still verifies every connection. Foreign origins, explicit cross-site requests and originless direct WebSockets remain rejected. Production checks retain their configured HTTPS behavior.
 - The classroom browser regression now sends one of five students through the actual LAN IPv4 origin. It failed before the fix and passed afterward through gameplay, scoring, podium and result persistence. Four handshake unit tests passed, alongside the nine existing tests, type checking, lint and production build.
 - Restarted the local services with this fix. Existing room and participant records are preserved.
+
+## Armenian interface and classroom access
+
+- Added the English and Armenian selector to the lecturer and player screens. The browser remembers the choice. Quiz content and roster names render as entered.
+- Simplified student joining to the room PIN and a nickname, with support for prefilled QR links. Nicknames are unique within the active room and participate in game results. Cumulative group scores credit verified roster identities.
+- Removed account creation controls from the login page and moved lecturer account provisioning to the local `lecturer:create` command. Each new account gets its own course records and generated password.
+- Refined the lobby, answer reveal and podium animations and checked the Armenian layout at mobile width. The full classroom test passed with one Armenian nickname player on the LAN and four verified players. All 13 unit tests, lint and the production build passed.

@@ -15,27 +15,26 @@ npm run dev
 
 The lecturer dashboard is at [localhost:5173](http://localhost:5173/) and students join at [localhost:5173/join](http://localhost:5173/join) on the host Mac. Vite prints a **Network** URL for students on the same Wi-Fi. During class, share the host lobby’s QR code or join link. Keep the terminal running.
 
-The seed command is optional. The demo account is `lecturer@quizarena.local` with password `QuizArena-Demo-2026!`. **Explore the demo workspace** signs in with the same credentials. The demo contains 12 groups, 144 fictional students, six published ten-question quizzes, three drafts and 25 completed ranked sessions.
+The seed command is optional. The demo account is `lecturer@quizarena.local` with password `QuizArena-Demo-2026!`. Sign in with these credentials to open the demo workspace. The demo contains 12 groups, 144 fictional students, six published ten-question quizzes, three drafts and 25 completed ranked sessions.
 
-For a real classroom, choose **Set up a separate classroom workspace** on the Mac. That account starts with the six course categories and its own empty rosters. A remote setup requires a matching `SETUP_TOKEN` in `.env`. Production disallows demo sign-in and demo seeding.
+To issue credentials for a lecturer, run this command from the project directory:
+
+```sh
+npm run lecturer:create -- lecturer@example.edu "Lecturer Name"
+```
+
+The command prints the email and a generated password. Give both directly to the lecturer. Run it again with a different email for each additional account. Each account starts with six course categories and empty rosters. Production only accepts real lecturer accounts.
 
 ## Run a demo game
 
 1. From **Courses**, open **AI Modern Software Developer**, then **Group 01**.
 2. Choose **Host quiz**, then **Host live** on **Programming Fundamentals and AI-Assisted Development**. Use the default assignment. Its ranked slot is available separately from seeded historical assignments.
-3. Open the join link in a different browser profile, private window, or phone. If opening the join page directly, enter the six-digit PIN.
-4. Use any of the access codes below. Each one belongs to a different fictional student in that group. Use a separate browser context or device for each simultaneous player.
-5. Start the game. After each reveal select **Show Top 3**, then **Next question**. The final podium saves the report and updates the group’s leaderboard.
+3. Open the join link on a phone or in a separate browser profile. Enter the six-digit game PIN and a nickname. A QR or join link fills in the PIN.
+4. Start the game. After each reveal select **Show Top 3**, then **Next question**. The final podium and game report include the players who joined by nickname.
 
-| Fictional student | Demo access code |
-|---|---|
-| Arpi Cloudvale | `DEMO-AAPL-AYAX` |
-| Areg Novafox | `DEMO-AAPL-AYBX` |
-| Mane Mooncraft | `DEMO-AAPL-AYCX` |
-| Narek Starling | `DEMO-AAPL-AYDX` |
-| Lusin Willowbyte | `DEMO-AAPL-AYEX` |
+Use **English / Հայերեն** in the header to switch the interface language. Each browser remembers its choice. Quiz questions, roster names and other authored content appear as entered.
 
-For a live classroom roster, each new or reset student access code is shown once and can be exported. Share it privately. Rejoining with the same code from another device moves that player’s room session to the new browser.
+Nickname play contributes to the game’s standings. The cumulative group leaderboard credits verified student profiles. Existing access-code clients can still join as verified students through the API.
 
 ## Wi-Fi troubleshooting
 

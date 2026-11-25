@@ -1,6 +1,7 @@
+import { setLanguage, useTranslation, type Language } from './i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Check, ChevronRight, FileImage, Inbox, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronRight, FileImage, Globe2, Inbox, X } from 'lucide-react'
 import { upload } from './api'
 import type { Course } from '../shared/model'
 
@@ -57,6 +58,27 @@ export function Brand({ to = '/' }: { to?: string }) {
     </Link>
   )
 }
+export function LanguageSelector() {
+  const { language, t } = useTranslation()
+  return (
+    <label className="language-selector">
+      <Globe2 size={17} aria-hidden="true" />
+      <select
+        aria-label={t('Language')}
+        value={language}
+        onChange={(event) => setLanguage(event.target.value as Language)}
+      >
+        <option value="en" lang="en">
+          English
+        </option>
+        <option value="hy" lang="hy">
+          Հայերեն
+        </option>
+      </select>
+    </label>
+  )
+}
+
 export function Header({
   title,
   description,
@@ -96,19 +118,21 @@ export function Empty({
   description?: string
   children?: ReactNode
 }) {
+  const { t } = useTranslation()
   return (
     <div className="empty">
       <Inbox size={29} aria-hidden="true" />
       <h3>{title}</h3>
-      {description && <p>{description}</p>}
+      {description && <p>{t(description)}</p>}
       {children}
     </div>
   )
 }
 export function Alert({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
   return children ? (
     <p role="alert" className="form-error">
-      {children}
+      {typeof children === 'string' ? t(children) : children}
     </p>
   ) : null
 }
@@ -121,6 +145,7 @@ export function Modal({
   children: ReactNode
   close: () => void
 }) {
+  const { t } = useTranslation()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
@@ -137,7 +162,7 @@ export function Modal({
     >
       <header>
         <h2>{title}</h2>
-        <button className="icon-button" aria-label="Close dialog" onClick={close}>
+        <button className="icon-button" aria-label={t('Close dialog')} onClick={close}>
           <X size={19} />
         </button>
       </header>
@@ -154,6 +179,7 @@ export function UploadInput({
   value?: string | null
   onChange: (url: string | null) => void
 }) {
+  const { t } = useTranslation()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   return (
@@ -162,7 +188,9 @@ export function UploadInput({
         {label}
         <span className="upload-control">
           <FileImage size={17} />
-          <span>{busy ? 'Uploading…' : value ? 'Replace image' : 'Choose PNG, JPEG or WebP'}</span>
+          <span>
+            {busy ? t('Uploading…') : value ? t('Replace image') : t('Choose PNG, JPEG or WebP')}
+          </span>
           <input
             disabled={busy}
             type="file"
@@ -186,11 +214,11 @@ export function UploadInput({
       </label>
       {value && (
         <div className="upload-preview">
-          <img src={value} alt="Uploaded preview" />
+          <img src={value} alt={t('Uploaded preview')} />
           <button
             type="button"
             className="icon-button"
-            aria-label={`Remove ${label.toLowerCase()}`}
+            aria-label={t('Remove {0}', label.toLowerCase())}
             onClick={() => onChange(null)}
           >
             <X size={16} />
@@ -207,9 +235,10 @@ export function CourseArt({ course }: { course: Pick<Course, 'title' | 'cover' |
   )
 }
 export function ExternalCourse({ url }: { url: string }) {
+  const { t } = useTranslation()
   return (
     <a className="button secondary" href={url} target="_blank" rel="noreferrer">
-      Course website <ArrowUpRight size={15} />
+      {t('Course website')} <ArrowUpRight size={15} />
     </a>
   )
 }
@@ -228,6 +257,7 @@ export function Badge({
   )
 }
 export function Copy({ value, label }: { value: string; label: string }) {
+  const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
   return (
     <button
@@ -249,7 +279,7 @@ export function Copy({ value, label }: { value: string; label: string }) {
     >
       {copied ? (
         <>
-          <Check size={16} /> Copied
+          <Check size={16} /> {t('Copied')}
         </>
       ) : (
         label

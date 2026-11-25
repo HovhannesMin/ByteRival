@@ -148,7 +148,7 @@ export class GameEngine {
   }
 
   join(
-    input: { pin: string; code?: string; guest?: string },
+    input: { pin: string; code?: string; guest?: string; nickname?: string },
     existingToken?: (room: string) => string | undefined,
   ) {
     return this.db.transaction(() => {
@@ -171,8 +171,12 @@ export class GameEngine {
             hash(input.code.replace(/[\s-]/g, '').toUpperCase()),
           )
         : undefined
-      if (!student && !(game.guests && input.guest && !input.code))
-        throw new Problem(403, 'This access code is invalid for the room.')
+      const nickname = input.nickname ?? (game.guests ? input.guest : undefined)
+      if (input.code && !student) throw new Problem(403, 'This access code is invalid for the room.')
+      if (!student && !nickname) {
+        if (input.guest) throw new Problem(403, 'This access code is invalid for the room.')
+        throw new Problem(422, 'Choose a nickname to join.')
+      }
       const priorToken = existingToken?.(game.id)
       const prior = student
         ? this.db.one<Participant>(
@@ -188,6 +192,15 @@ export class GameEngine {
         return { gameId: game.id, raw: priorToken }
       if (!prior && (game.phase !== 'LOBBY' || game.locked))
         throw new Problem(409, 'The room is no longer accepting new players.')
+      if (!student && input.nickname && !prior) {
+        const normalized = input.nickname.normalize('NFKC').toLowerCase()
+        if (
+          this.participants(game.id).some(
+            (player) => player.display_name.normalize('NFKC').toLowerCase() === normalized,
+          )
+        )
+          throw new Problem(409, 'That nickname is already in use in this room.')
+      }
       const raw = token()
       if (prior) this.db.run('UPDATE participants SET token_hash=? WHERE id=?', hash(raw), prior.id)
       else
@@ -196,7 +209,7 @@ export class GameEngine {
           id(),
           game.id,
           student?.id ?? null,
-          student?.display_name ?? input.guest!,
+          student?.display_name ?? nickname!,
           student?.avatar ?? randomInt(20),
           hash(raw),
           this.clock(),

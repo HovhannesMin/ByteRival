@@ -1,3 +1,4 @@
+import { useTranslation } from './i18n'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   BookOpen,
@@ -15,7 +16,6 @@ import {
   Plus,
   Radio,
   Settings2,
-  Sparkles,
   Sun,
   Target,
   Trophy,
@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api, date, number, percent } from './api'
-import { Alert, Avatar, Badge, Brand, CourseArt, Empty, Header, SeeAll } from './ui'
+import { Alert, Avatar, Badge, Brand, CourseArt, Empty, Header, LanguageSelector, SeeAll } from './ui'
 import { useResource, useWorkspace, WorkspaceContext } from './state'
 import {
   type Course,
@@ -35,7 +35,7 @@ import {
   type SessionSummary,
 } from '../shared/model'
 
-type Auth = { user: Lecturer | null; needsSetup: boolean; demo: boolean }
+type Auth = { user: Lecturer | null }
 const pages = [
   { title: 'Overview', to: '/', icon: LayoutDashboard },
   { title: 'Courses', to: '/courses', icon: BookOpen },
@@ -49,23 +49,17 @@ const pages = [
   { title: 'Settings', to: '/settings', icon: Settings2 },
 ]
 
-function Login({ auth, onLogin }: { auth: Auth; onLogin: (user: Lecturer) => void }) {
-  const [setup, setSetup] = useState(auth.needsSetup && !auth.demo)
+function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
+  const { t } = useTranslation()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const demoEmail = 'lecturer@quizarena.local'
-  const demoPassword = 'QuizArena-Demo-2026!'
-  async function submit(event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault()
-    const form = event ? new FormData(event.currentTarget) : null
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
     setBusy(true)
     setError('')
     try {
-      const result = await api<{ user: Lecturer }>(
-        setup ? '/setup' : '/login',
-        'POST',
-        form ? Object.fromEntries(form) : { email: demoEmail, password: demoPassword },
-      )
+      const result = await api<{ user: Lecturer }>('/login', 'POST', Object.fromEntries(form))
       onLogin(result.user)
     } catch (error) {
       setError((error as Error).message)
@@ -78,36 +72,27 @@ function Login({ auth, onLogin }: { auth: Auth; onLogin: (user: Lecturer) => voi
       <section className="login-story">
         <Brand />
         <div>
-          <p className="eyebrow">Live classroom quizzes</p>
+          <p className="eyebrow">{t('Live classroom quizzes')}</p>
           <h1>
-            Bring the whole
+            {t('Bring the whole')}
             <br />
-            class into play.
+            {t('class into play.')}
           </h1>
-          <p>Host live quizzes and see how each group progresses over time.</p>
+          <p>{t('Host live quizzes and see how each group progresses over time.')}</p>
           <img src="/assets/hero.svg" alt="" />
         </div>
         <Link className="button translucent" to="/join">
-          <Zap size={17} /> Join as a student
+          <Zap size={17} /> {t('Join as a student')}
         </Link>
       </section>
       <section className="login-form">
         <div>
-          <h2>{setup ? 'Set up QuizArena' : 'Welcome back'}</h2>
-          <p>
-            {setup
-              ? 'Create the lecturer account for this workspace.'
-              : 'Sign in to your lecturer workspace.'}
-          </p>
+          <LanguageSelector />
+          <h2>{t('Welcome back')}</h2>
+          <p>{t('Sign in to your lecturer workspace.')}</p>
           <form className="form-stack" onSubmit={submit}>
-            {setup && (
-              <label>
-                Your name
-                <input name="name" autoComplete="name" required maxLength={120} />
-              </label>
-            )}
             <label>
-              Email address
+              {t('Email address')}
               <input
                 type="email"
                 name="email"
@@ -117,47 +102,20 @@ function Login({ auth, onLogin }: { auth: Auth; onLogin: (user: Lecturer) => voi
               />
             </label>
             <label>
-              Password
+              {t('Password')}
               <input
                 type="password"
                 name="password"
-                minLength={setup ? 12 : undefined}
                 maxLength={128}
-                autoComplete={setup ? 'new-password' : 'current-password'}
+                autoComplete="current-password"
                 required
               />
             </label>
-            {setup && (
-              <label>
-                Setup token <span className="subtle">If configured</span>
-                <input name="setupToken" type="password" autoComplete="off" />
-              </label>
-            )}
             <Alert>{error}</Alert>
             <button className="button primary" disabled={busy}>
-              {busy ? 'Please wait…' : setup ? 'Create lecturer account' : 'Sign in'}
+              {busy ? t('Please wait…') : t('Sign in')}
             </button>
           </form>
-          {auth.demo && !setup && (
-            <button
-              className="button secondary demo-login"
-              disabled={busy}
-              onClick={() => void submit()}
-            >
-              <Sparkles size={18} /> Explore the demo workspace
-            </button>
-          )}
-          {auth.needsSetup && (
-            <button
-              className="text-button login-switch"
-              onClick={() => {
-                setSetup(!setup)
-                setError('')
-              }}
-            >
-              {setup ? 'Back to sign in' : 'Set up a separate classroom workspace'}
-            </button>
-          )}
         </div>
       </section>
     </main>
@@ -165,6 +123,7 @@ function Login({ auth, onLogin }: { auth: Auth; onLogin: (user: Lecturer) => voi
 }
 
 export function Admin() {
+  const { t } = useTranslation()
   const auth = useResource<Auth>('/auth')
   const [override, setOverride] = useState<Lecturer | null | undefined>(undefined)
   const user = override === undefined ? auth.data?.user : override
@@ -179,9 +138,9 @@ export function Admin() {
   if (auth.error)
     return (
       <main className="center-screen">
-        <Empty title="QuizArena could not connect" description={auth.error}>
+        <Empty title={t('QuizArena could not connect')} description={auth.error}>
           <button className="button primary" onClick={auth.refresh}>
-            Retry
+            {t('Retry')}
           </button>
         </Empty>
       </main>
@@ -189,10 +148,10 @@ export function Admin() {
   if (!auth.data)
     return (
       <div className="center-screen" role="status">
-        Loading QuizArena…
+        {t('Loading QuizArena…')}
       </div>
     )
-  if (!user) return <Login auth={auth.data} onLogin={setOverride} />
+  if (!user) return <Login onLogin={setOverride} />
   return (
     <Shell
       user={user}
@@ -215,6 +174,7 @@ function Shell({
   update: (user: Lecturer) => void
   signOut: () => Promise<void>
 }) {
+  const { t } = useTranslation()
   const { data, error, refresh } = useResource<Dashboard>('/dashboard')
   const [menu, setMenu] = useState(false)
   const [account, setAccount] = useState(false)
@@ -234,12 +194,12 @@ function Shell({
   return (
     <div className="app-shell">
       <a href="#main" className="skip-link">
-        Skip to content
+        {t('Skip to content')}
       </a>
       {menu && (
         <button
           className="sidebar-backdrop"
-          aria-label="Close navigation"
+          aria-label={t('Close navigation')}
           onClick={() => setMenu(false)}
         />
       )}
@@ -250,12 +210,12 @@ function Shell({
             <GraduationCap size={19} />
           </span>
           <span>
-            <strong>Academy Workspace</strong>
-            <small>Lecturer workspace</small>
+            <strong>{t('Academy Workspace')}</strong>
+            <small>{t('Lecturer workspace')}</small>
           </span>
         </div>
-        <nav aria-label="Main navigation">
-          <div className="nav-label">Workspace</div>
+        <nav aria-label={t('Main navigation')}>
+          <div className="nav-label">{t('Workspace')}</div>
           {pages.slice(0, 6).map(({ title, to, icon: Icon }) => (
             <NavLink
               key={to}
@@ -264,14 +224,14 @@ function Shell({
               onClick={() => setMenu(false)}
             >
               <Icon size={18} />
-              {title}
+              {t(title)}
             </NavLink>
           ))}
-          <div className="nav-label split-nav">Classroom</div>
+          <div className="nav-label split-nav">{t('Classroom')}</div>
           {pages.slice(6).map(({ title, to, icon: Icon }) => (
             <NavLink key={to} to={to} onClick={() => setMenu(false)}>
               <Icon size={18} />
-              {title}
+              {t(title)}
             </NavLink>
           ))}
         </nav>
@@ -281,8 +241,8 @@ function Shell({
               <Zap size={16} />
             </span>
             <span>
-              <strong>Student join</strong>
-              <small>Open the PIN entry screen</small>
+              <strong>{t('Student join')}</strong>
+              <small>{t('Open the PIN entry screen')}</small>
             </span>
             <ChevronRight size={15} />
           </Link>
@@ -293,20 +253,21 @@ function Shell({
           <div className="topbar-left">
             <button
               className="icon-button menu-toggle"
-              aria-label="Open navigation"
+              aria-label={t('Open navigation')}
               onClick={() => setMenu(!menu)}
             >
               <Menu size={22} />
             </button>
-            <span>Workspace</span>
+            <span>{t('Workspace')}</span>
             <ChevronRight size={13} />
-            <strong>{page?.title ?? 'Overview'}</strong>
+            <strong>{t(page?.title ?? 'Overview')}</strong>
           </div>
           <div className="topbar-actions">
-            {user.demo && <Badge tone="purple">Demo workspace</Badge>}
+            <LanguageSelector />
+            {user.demo && <Badge tone="purple">{t('Demo workspace')}</Badge>}
             <button
               className="icon-button theme-toggle"
-              aria-label="Toggle theme"
+              aria-label={t('Toggle theme')}
               onClick={() =>
                 void preferences({
                   ...user.preferences,
@@ -325,17 +286,17 @@ function Shell({
                 <span className="initials">{initials}</span>
                 <span className="account-label">
                   <strong>{user.name}</strong>
-                  <small>Lecturer</small>
+                  <small>{t('Lecturer')}</small>
                 </span>
                 <ChevronDown size={15} />
               </button>
               {account && (
                 <section className="account-menu">
                   <Link to="/settings" onClick={() => setAccount(false)}>
-                    <Settings2 size={17} /> Settings
+                    <Settings2 size={17} /> {t('Settings')}
                   </Link>
                   <button onClick={() => void signOut()}>
-                    <LogOut size={17} /> Sign out
+                    <LogOut size={17} /> {t('Sign out')}
                   </button>
                 </section>
               )}
@@ -344,9 +305,9 @@ function Shell({
         </div>
         <main className="workspace-main" id="main">
           {error ? (
-            <Empty title="Workspace could not load" description={error}>
+            <Empty title={t('Workspace could not load')} description={error}>
               <button className="button primary" onClick={refresh}>
-                Retry
+                {t('Retry')}
               </button>
             </Empty>
           ) : data ? (
@@ -355,7 +316,7 @@ function Shell({
             </WorkspaceContext.Provider>
           ) : (
             <div role="status" className="loading">
-              Loading your workspace…
+              {t('Loading your workspace…')}
             </div>
           )}
         </main>
@@ -365,12 +326,13 @@ function Shell({
 }
 
 export function CourseCard({ course }: { course: Course }) {
+  const { t } = useTranslation()
   return (
     <article className="course-card">
       <Link
         to={`/courses/${course.id}`}
         className="course-card-cover"
-        aria-label={`Open ${course.title}`}
+        aria-label={t('Open {0}', course.title)}
       >
         <CourseArt course={course} />
       </Link>
@@ -379,29 +341,29 @@ export function CourseCard({ course }: { course: Course }) {
           <h3>
             <Link to={`/courses/${course.id}`}>{course.title}</Link>
           </h3>
-          {course.archived > 0 && <Badge>Archived</Badge>}
+          {course.archived > 0 && <Badge>{t('Archived')}</Badge>}
         </div>
         <p>{course.description}</p>
         <div className="course-card-footer">
           <span>
             <Users size={15} />
-            {course.groups} groups
+            {course.groups} {t('groups')}
           </span>
           <span>
             <GraduationCap size={15} />
-            {course.students} students
+            {course.students} {t('students')}
           </span>
           <span>
             <ClipboardList size={15} />
-            {course.quizzes} quizzes
+            {course.quizzes} {t('quizzes')}
           </span>
         </div>
         <Link
           className="course-open see-all"
           to={`/courses/${course.id}`}
-          aria-label={`Open course: ${course.title}`}
+          aria-label={t('Open course: {0}', course.title)}
         >
-          Open course
+          {t('Open course')}
           <ChevronRight size={15} />
         </Link>
       </div>
@@ -417,6 +379,7 @@ const metrics = [
 ] as const
 
 export function Overview() {
+  const { t } = useTranslation()
   const { data, user } = useWorkspace()
   const active = data.sessions.filter((s) => !s.completed && s.phase !== 'CANCELLED')
   const completed = data.sessions.filter((s) => s.completed)
@@ -424,11 +387,11 @@ export function Overview() {
   return (
     <>
       <Header
-        title={`Welcome back, ${user.name.split(' ')[0]}`}
-        description="Here’s what’s happening across your courses and classrooms."
+        title={t('Welcome back, {0}', user.name.split(' ')[0])}
+        description={t('Here’s what’s happening across your courses and classrooms.')}
         actions={
           <Link to="/quizzes/new" className="button primary">
-            <Plus size={18} /> Create quiz
+            <Plus size={18} /> {t('Create quiz')}
           </Link>
         }
       />
@@ -436,16 +399,16 @@ export function Overview() {
         <img src="/assets/hero.svg" alt="" />
         <div className="hero-content">
           <span className="hero-kicker">
-            <Zap size={14} /> LIVE CLASSROOM
+            <Zap size={14} /> {t('LIVE CLASSROOM')}
           </span>
-          <h2>Ready to play?</h2>
-          <p>Pick a quiz, invite your students, and bring your next lesson to life.</p>
+          <h2>{t('Ready to play?')}</h2>
+          <p>{t('Pick a quiz, invite your students, and bring your next lesson to life.')}</p>
           <Link className="button hero-button" to="/quizzes">
-            <CirclePlay size={18} /> Host a live quiz
+            <CirclePlay size={18} /> {t('Host a live quiz')}
           </Link>
         </div>
       </section>
-      <section className="metric-grid" aria-label="Workspace metrics">
+      <section className="metric-grid" aria-label={t('Workspace metrics')}>
         {metrics.map(({ label, key, icon: Icon, color }) => (
           <article className="metric" key={key}>
             <div className={`metric-icon ${color}`}>
@@ -453,7 +416,7 @@ export function Overview() {
             </div>
             <div>
               <strong>{number(data.metrics[key])}</strong>
-              <span>{label}</span>
+              <span>{t(label)}</span>
             </div>
           </article>
         ))}
@@ -461,10 +424,10 @@ export function Overview() {
       <section className="section">
         <div className="section-head">
           <div>
-            <h2>Your courses</h2>
-            <p>Manage groups, quizzes, and results for each course.</p>
+            <h2>{t('Your courses')}</h2>
+            <p>{t('Manage groups, quizzes, and results for each course.')}</p>
           </div>
-          <SeeAll to="/courses">View all courses</SeeAll>
+          <SeeAll to="/courses">{t('View all courses')}</SeeAll>
         </div>
         <div className="course-grid">
           {data.courses
@@ -474,9 +437,9 @@ export function Overview() {
             ))}
         </div>
         {!data.metrics.courses && (
-          <Empty title="Add your first course">
+          <Empty title={t('Add your first course')}>
             <Link className="button primary" to="/courses">
-              Manage courses
+              {t('Manage courses')}
             </Link>
           </Empty>
         )}
@@ -485,17 +448,19 @@ export function Overview() {
         <article className="panel">
           <div className="section-head">
             <div>
-              <h2>Recent sessions</h2>
+              <h2>{t('Recent sessions')}</h2>
               <p>
-                {number(data.metrics.completed)} completed · {percent(data.metrics.accuracy)} average
-                accuracy
+                {number(data.metrics.completed)} {t('completed ·')} {percent(data.metrics.accuracy)}{' '}
+                {t('average accuracy')}
               </p>
             </div>
-            <SeeAll to="/reports">All reports</SeeAll>
+            <SeeAll to="/reports">{t('All reports')}</SeeAll>
           </div>
           {active.length > 0 && (
             <div className="live-preview">
-              <Badge tone="live">{active.length} live</Badge>
+              <Badge tone="live">
+                {active.length} {t('live')}
+              </Badge>
               <Link to={`/host/${active[0].id}`}>{active[0].title}</Link>
             </div>
           )}
@@ -503,31 +468,31 @@ export function Overview() {
             <SessionRows rows={completed.slice(0, 4)} />
           ) : (
             <Empty
-              title="No completed sessions yet"
-              description="Classroom sessions appear here after the podium."
+              title={t('No completed sessions yet')}
+              description={t('Classroom sessions appear here after the podium.')}
             />
           )}
         </article>
         <article className="panel">
           <div className="section-head">
             <div>
-              <h2>Group leaders</h2>
+              <h2>{t('Group leaders')}</h2>
               <p>
                 {data.leaderGroup
                   ? `${data.leaderGroup.course} · ${data.leaderGroup.name}`
-                  : 'Most active group'}
+                  : t('Most active group')}
               </p>
             </div>
             {data.leaderGroup && (
-              <SeeAll to={`/leaderboards/${data.leaderGroup.id}`}>Leaderboard</SeeAll>
+              <SeeAll to={`/leaderboards/${data.leaderGroup.id}`}>{t('Leaderboard')}</SeeAll>
             )}
           </div>
           {data.leaders.length ? (
             <LeaderRows rows={data.leaders} />
           ) : (
             <Empty
-              title="No ranked results yet"
-              description="Complete a ranked session to see your group’s leaders."
+              title={t('No ranked results yet')}
+              description={t('Complete a ranked session to see your group’s leaders.')}
             />
           )}
         </article>
@@ -535,10 +500,10 @@ export function Overview() {
       <section className="panel section">
         <div className="section-head">
           <div>
-            <h2>Draft quizzes</h2>
-            <p>Pick up where you left off.</p>
+            <h2>{t('Draft quizzes')}</h2>
+            <p>{t('Pick up where you left off.')}</p>
           </div>
-          <SeeAll to="/quizzes?status=draft">Quiz library</SeeAll>
+          <SeeAll to="/quizzes?status=draft">{t('Quiz library')}</SeeAll>
         </div>
         {drafts.length ? (
           <div className="flex-list">
@@ -548,7 +513,7 @@ export function Overview() {
                 <span>
                   <strong>{q.title}</strong>
                   <small>
-                    {q.questions.length} questions · {date(q.updated)}
+                    {q.questions.length} {t('questions ·')} {date(q.updated)}
                   </small>
                 </span>
                 <ChevronRight size={16} />
@@ -556,13 +521,14 @@ export function Overview() {
             ))}
           </div>
         ) : (
-          <Empty title="No open drafts" />
+          <Empty title={t('No open drafts')} />
         )}
       </section>
     </>
   )
 }
 export function SessionRows({ rows }: { rows: SessionSummary[] }) {
+  const { t } = useTranslation()
   return (
     <div className="flex-list">
       {rows.map((s) => (
@@ -578,11 +544,11 @@ export function SessionRows({ rows }: { rows: SessionSummary[] }) {
           </span>
           {s.completed ? (
             <Badge tone={s.invalidated ? 'amber' : 'neutral'}>
-              {s.invalidated ? 'Excluded' : s.ranked ? 'Ranked' : 'Practice'}
+              {s.invalidated ? t('Excluded') : s.ranked ? t('Ranked') : t('Practice')}
             </Badge>
           ) : (
             <Badge tone={s.phase === 'CANCELLED' ? 'neutral' : 'live'}>
-              {s.phase === 'CANCELLED' ? 'Cancelled' : 'Live'}
+              {s.phase === 'CANCELLED' ? t('Cancelled') : t('Live')}
             </Badge>
           )}
           <ChevronRight size={15} />
@@ -592,6 +558,7 @@ export function SessionRows({ rows }: { rows: SessionSummary[] }) {
   )
 }
 export function LeaderRows({ rows, profile = false }: { rows: Leader[]; profile?: boolean }) {
+  const { t } = useTranslation()
   return (
     <ol className="leader-rows">
       {rows.map((row) => (
@@ -600,7 +567,7 @@ export function LeaderRows({ rows, profile = false }: { rows: Leader[]; profile?
           <Avatar value={row.avatar} size={34} />
           <span>{profile ? <Link to={`/students/${row.id}`}>{row.name}</Link> : row.name}</span>
           <strong>
-            {number(row.score)} <small>pts</small>
+            {number(row.score)} <small>{t('pts')}</small>
           </strong>
         </li>
       ))}
@@ -609,6 +576,7 @@ export function LeaderRows({ rows, profile = false }: { rows: Leader[]; profile?
 }
 
 export function Settings() {
+  const { t } = useTranslation()
   const { user, preferences, signOut } = useWorkspace()
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
@@ -616,11 +584,14 @@ export function Settings() {
     useResource<{ action: string; entity: string; detail: string; created: number }[]>('/audit')
   return (
     <>
-      <Header title="Settings" description="Manage your workspace appearance and arena audio." />
+      <Header
+        title={t('Settings')}
+        description={t('Manage your workspace appearance and arena audio.')}
+      />
       <section className="panel settings-panel">
         <div className="section-head">
           <div>
-            <h2>Preferences</h2>
+            <h2>{t('Preferences')}</h2>
             <p>
               {user.name} · {user.email}
             </p>
@@ -647,14 +618,14 @@ export function Settings() {
           }}
         >
           <label>
-            Appearance
+            {t('Appearance')}
             <select name="theme" defaultValue={user.preferences.theme}>
-              <option value="light">Light mode</option>
-              <option value="dark">Dark mode</option>
+              <option value="light">{t('Light mode')}</option>
+              <option value="dark">{t('Dark mode')}</option>
             </select>
           </label>
           <label>
-            Music volume
+            {t('Music volume')}
             <input
               type="range"
               min={0}
@@ -664,7 +635,7 @@ export function Settings() {
             />
           </label>
           <label>
-            Sound effects volume
+            {t('Sound effects volume')}
             <input
               type="range"
               min={0}
@@ -675,19 +646,19 @@ export function Settings() {
           </label>
           <label className="checkbox-label">
             <input name="reduceMotion" type="checkbox" defaultChecked={user.preferences.reduceMotion} />{' '}
-            Reduce motion
+            {t('Reduce motion')}
           </label>
           <Alert>{error}</Alert>
           {saved && (
             <p role="status" className="success-text">
-              Preferences saved.
+              {t('Preferences saved.')}
             </p>
           )}
-          <button className="button primary">Save preferences</button>
+          <button className="button primary">{t('Save preferences')}</button>
         </form>
       </section>
       <section className="panel section">
-        <h2>Ranked score audit</h2>
+        <h2>{t('Ranked score audit')}</h2>
         {audit.data?.length ? (
           <div className="flex-list">
             {audit.data.map((row, i) => (
@@ -695,7 +666,9 @@ export function Settings() {
                 <Target size={17} />
                 <span>
                   <strong>
-                    {row.action === 'exclude_session' ? 'Excluded a session' : 'Restored a session'}
+                    {row.action === 'exclude_session'
+                      ? t('Excluded a session')
+                      : t('Restored a session')}
                   </strong>
                   <small>{row.detail}</small>
                 </span>
@@ -704,11 +677,11 @@ export function Settings() {
             ))}
           </div>
         ) : (
-          <p className="subtle">No ranking eligibility changes have been recorded.</p>
+          <p className="subtle">{t('No ranking eligibility changes have been recorded.')}</p>
         )}
       </section>
       <button className="button secondary section" onClick={() => void signOut()}>
-        <LogOut size={16} /> Sign out
+        <LogOut size={16} /> {t('Sign out')}
       </button>
     </>
   )

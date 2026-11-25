@@ -1,3 +1,4 @@
+import { useTranslation } from './i18n'
 import { useState } from 'react'
 import { ChevronRight, Download, Radio, Trophy } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -9,6 +10,7 @@ import { useResource, useWorkspace } from './state'
 import { Alert, Avatar, Badge, Empty, Header, Modal } from './ui'
 
 export function Reports({ live = false }: { live?: boolean }) {
+  const { t } = useTranslation()
   const [search, setSearch] = useSearchParams()
   const { data } = useWorkspace()
   const reports = useResource<SessionSummary[]>('/reports')
@@ -35,16 +37,16 @@ export function Reports({ live = false }: { live?: boolean }) {
   return (
     <>
       <Header
-        title={live ? 'Live Sessions' : 'Reports & Analytics'}
+        title={live ? t('Live Sessions') : t('Reports & Analytics')}
         description={
           live
-            ? 'Open your active classroom rooms and host new quizzes.'
-            : 'Review completed games, participation, and question performance.'
+            ? t('Open your active classroom rooms and host new quizzes.')
+            : t('Review completed games, participation, and question performance.')
         }
         actions={
           live ? (
             <Link className="button primary" to="/quizzes?status=published">
-              <Radio size={17} /> Host a live quiz
+              <Radio size={17} /> {t('Host a live quiz')}
             </Link>
           ) : undefined
         }
@@ -52,21 +54,29 @@ export function Reports({ live = false }: { live?: boolean }) {
       {!live && (
         <div className="filter-bar">
           <input
-            aria-label="Search sessions"
-            placeholder="Search session titles…"
+            aria-label={t('Search sessions')}
+            placeholder={t('Search session titles…')}
             value={query}
             onChange={(e) => set('q', e.target.value)}
           />
-          <select aria-label="Filter group" value={group} onChange={(e) => set('group', e.target.value)}>
-            <option value="">All groups</option>
+          <select
+            aria-label={t('Filter group')}
+            value={group}
+            onChange={(e) => set('group', e.target.value)}
+          >
+            <option value="">{t('All groups')}</option>
             {data.groups.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.course} · {g.name}
               </option>
             ))}
           </select>
-          <select aria-label="Filter quiz" value={quiz} onChange={(e) => set('quiz', e.target.value)}>
-            <option value="">All quizzes</option>
+          <select
+            aria-label={t('Filter quiz')}
+            value={quiz}
+            onChange={(e) => set('quiz', e.target.value)}
+          >
+            <option value="">{t('All quizzes')}</option>
             {data.quizzes.map((q) => (
               <option key={q.id} value={q.id}>
                 {q.title}
@@ -76,19 +86,21 @@ export function Reports({ live = false }: { live?: boolean }) {
         </div>
       )}
       <Alert>{reports.error}</Alert>
-      {!reports.data && !reports.error && <p role="status">Loading sessions…</p>}
+      {!reports.data && !reports.error && <p role="status">{t('Loading sessions…')}</p>}
       {reports.data && live && (
         <section className="panel">
           <div className="section-head">
-            <h2>Active rooms</h2>
-            <Badge tone={active.length ? 'live' : 'neutral'}>{active.length} live</Badge>
+            <h2>{t('Active rooms')}</h2>
+            <Badge tone={active.length ? 'live' : 'neutral'}>
+              {active.length} {t('live')}
+            </Badge>
           </div>
           {active.length ? (
             <SessionRows rows={active} />
           ) : (
             <Empty
-              title="No active rooms"
-              description="Choose a published quiz to start a private room."
+              title={t('No active rooms')}
+              description={t('Choose a published quiz to start a private room.')}
             />
           )}
         </section>
@@ -96,27 +108,27 @@ export function Reports({ live = false }: { live?: boolean }) {
       {reports.data && (
         <section className={live ? 'section' : ''}>
           {!live && (
-            <div className="tabs" aria-label="Report view">
+            <div className="tabs" aria-label={t('Report view')}>
               <button className={tab === 'history' ? 'selected' : ''} onClick={() => setTab('history')}>
-                Session history
+                {t('Session history')}
               </button>
               <button
                 className={tab === 'analytics' ? 'selected' : ''}
                 onClick={() => setTab('analytics')}
               >
-                Analytics
+                {t('Analytics')}
               </button>
             </div>
           )}
           {tab === 'history' ? (
             <div className="panel">
               <div className="section-head">
-                <h2>{live ? 'Recently completed' : 'Completed sessions'}</h2>
+                <h2>{live ? t('Recently completed') : t('Completed sessions')}</h2>
               </div>
               {completed.length ? (
                 <SessionRows rows={live ? completed.slice(0, 8) : completed} />
               ) : (
-                <Empty title="No completed sessions match" />
+                <Empty title={t('No completed sessions match')} />
               )}
             </div>
           ) : (
@@ -128,6 +140,7 @@ export function Reports({ live = false }: { live?: boolean }) {
   )
 }
 export function ReportPage() {
+  const { t } = useTranslation()
   const { id } = useParams()
   const { refresh } = useWorkspace()
   const result = useResource<SessionReport>(`/reports/${id}`)
@@ -135,9 +148,9 @@ export function ReportPage() {
   const [error, setError] = useState('')
   if (!result.data)
     return result.error ? (
-      <Empty title="Report unavailable" description={result.error} />
+      <Empty title={t('Report unavailable')} description={result.error} />
     ) : (
-      <p role="status">Loading session report…</p>
+      <p role="status">{t('Loading session report…')}</p>
     )
   const { session, rankings, questions, answers } = result.data
   const lowest = rankings.at(-1)?.score ?? 0
@@ -160,17 +173,17 @@ export function ReportPage() {
         description={`${session.course} · ${session.group_name} · ${date(session.completed!)}`}
         breadcrumb={
           <>
-            <Link to="/reports">Reports & Analytics</Link>
-            <ChevronRight size={14} /> Session report
+            <Link to="/reports">{t('Reports & Analytics')}</Link>
+            <ChevronRight size={14} /> {t('Session report')}
           </>
         }
         actions={
           <>
             <Link className="button secondary" to={`/host/${session.id}`}>
-              <Trophy size={17} /> View podium
+              <Trophy size={17} /> {t('View podium')}
             </Link>
             <a className="button primary" href={`/api/reports/${session.id}.csv`}>
-              <Download size={17} /> Export CSV
+              <Download size={17} /> {t('Export CSV')}
             </a>
           </>
         }
@@ -178,11 +191,11 @@ export function ReportPage() {
       <section className="panel">
         <div className="stat-line">
           {[
-            ['Participants', session.players],
-            ['Average score', number(session.average)],
-            ['Average accuracy', percent(session.accuracy)],
-            ['Highest score', number(highest)],
-            ['Lowest score', number(lowest)],
+            [t('Participants'), session.players],
+            [t('Average score'), number(session.average)],
+            [t('Average accuracy'), percent(session.accuracy)],
+            [t('Highest score'), number(highest)],
+            [t('Lowest score'), number(lowest)],
           ].map(([label, value]) => (
             <div key={label}>
               <strong>{value}</strong>
@@ -193,30 +206,30 @@ export function ReportPage() {
         <div className="report-eligibility">
           <Badge tone={session.invalidated ? 'amber' : session.ranked ? 'live' : 'neutral'}>
             {session.invalidated
-              ? 'Excluded from group rankings'
+              ? t('Excluded from group rankings')
               : session.ranked
-                ? 'Ranked session'
-                : 'Practice session'}
+                ? t('Ranked session')
+                : t('Practice session')}
           </Badge>
           {session.ranked === 1 && (
             <button className="text-button" onClick={() => setEligibility(true)}>
-              {session.invalidated ? 'Restore eligibility' : 'Exclude from group rankings'}
+              {session.invalidated ? t('Restore eligibility') : t('Exclude from group rankings')}
             </button>
           )}
         </div>
       </section>
       <section className="section panel">
-        <h2>Session rankings</h2>
+        <h2>{t('Session rankings')}</h2>
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Rank</th>
-                <th>Student</th>
-                <th>Score</th>
-                <th>Correct</th>
-                <th>Answered</th>
-                <th>Correct response time</th>
+                <th>{t('Rank')}</th>
+                <th>{t('Student')}</th>
+                <th>{t('Score')}</th>
+                <th>{t('Correct')}</th>
+                <th>{t('Answered')}</th>
+                <th>{t('Correct response time')}</th>
               </tr>
             </thead>
             <tbody>
@@ -232,7 +245,10 @@ export function ReportPage() {
                   <td>{number(r.score)}</td>
                   <td>{r.correct}</td>
                   <td>{r.answered}</td>
-                  <td>{(r.correctTime / 1000).toFixed(2)}s</td>
+                  <td>
+                    {(r.correctTime / 1000).toFixed(2)}
+                    {t('s')}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -241,7 +257,7 @@ export function ReportPage() {
       </section>
       <section className="section analytics-grid">
         <BarChart
-          title="Most difficult questions"
+          title={t('Most difficult questions')}
           rows={difficult.map((q) => ({
             name: q.text,
             value: q.accuracy * 100,
@@ -250,30 +266,32 @@ export function ReportPage() {
           max={100}
         />
         <BarChart
-          title="Common incorrect choices"
+          title={t('Common incorrect choices')}
           rows={incorrect.map((o) => ({
             name: `${o.text} · ${o.question}`,
             value: o.count,
-            detail: `${o.count} votes`,
+            detail: t('{0} votes', o.count),
           }))}
         />
       </section>
       <section className="section panel">
-        <h2>Question performance</h2>
+        <h2>{t('Question performance')}</h2>
         <div className="report-questions">
           {questions.map((q) => (
             <details key={q.index}>
               <summary>
                 {q.index + 1}. {q.text}
                 <Badge tone={q.skipped ? 'neutral' : 'purple'}>
-                  {q.skipped ? 'Skipped' : percent(q.accuracy)}
+                  {q.skipped ? t('Skipped') : percent(q.accuracy)}
                 </Badge>
               </summary>
               <ul>
                 {q.options.map((o) => (
                   <li key={o.id}>
-                    {o.text} {o.correct && <Badge tone="live">Correct</Badge>}
-                    <strong>{o.count} votes</strong>
+                    {o.text} {o.correct && <Badge tone="live">{t('Correct')}</Badge>}
+                    <strong>
+                      {o.count} {t('votes')}
+                    </strong>
                   </li>
                 ))}
               </ul>
@@ -282,17 +300,17 @@ export function ReportPage() {
         </div>
       </section>
       <section className="section panel">
-        <h2>Student answers</h2>
+        <h2>{t('Student answers')}</h2>
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Student</th>
-                <th>Question</th>
-                <th>Selected</th>
-                <th>Result</th>
-                <th>Response time</th>
-                <th>Points</th>
+                <th>{t('Student')}</th>
+                <th>{t('Question')}</th>
+                <th>{t('Selected')}</th>
+                <th>{t('Result')}</th>
+                <th>{t('Response time')}</th>
+                <th>{t('Points')}</th>
               </tr>
             </thead>
             <tbody>
@@ -301,8 +319,11 @@ export function ReportPage() {
                   <td>{a.name}</td>
                   <td>{a.question}</td>
                   <td>{a.selected.join(', ')}</td>
-                  <td>{a.skipped ? 'Skipped' : a.correct ? 'Correct' : 'Incorrect'}</td>
-                  <td>{(a.elapsed / 1000).toFixed(2)}s</td>
+                  <td>{a.skipped ? t('Skipped') : a.correct ? t('Correct') : t('Incorrect')}</td>
+                  <td>
+                    {(a.elapsed / 1000).toFixed(2)}
+                    {t('s')}
+                  </td>
                   <td>{a.points}</td>
                 </tr>
               ))}
@@ -312,7 +333,7 @@ export function ReportPage() {
       </section>
       {eligibility && (
         <Modal
-          title={session.invalidated ? 'Restore ranked eligibility' : 'Exclude ranked session'}
+          title={session.invalidated ? t('Restore ranked eligibility') : t('Exclude ranked session')}
           close={() => {
             setEligibility(false)
             setError('')
@@ -336,13 +357,15 @@ export function ReportPage() {
               }
             }}
           >
-            <p>The change updates cumulative standings and records its reason in the audit log.</p>
+            <p>
+              {t('The change updates cumulative standings and records its reason in the audit log.')}
+            </p>
             <label>
-              Reason
+              {t('Reason')}
               <textarea name="reason" rows={3} required maxLength={500} />
             </label>
             <Alert>{error}</Alert>
-            <button className="button primary">Confirm change</button>
+            <button className="button primary">{t('Confirm change')}</button>
           </form>
         </Modal>
       )}

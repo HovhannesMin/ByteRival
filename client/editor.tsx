@@ -1,3 +1,4 @@
+import { useTranslation } from './i18n'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowDown,
@@ -59,6 +60,7 @@ function rekey(q: Question) {
 }
 
 export function QuizLibrary() {
+  const { t } = useTranslation()
   const { data, refresh } = useWorkspace()
   const [search, setSearch] = useSearchParams()
   const navigate = useNavigate()
@@ -90,38 +92,42 @@ export function QuizLibrary() {
   return (
     <>
       <Header
-        title="Quiz Library"
-        description="Create once, then reuse quizzes across your groups."
+        title={t('Quiz Library')}
+        description={t('Create once, then reuse quizzes across your groups.')}
         actions={
           <Link
             to={`/quizzes/new${selectedGroup ? `?course=${selectedGroup.course_id}&group=${selectedGroup.id}` : ''}`}
             className="button primary"
           >
-            <Plus size={17} /> Create quiz
+            <Plus size={17} /> {t('Create quiz')}
           </Link>
         }
       />
       <div className="filter-bar">
         <input
-          aria-label="Search quizzes"
-          placeholder="Search quizzes…"
+          aria-label={t('Search quizzes')}
+          placeholder={t('Search quizzes…')}
           value={search.get('q') ?? ''}
           onChange={(e) => set('q', e.target.value)}
         />
         <select
-          aria-label="Filter course"
+          aria-label={t('Filter course')}
           value={course}
           onChange={(e) => set('course', e.target.value)}
         >
-          <option value="">All courses</option>
+          <option value="">{t('All courses')}</option>
           {data.courses.map((c) => (
             <option value={c.id} key={c.id}>
               {c.title}
             </option>
           ))}
         </select>
-        <select aria-label="Filter group" value={group} onChange={(e) => set('group', e.target.value)}>
-          <option value="">All groups</option>
+        <select
+          aria-label={t('Filter group')}
+          value={group}
+          onChange={(e) => set('group', e.target.value)}
+        >
+          <option value="">{t('All groups')}</option>
           {data.groups.map((g) => (
             <option value={g.id} key={g.id}>
               {g.course} · {g.name}
@@ -129,23 +135,23 @@ export function QuizLibrary() {
           ))}
         </select>
         <select
-          aria-label="Filter status"
+          aria-label={t('Filter status')}
           value={status}
           onChange={(e) => set('status', e.target.value)}
         >
-          <option value="">Active quizzes</option>
-          <option value="published">Published</option>
-          <option value="draft">Draft</option>
-          <option value="archived">Archived</option>
+          <option value="">{t('Active quizzes')}</option>
+          <option value="published">{t('Published')}</option>
+          <option value="draft">{t('Draft')}</option>
+          <option value="archived">{t('Archived')}</option>
         </select>
         <select
-          aria-label="Sort quizzes"
+          aria-label={t('Sort quizzes')}
           value={search.get('sort') ?? ''}
           onChange={(e) => set('sort', e.target.value)}
         >
-          <option value="">Recently edited</option>
-          <option value="oldest">Oldest edited</option>
-          <option value="title">Title A–Z</option>
+          <option value="">{t('Recently edited')}</option>
+          <option value="oldest">{t('Oldest edited')}</option>
+          <option value="title">{t('Title A–Z')}</option>
         </select>
       </div>
       <Alert>{error}</Alert>
@@ -177,52 +183,56 @@ export function QuizLibrary() {
                         q.status === 'published' ? 'live' : q.status === 'draft' ? 'amber' : 'neutral'
                       }
                     >
-                      {q.status}
+                      {t(q.status)}
                     </Badge>
                   </div>
                   <p>
-                    {course?.title ?? 'Course'} · {q.questions.length} questions ·{' '}
-                    {Math.ceil(duration / 60)} min
+                    {course?.title ?? t('Course')} · {q.questions.length} {t('questions ·')}{' '}
+                    {Math.ceil(duration / 60)} {t('min')}
                   </p>
                   <p>
                     {q.assignments.length
-                      ? `${new Set(q.assignments.map((a) => a.group_id)).size} assigned groups: ${[...new Set(q.assignments.map((a) => a.group))].join(', ')}`
-                      : 'No group assignments yet'}
+                      ? t(
+                          '{0} assigned groups: {1}',
+                          new Set(q.assignments.map((a) => a.group_id)).size,
+                          [...new Set(q.assignments.map((a) => a.group))].join(', '),
+                        )
+                      : t('No group assignments yet')}
                   </p>
                   <p>
-                    Edited {date(q.updated)} · {q.completed} completed
+                    {t('Edited')} {date(q.updated)} · {q.completed} {t('completed')}
                   </p>
                   <div className="quiz-actions">
                     <Link
                       className="button secondary"
                       to={`/quizzes/${q.id}/edit${group ? `?group=${group}` : ''}`}
                     >
-                      Edit
+                      {t('Edit')}
                     </Link>
                     <button
                       className="button secondary"
                       onClick={() => setModal({ quiz: q, mode: 'preview' })}
                     >
-                      Preview
+                      {t('Preview')}
                     </button>
                     {q.status === 'published' && (
                       <button
                         className="button primary"
                         onClick={() => setModal({ quiz: q, mode: 'host' })}
                       >
-                        <CirclePlay size={16} /> Host live
+                        <CirclePlay size={16} /> {t('Host live')}
                       </button>
                     )}
                   </div>
                   <details className="quiz-more">
-                    <summary>More actions</summary>
+                    <summary>{t('More actions')}</summary>
                     <div className="header-actions">
                       {q.status !== 'archived' && (
                         <button
                           className="text-button"
                           onClick={() => setModal({ quiz: q, mode: 'assign' })}
                         >
-                          Assign to group
+                          {t('Assign to group')}
                         </button>
                       )}
                       <button
@@ -237,11 +247,11 @@ export function QuizLibrary() {
                           }
                         }}
                       >
-                        Duplicate
+                        {t('Duplicate')}
                       </button>
                       {q.completed > 0 && (
                         <Link className="text-button" to={`/reports?quiz=${q.id}`}>
-                          View results
+                          {t('View results')}
                         </Link>
                       )}
                       <button
@@ -257,7 +267,7 @@ export function QuizLibrary() {
                           }
                         }}
                       >
-                        {q.status === 'archived' ? 'Restore' : 'Archive'}
+                        {q.status === 'archived' ? t('Restore') : t('Archive')}
                       </button>
                     </div>
                   </details>
@@ -267,7 +277,10 @@ export function QuizLibrary() {
           })}
         </div>
       ) : (
-        <Empty title="No quizzes match" description="Adjust your filters or create your first quiz." />
+        <Empty
+          title={t('No quizzes match')}
+          description={t('Adjust your filters or create your first quiz.')}
+        />
       )}
       {modal?.mode === 'preview' && <Preview quiz={modal.quiz} close={() => setModal(null)} />}
       {modal && modal.mode !== 'preview' && (
@@ -293,6 +306,7 @@ export function AssignQuiz({
   defaultGroup?: string | null
   close: () => void
 }) {
+  const { t } = useTranslation()
   const { data, refresh } = useWorkspace()
   const assignments = useResource<Quiz>(`/quizzes/${quiz.id}`)
   const navigate = useNavigate()
@@ -327,7 +341,6 @@ export function AssignQuiz({
         const result = await api<{ id: string }>('/games', 'POST', {
           assignment_id: assignment.id,
           ranked: !practice,
-          guests: practice && data.has('guests'),
         })
         navigate(`/host/${result.id}`)
       }
@@ -340,12 +353,12 @@ export function AssignQuiz({
     }
   }
   return (
-    <Modal title={mode === 'host' ? 'Host a live quiz' : 'Assign quiz to group'} close={close}>
+    <Modal title={mode === 'host' ? t('Host a live quiz') : t('Assign quiz to group')} close={close}>
       <p className="subtle">{quiz.title}</p>
       {active.length ? (
         <form className="form-stack" onSubmit={submit}>
           <label>
-            Group
+            {t('Group')}
             <select
               required
               value={group}
@@ -362,16 +375,16 @@ export function AssignQuiz({
             </select>
           </label>
           <label>
-            Ranked assignment
+            {t('Ranked assignment')}
             <select
-              aria-label="Ranked assignment"
+              aria-label={t('Ranked assignment')}
               value={selection}
               onChange={(e) => setSelection(e.target.value)}
             >
               <option value="default">
                 {available.some((a) => a.name === 'Default')
-                  ? 'Default assignment'
-                  : 'Create default assignment'}
+                  ? t('Default assignment')
+                  : t('Create default assignment')}
               </option>
               {available
                 .filter((a) => a.name !== 'Default')
@@ -380,44 +393,45 @@ export function AssignQuiz({
                     {a.name}
                   </option>
                 ))}
-              <option value="new">Create a separate assignment</option>
+              <option value="new">{t('Create a separate assignment')}</option>
             </select>
           </label>
           {selection === 'new' && (
             <label>
-              Assignment name
-              <input name="name" maxLength={120} required placeholder="Week 4 review" />
+              {t('Assignment name')}
+              <input name="name" maxLength={120} required placeholder={t('Week 4 review')} />
             </label>
           )}
           {mode === 'host' && (
             <>
               <label>
-                Room mode
+                {t('Room mode')}
                 <select
                   value={practice ? 'practice' : 'ranked'}
                   onChange={(e) => setPractice(e.target.value === 'practice')}
                 >
-                  <option value="ranked">Ranked · counts toward group standings</option>
-                  <option value="practice">Practice · standings stay unchanged</option>
+                  <option value="ranked">{t('Ranked · counts toward group standings')}</option>
+                  <option value="practice">{t('Practice · standings stay unchanged')}</option>
                 </select>
               </label>
-              {practice && (
-                <label className="checkbox-label">
-                  <input name="guests" type="checkbox" /> Allow guest participants
-                </label>
-              )}
-              <p className="subtle">Each student earns cumulative points once per ranked assignment.</p>
+              <p className="subtle">
+                {t(
+                  practice
+                    ? 'Nickname players appear in the results for this game.'
+                    : 'Verified student results count toward group standings.',
+                )}
+              </p>
             </>
           )}
           <Alert>{error}</Alert>
           <button className="button primary" disabled={busy}>
-            {busy ? 'Please wait…' : mode === 'host' ? 'Create private room' : 'Assign quiz'}
+            {busy ? t('Please wait…') : mode === 'host' ? t('Create private room') : t('Assign quiz')}
           </button>
         </form>
       ) : (
-        <Empty title="Create an active group first">
+        <Empty title={t('Create an active group first')}>
           <Link className="button secondary" to="/groups">
-            Manage groups
+            {t('Manage groups')}
           </Link>
         </Empty>
       )}
@@ -432,24 +446,26 @@ export function Preview({
   quiz: Pick<Quiz, 'title' | 'questions'>
   close: () => void
 }) {
+  const { t } = useTranslation()
   const [index, setIndex] = useState(0)
   const q = quiz.questions[index]
   return (
-    <Modal title={`Preview · ${quiz.title}`} close={close}>
+    <Modal title={t('Preview · {0}', quiz.title)} close={close}>
       {q ? (
         <div className="preview-question">
           <p className="subtle">
-            Question {index + 1} of {quiz.questions.length} · {q.seconds}s · {q.points} points
+            {t('Question')} {index + 1} {t('of')} {quiz.questions.length} · {q.seconds}
+            {t('s ·')} {q.points} {t('points')}
           </p>
-          <h3>{q.text || 'Untitled question'}</h3>
-          {q.image && <img className="question-image" src={q.image} alt="Question illustration" />}
+          <h3>{q.text || t('Untitled question')}</h3>
+          {q.image && <img className="question-image" src={q.image} alt={t('Question illustration')} />}
           {q.code && <QuestionCode code={q.code} />}
           <div className="answers preview-answers">
             {q.answers.map((a, i) => (
               <div key={a.id} className={`answer-card answer-${i}`}>
                 <span className="answer-symbol">{shapes[i]}</span>
-                <strong>{a.text || 'Image answer'}</strong>
-                {a.image && <img src={a.image} alt="Answer illustration" />}
+                <strong>{a.text || t('Image answer')}</strong>
+                {a.image && <img src={a.image} alt={t('Answer illustration')} />}
                 {a.correct && <Check size={19} />}
               </div>
             ))}
@@ -461,25 +477,26 @@ export function Preview({
               disabled={index === 0}
               onClick={() => setIndex(index - 1)}
             >
-              Previous
+              {t('Previous')}
             </button>
             <button
               className="button primary"
               disabled={index === quiz.questions.length - 1}
               onClick={() => setIndex(index + 1)}
             >
-              Next question
+              {t('Next question')}
             </button>
           </div>
         </div>
       ) : (
-        <Empty title="Add a question to see a preview" />
+        <Empty title={t('Add a question to see a preview')} />
       )}
     </Modal>
   )
 }
 
 export function NewQuiz() {
+  const { t } = useTranslation()
   const { data, refresh } = useWorkspace()
   const [params] = useSearchParams()
   const navigate = useNavigate()
@@ -491,7 +508,10 @@ export function NewQuiz() {
   const [busy, setBusy] = useState(false)
   return (
     <>
-      <Header title="Create quiz" description="Choose a course and name the quiz to open the editor." />
+      <Header
+        title={t('Create quiz')}
+        description={t('Choose a course and name the quiz to open the editor.')}
+      />
       {active.length ? (
         <section className="panel settings-panel">
           <form
@@ -519,18 +539,18 @@ export function NewQuiz() {
             }}
           >
             <label>
-              Quiz title
+              {t('Quiz title')}
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Design systems review"
+                placeholder={t('e.g. Design systems review')}
                 maxLength={120}
                 required
                 autoFocus
               />
             </label>
             <label>
-              Course
+              {t('Course')}
               <select value={selected} onChange={(e) => setSelected(e.target.value)}>
                 {active.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -541,14 +561,14 @@ export function NewQuiz() {
             </label>
             <Alert>{error}</Alert>
             <button className="button primary" disabled={busy}>
-              <Plus size={17} /> {busy ? 'Creating…' : 'Create draft'}
+              <Plus size={17} /> {busy ? t('Creating…') : t('Create draft')}
             </button>
           </form>
         </section>
       ) : (
-        <Empty title="Create a course first">
+        <Empty title={t('Create a course first')}>
           <Link className="button primary" to="/courses">
-            Manage courses
+            {t('Manage courses')}
           </Link>
         </Empty>
       )}
@@ -556,17 +576,19 @@ export function NewQuiz() {
   )
 }
 export function QuizEditor() {
+  const { t } = useTranslation()
   const { id } = useParams()
   const result = useResource<Quiz>(`/quizzes/${id}`)
   if (!result.data)
     return result.error ? (
-      <Empty title="Quiz unavailable" description={result.error} />
+      <Empty title={t('Quiz unavailable')} description={result.error} />
     ) : (
-      <p role="status">Loading editor…</p>
+      <p role="status">{t('Loading editor…')}</p>
     )
   return <Editor key={result.data.id} quiz={result.data} />
 }
 function Editor({ quiz }: { quiz: Quiz }) {
+  const { t } = useTranslation()
   const [form, setForm] = useState<QuizInput>(() => ({
     title: quiz.title,
     description: quiz.description,
@@ -646,7 +668,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
   async function manual(action: 'save' | 'publish' | 'host' | 'assign') {
     setError('')
     try {
-      if (!form.title.trim()) throw new Error('Give the quiz a title.')
+      if (!form.title.trim()) throw new Error(t('Give the quiz a title.'))
       if (action === 'publish' || action === 'host') {
         const invalid = quizIssue(form)
         if (invalid) throw new Error(invalid)
@@ -668,35 +690,39 @@ function Editor({ quiz }: { quiz: Quiz }) {
   return (
     <div className="editor">
       <Header
-        title={form.title || 'Untitled quiz'}
+        title={form.title || t('Untitled quiz')}
         breadcrumb={
           <>
-            <Link to="/quizzes">Quiz Library</Link>
-            <ChevronRight size={14} /> Editor
+            <Link to="/quizzes">{t('Quiz Library')}</Link>
+            <ChevronRight size={14} /> {t('Editor')}
           </>
         }
-        description={`${status[0].toUpperCase() + status.slice(1)} · ${form.questions.length} questions`}
+        description={t(
+          '{0} · {1} questions',
+          t(status[0].toUpperCase() + status.slice(1)),
+          form.questions.length,
+        )}
         actions={
           <>
             <span role="status" className="save-status">
-              {sync === 'Saved' && <Check size={15} />} {sync}
+              {sync === 'Saved' && <Check size={15} />} {t(sync)}
             </span>
             {editable && (
               <button className="button secondary" onClick={() => void manual('save')}>
-                <Save size={16} /> Save
+                <Save size={16} /> {t('Save')}
               </button>
             )}
             <button className="button secondary" onClick={() => setPanel('preview')}>
-              Preview
+              {t('Preview')}
             </button>
             {editable && (
               <button className="button secondary" onClick={() => void manual('publish')}>
-                Publish quiz
+                {t('Publish quiz')}
               </button>
             )}
             {editable && (
               <button className="button primary" onClick={() => void manual('host')}>
-                <CirclePlay size={17} /> Host live
+                <CirclePlay size={17} /> {t('Host live')}
               </button>
             )}
           </>
@@ -705,19 +731,19 @@ function Editor({ quiz }: { quiz: Quiz }) {
       <Alert>{error}</Alert>
       <div className="editor-toolbar">
         <button className="button secondary" disabled={!editable} onClick={() => setPanel('details')}>
-          Quiz details
+          {t('Quiz details')}
         </button>
         <button className="button secondary" disabled={!editable} onClick={() => void manual('assign')}>
-          Assign to group
+          {t('Assign to group')}
         </button>
         <button className="button secondary" disabled={!editable} onClick={() => setPanel('import')}>
-          <FileUp size={16} /> Import questions
+          <FileUp size={16} /> {t('Import questions')}
         </button>
-        {!editable && <Badge>Archived</Badge>}
+        {!editable && <Badge>{t('Archived')}</Badge>}
       </div>
       <div className="editor-grid">
         <aside className="panel question-rail">
-          <h2>Questions</h2>
+          <h2>{t('Questions')}</h2>
           <ol>
             {form.questions.map((question, index) => (
               <li
@@ -742,27 +768,31 @@ function Editor({ quiz }: { quiz: Quiz }) {
                 >
                   <GripVertical size={14} />
                   <span>
-                    <small>Question {index + 1}</small>
-                    <strong>{question.text || 'Untitled question'}</strong>
+                    <small>
+                      {t('Question')} {index + 1}
+                    </small>
+                    <strong>{question.text || t('Untitled question')}</strong>
                   </span>
                 </button>
               </li>
             ))}
           </ol>
           <button className="button secondary" disabled={!editable} onClick={() => add(newQuestion())}>
-            <Plus size={16} /> Add question
+            <Plus size={16} /> {t('Add question')}
           </button>
         </aside>
         {q ? (
           <>
             <section className="panel question-workspace">
               <div className="section-head">
-                <h2>Question {selected + 1}</h2>
+                <h2>
+                  {t('Question')} {selected + 1}
+                </h2>
                 <div className="header-actions">
                   <button
                     className="icon-button"
                     disabled={!editable || selected === 0}
-                    aria-label="Move question up"
+                    aria-label={t('Move question up')}
                     onClick={() => reorder(selected, selected - 1)}
                   >
                     <ArrowUp size={17} />
@@ -770,7 +800,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                   <button
                     className="icon-button"
                     disabled={!editable || selected === form.questions.length - 1}
-                    aria-label="Move question down"
+                    aria-label={t('Move question down')}
                     onClick={() => reorder(selected, selected + 1)}
                   >
                     <ArrowDown size={17} />
@@ -778,7 +808,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                   <button
                     className="icon-button"
                     disabled={!editable}
-                    aria-label="Duplicate question"
+                    aria-label={t('Duplicate question')}
                     onClick={() => add(rekey(q), selected + 1)}
                   >
                     <CopyIcon size={17} />
@@ -786,7 +816,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                   <button
                     className="icon-button"
                     disabled={!editable}
-                    aria-label="Delete question"
+                    aria-label={t('Delete question')}
                     onClick={() => {
                       setForm({ ...form, questions: form.questions.filter((x) => x.id !== q.id) })
                       setSelected(Math.max(0, selected - 1))
@@ -798,12 +828,12 @@ function Editor({ quiz }: { quiz: Quiz }) {
               </div>
               <fieldset disabled={!editable} className="form-stack">
                 <label>
-                  Question text
+                  {t('Question text')}
                   <textarea
                     rows={3}
                     value={q.text}
                     onChange={(e) => update({ ...q, text: e.target.value })}
-                    placeholder="Enter your question…"
+                    placeholder={t('Enter your question…')}
                     maxLength={1500}
                   />
                 </label>
@@ -814,9 +844,9 @@ function Editor({ quiz }: { quiz: Quiz }) {
                         {shapes[i]}
                       </span>
                       <input
-                        aria-label={`Answer ${i + 1}`}
+                        aria-label={t('Answer {0}', i + 1)}
                         value={a.text}
-                        placeholder={`Answer ${i + 1}`}
+                        placeholder={t('Answer {0}', i + 1)}
                         onChange={(e) =>
                           update({
                             ...q,
@@ -831,7 +861,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                         <input
                           type={q.type === 'multiple' ? 'checkbox' : 'radio'}
                           name={`correct-${q.id}`}
-                          aria-label={`Answer ${i + 1} is correct`}
+                          aria-label={t('Answer {0} is correct', i + 1)}
                           checked={a.correct}
                           onChange={(e) =>
                             update({
@@ -850,7 +880,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                         <button
                           type="button"
                           className="icon-button"
-                          aria-label={`Remove answer ${i + 1}`}
+                          aria-label={t('Remove answer {0}', i + 1)}
                           onClick={() =>
                             update({ ...q, answers: q.answers.filter((x) => x.id !== a.id) })
                           }
@@ -867,19 +897,19 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     className="button secondary"
                     onClick={() => update({ ...q, answers: [...q.answers, newAnswer()] })}
                   >
-                    <Plus size={16} /> Add answer
+                    <Plus size={16} /> {t('Add answer')}
                   </button>
                 )}
                 <details className="media-options">
-                  <summary>Question media and explanation</summary>
+                  <summary>{t('Question media and explanation')}</summary>
                   <div className="form-stack">
                     <UploadInput
-                      label="Question image"
+                      label={t('Question image')}
                       value={q.image}
                       onChange={(image) => update({ ...q, image })}
                     />
                     <label>
-                      Programming code
+                      {t('Programming code')}
                       <textarea
                         className="monospace"
                         rows={4}
@@ -890,7 +920,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     </label>
                     {q.code && <QuestionCode code={q.code} />}
                     <label>
-                      Answer explanation
+                      {t('Answer explanation')}
                       <textarea
                         rows={3}
                         value={q.explanation}
@@ -901,7 +931,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     {q.answers.map((a, i) => (
                       <UploadInput
                         key={a.id}
-                        label={`Answer ${i + 1} image`}
+                        label={t('Answer {0} image', i + 1)}
                         value={a.image}
                         onChange={(image) =>
                           update({
@@ -916,21 +946,21 @@ function Editor({ quiz }: { quiz: Quiz }) {
               </fieldset>
             </section>
             <aside className="panel question-settings">
-              <h2>Question settings</h2>
+              <h2>{t('Question settings')}</h2>
               <fieldset className="form-stack" disabled={!editable}>
                 <label>
-                  Question type
+                  {t('Question type')}
                   <select
                     value={q.type}
                     onChange={(e) => update(answerSet(q, e.target.value as Question['type']))}
                   >
-                    <option value="single">Single choice</option>
-                    <option value="boolean">True or false</option>
-                    <option value="multiple">Multiple correct</option>
+                    <option value="single">{t('Single choice')}</option>
+                    <option value="boolean">{t('True or false')}</option>
+                    <option value="multiple">{t('Multiple correct')}</option>
                   </select>
                 </label>
                 <label>
-                  Time limit (seconds)
+                  {t('Time limit (seconds)')}
                   <input
                     type="number"
                     min={3}
@@ -946,7 +976,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                   ))}
                 </datalist>
                 <label>
-                  Maximum points
+                  {t('Maximum points')}
                   <input
                     type="number"
                     min={0}
@@ -962,13 +992,13 @@ function Editor({ quiz }: { quiz: Quiz }) {
                   ))}
                 </datalist>
                 <label>
-                  Scoring mode
+                  {t('Scoring mode')}
                   <select
                     value={q.mode}
                     onChange={(e) => update({ ...q, mode: e.target.value as Question['mode'] })}
                   >
-                    <option value="speed">Speed + accuracy</option>
-                    <option value="accuracy">Accuracy only</option>
+                    <option value="speed">{t('Speed + accuracy')}</option>
+                    <option value="accuracy">{t('Accuracy only')}</option>
                   </select>
                 </label>
                 <label className="checkbox-label">
@@ -977,16 +1007,16 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     checked={q.shuffle}
                     onChange={(e) => update({ ...q, shuffle: e.target.checked })}
                   />{' '}
-                  Shuffle answers
+                  {t('Shuffle answers')}
                 </label>
               </fieldset>
             </aside>
           </>
         ) : (
           <div className="panel">
-            <Empty title="Add your first question">
+            <Empty title={t('Add your first question')}>
               <button className="button primary" disabled={!editable} onClick={() => add(newQuestion())}>
-                <Plus size={16} /> Add question
+                <Plus size={16} /> {t('Add question')}
               </button>
             </Empty>
           </div>
@@ -1002,10 +1032,10 @@ function Editor({ quiz }: { quiz: Quiz }) {
         />
       )}
       {panel === 'details' && (
-        <Modal title="Quiz details" close={() => setPanel(null)}>
+        <Modal title={t('Quiz details')} close={() => setPanel(null)}>
           <div className="form-stack">
             <label>
-              Quiz title
+              {t('Quiz title')}
               <input
                 required
                 value={form.title}
@@ -1014,7 +1044,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
               />
             </label>
             <label>
-              Description
+              {t('Description')}
               <textarea
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
@@ -1023,7 +1053,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
               />
             </label>
             <label>
-              Course
+              {t('Course')}
               <select
                 value={form.course_id}
                 onChange={(e) => setForm({ ...form, course_id: e.target.value })}
@@ -1038,12 +1068,12 @@ function Editor({ quiz }: { quiz: Quiz }) {
               </select>
             </label>
             <UploadInput
-              label="Quiz cover"
+              label={t('Quiz cover')}
               value={form.cover}
               onChange={(cover) => setForm({ ...form, cover })}
             />
             <button className="button primary" onClick={() => setPanel(null)}>
-              Done
+              {t('Done')}
             </button>
           </div>
         </Modal>
@@ -1062,10 +1092,11 @@ function Editor({ quiz }: { quiz: Quiz }) {
   )
 }
 function ImportQuestions({ close, done }: { close: () => void; done: (questions: Question[]) => void }) {
+  const { t } = useTranslation()
   const [file, setFile] = useState<File>()
   const [error, setError] = useState('')
   return (
-    <Modal title="Import questions" close={close}>
+    <Modal title={t('Import questions')} close={close}>
       <form
         className="form-stack"
         onSubmit={async (e) => {
@@ -1073,7 +1104,7 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
           if (!file) return
           setError('')
           try {
-            if (file.size > 3_000_000) throw new Error('Choose a file under 3 MB.')
+            if (file.size > 3_000_000) throw new Error(t('Choose a file under 3 MB.'))
             const text = await file.text()
             let rows: unknown
             if (file.name.toLowerCase().endsWith('.json')) rows = JSON.parse(text)
@@ -1099,10 +1130,10 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
               })
             }
             if (!Array.isArray(rows) || !rows.length)
-              throw new Error('Provide a file with at least one question.')
+              throw new Error(t('Provide a file with at least one question.'))
             const questions = rows.map((row, i) => {
               const q = questionSchema.safeParse(row)
-              if (!q.success) throw new Error(`Question ${i + 1}: ${q.error.issues[0].message}`)
+              if (!q.success) throw new Error(t('Question {0}: {1}', i + 1, q.error.issues[0].message))
               return rekey(q.data)
             })
             const issue = quizIssue({ questions })
@@ -1113,7 +1144,7 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
           }
         }}
       >
-        <p>Add questions from a CSV or JSON file. The editor appends them to this quiz.</p>
+        <p>{t('Add questions from a CSV or JSON file. The editor appends them to this quiz.')}</p>
         <div className="header-actions">
           <button
             type="button"
@@ -1125,7 +1156,7 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
               )
             }
           >
-            CSV template
+            {t('CSV template')}
           </button>
           <button
             type="button"
@@ -1137,11 +1168,11 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
               saveFile('quiz-template.json', JSON.stringify([q], null, 2), 'application/json')
             }}
           >
-            JSON template
+            {t('JSON template')}
           </button>
         </div>
         <label>
-          Questions file
+          {t('Questions file')}
           <input
             type="file"
             accept=".csv,.json"
@@ -1151,7 +1182,7 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
         </label>
         <Alert>{error}</Alert>
         <button className="button primary" disabled={!file}>
-          <FileUp size={16} /> Import questions
+          <FileUp size={16} /> {t('Import questions')}
         </button>
       </form>
     </Modal>

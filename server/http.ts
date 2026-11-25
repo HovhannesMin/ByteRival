@@ -1,10 +1,9 @@
 import express, { type Request, type Response } from 'express'
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import { parseCookie, stringifySetCookie } from 'cookie'
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { z } from 'zod'
 import {
-  addOfficialCourses,
   courses,
   dashboard,
   difficultQuestions,
@@ -338,61 +337,9 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   })
   api.get('/auth', (req, res) => {
     const user = signedIn(db, req.headers.cookie)
-    const count =
-      db.one<{ count: number }>('SELECT count(*) AS count FROM lecturers WHERE demo=0')?.count ?? 0
-    const demo = !production() && Boolean(db.one('SELECT id FROM lecturers WHERE demo=1'))
-    res.json({ user: user ? lecturer(user) : null, needsSetup: count === 0, demo })
+    res.json({ user: user ? lecturer(user) : null })
   })
   const access = limit(20, 60_000, 'Too many attempts. Try again in a minute.')
-  api.post('/setup', access, (req, res) => {
-    const input = body(
-      z.object({
-        name: textField(),
-        email: z.email().max(200),
-        password: z.string().min(12).max(128),
-        setupToken: z.string().max(256).optional(),
-      }),
-      req.body,
-    )
-    const configured = process.env.SETUP_TOKEN
-    const ip = req.header('x-quiz-client') ?? req.ip
-    const locally =
-      !production() &&
-      (ip === '127.0.0.1' || ip === '::ffff:127.0.0.1' || ip === '::1') &&
-      /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(req.headers.host ?? '')
-    if (
-      configured
-        ? !timingSafeEqual(
-            Buffer.from(hash(input.setupToken ?? ''), 'hex'),
-            Buffer.from(hash(configured), 'hex'),
-          )
-        : !locally
-    )
-      throw new Problem(403, 'A valid setup token is required, or open QuizArena on the host computer.')
-    const owner = db.transaction(() => {
-      if (db.one('SELECT id FROM lecturers WHERE demo=0'))
-        throw new Problem(409, 'An account already exists.')
-      const email = input.email.toLowerCase()
-      if (db.one('SELECT id FROM lecturers WHERE email=?', email))
-        throw new Problem(409, 'Choose another email for the independent workspace.')
-      const owner = id()
-      db.run(
-        'INSERT INTO lecturers(id,email,name,password) VALUES (?,?,?,?)',
-        owner,
-        email,
-        input.name,
-        passwordHash(input.password),
-      )
-      addOfficialCourses(db, owner)
-      return owner
-    })
-    makeAuth(db, res, owner)
-    res
-      .status(201)
-      .json({
-        user: lecturer(required(db.one<LecturerRow>('SELECT * FROM lecturers WHERE id=?', owner))),
-      })
-  })
   api.post('/login', access, (req, res) => {
     const input = body(
       z.object({ email: z.email().max(200), password: z.string().min(1).max(128) }),
@@ -414,6 +361,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         pin: z.string().regex(/^\d{6}$/),
         code: z.string().max(30).optional(),
         guest: textField(40).optional(),
+        nickname: textField(40).optional(),
       }),
       req.body,
     )

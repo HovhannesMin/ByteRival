@@ -1,3 +1,4 @@
+import { useTranslation } from './i18n'
 import { useState, type FormEvent } from 'react'
 import {
   BookOpen,
@@ -67,6 +68,7 @@ const groupIcons = {
 }
 
 function CourseForm({ course, close }: { course?: Course; close: () => void }) {
+  const { t } = useTranslation()
   const { refresh } = useWorkspace()
   const navigate = useNavigate()
   const [cover, setCover] = useState(course?.cover)
@@ -88,23 +90,23 @@ function CourseForm({ course, close }: { course?: Course; close: () => void }) {
     }
   }
   return (
-    <Modal title={course ? 'Edit course' : 'Add course'} close={close}>
+    <Modal title={course ? t('Edit course') : t('Add course')} close={close}>
       <form className="form-stack" onSubmit={submit}>
         <label>
-          Course title
+          {t('Course title')}
           <input required name="title" defaultValue={course?.title} maxLength={120} />
         </label>
         <label>
-          Description
+          {t('Description')}
           <textarea name="description" defaultValue={course?.description} rows={3} maxLength={1200} />
         </label>
         <div className="field-pair">
           <label>
-            Accent color
+            {t('Accent color')}
             <input name="color" type="color" defaultValue={course?.color ?? accents[0]} />
           </label>
           <label>
-            Original cover style
+            {t('Original cover style')}
             <select name="artwork" defaultValue={course?.artwork ?? artStyles[0]}>
               {artStyles.map((style) => (
                 <option key={style} value={style}>
@@ -114,14 +116,15 @@ function CourseForm({ course, close }: { course?: Course; close: () => void }) {
             </select>
           </label>
         </div>
-        <UploadInput label="Custom course cover" value={cover} onChange={setCover} />
+        <UploadInput label={t('Custom course cover')} value={cover} onChange={setCover} />
         <Alert>{error}</Alert>
-        <button className="button primary">{course ? 'Save course' : 'Add course'}</button>
+        <button className="button primary">{course ? t('Save course') : t('Add course')}</button>
       </form>
     </Modal>
   )
 }
 export function Courses() {
+  const { t } = useTranslation()
   const { data } = useWorkspace()
   const [editing, setEditing] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
@@ -132,18 +135,18 @@ export function Courses() {
   return (
     <>
       <Header
-        title="Courses"
-        description="Organize your classroom by course and cohort."
+        title={t('Courses')}
+        description={t('Organize your classroom by course and cohort.')}
         actions={
           <button className="button primary" onClick={() => setEditing(true)}>
-            <Plus size={18} /> Add course
+            <Plus size={18} /> {t('Add course')}
           </button>
         }
       />
       <div className="filter-bar">
         <input
-          aria-label="Search courses"
-          placeholder="Search courses…"
+          aria-label={t('Search courses')}
+          placeholder={t('Search courses…')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -153,7 +156,7 @@ export function Courses() {
             checked={showArchived}
             onChange={(e) => setShowArchived(e.target.checked)}
           />{' '}
-          Show archived
+          {t('Show archived')}
         </label>
       </div>
       {visible.length ? (
@@ -163,7 +166,7 @@ export function Courses() {
           ))}
         </div>
       ) : (
-        <Empty title="No courses match" />
+        <Empty title={t('No courses match')} />
       )}
       {editing && <CourseForm close={() => setEditing(false)} />}
     </>
@@ -180,11 +183,12 @@ function GroupForm({
   close: () => void
   done?: () => void
 }) {
+  const { t } = useTranslation()
   const { refresh } = useWorkspace()
   const navigate = useNavigate()
   const [error, setError] = useState('')
   return (
-    <Modal title={group ? 'Edit group' : 'Create group'} close={close}>
+    <Modal title={group ? t('Edit group') : t('Create group')} close={close}>
       <form
         className="form-stack"
         onSubmit={async (e) => {
@@ -206,26 +210,26 @@ function GroupForm({
         }}
       >
         <label>
-          Group name
+          {t('Group name')}
           <input
             name="name"
             required
-            placeholder="Group 03"
+            placeholder={t('Group 03')}
             defaultValue={group?.name}
             maxLength={120}
           />
         </label>
         <label>
-          Description
+          {t('Description')}
           <textarea name="description" rows={3} defaultValue={group?.description} maxLength={1200} />
         </label>
         <div className="field-pair">
           <label>
-            Accent color
+            {t('Accent color')}
             <input type="color" name="color" defaultValue={group?.color ?? course.color} />
           </label>
           <label>
-            Group icon
+            {t('Group icon')}
             <select name="icon" defaultValue={group?.icon ?? 'users'}>
               {Object.keys(groupIcons).map((icon) => (
                 <option key={icon}>{icon}</option>
@@ -235,21 +239,22 @@ function GroupForm({
         </div>
         <div className="field-pair">
           <label>
-            Start date
+            {t('Start date')}
             <input name="start_date" type="date" defaultValue={group?.start_date ?? ''} />
           </label>
           <label>
-            Timezone
+            {t('Timezone')}
             <input name="timezone" defaultValue={group?.timezone ?? 'Asia/Yerevan'} required />
           </label>
         </div>
         <Alert>{error}</Alert>
-        <button className="button primary">{group ? 'Save group' : 'Create group'}</button>
+        <button className="button primary">{group ? t('Save group') : t('Create group')}</button>
       </form>
     </Modal>
   )
 }
 export function GroupCard({ group }: { group: Group }) {
+  const { t } = useTranslation()
   const Icon = groupIcons[group.icon as keyof typeof groupIcons] ?? Users
   return (
     <Link className="group-card panel" to={`/groups/${group.id}`}>
@@ -263,24 +268,25 @@ export function GroupCard({ group }: { group: Group }) {
         >
           <Icon size={22} />
         </span>
-        {group.archived ? <Badge>Archived</Badge> : <ChevronRight size={18} />}
+        {group.archived ? <Badge>{t('Archived')}</Badge> : <ChevronRight size={18} />}
       </div>
       <h3>{group.name}</h3>
       <p>{group.description || group.course}</p>
       <div className="course-card-footer">
         <span>
           <Users size={15} />
-          {group.students} students
+          {group.students} {t('students')}
         </span>
         <span>
           <ClipboardList size={15} />
-          {group.completed} sessions
+          {group.completed} {t('sessions')}
         </span>
       </div>
     </Link>
   )
 }
 export function CoursePage() {
+  const { t } = useTranslation()
   const { id } = useParams()
   const { data, refresh } = useWorkspace()
   const course = data.courses.find((c) => c.id === id)
@@ -288,8 +294,8 @@ export function CoursePage() {
   const [error, setError] = useState('')
   if (!course)
     return (
-      <Empty title="Course unavailable">
-        <Link to="/courses">Back to courses</Link>
+      <Empty title={t('Course unavailable')}>
+        <Link to="/courses">{t('Back to courses')}</Link>
       </Empty>
     )
   return (
@@ -299,7 +305,7 @@ export function CoursePage() {
         description={course.description}
         breadcrumb={
           <>
-            <Link to="/courses">Courses</Link>
+            <Link to="/courses">{t('Courses')}</Link>
             <ChevronRight size={14} />
             {course.title}
           </>
@@ -307,11 +313,11 @@ export function CoursePage() {
         actions={
           <>
             <button className="button secondary" onClick={() => setModal('edit')}>
-              <Pencil size={16} /> Edit course
+              <Pencil size={16} /> {t('Edit course')}
             </button>
             {!course.archived && (
               <button className="button primary" onClick={() => setModal('group')}>
-                <Plus size={17} /> Create group
+                <Plus size={17} /> {t('Create group')}
               </button>
             )}
           </>
@@ -321,21 +327,21 @@ export function CoursePage() {
         <CourseArt course={course} />
         <div>
           <span style={{ color: course.color }}>
-            <BookOpen size={21} /> Course workspace
+            <BookOpen size={21} /> {t('Course workspace')}
           </span>
           <h2>{course.title}</h2>
           <div className="course-card-footer">
             <span>
               <Users size={16} />
-              {course.groups} groups
+              {course.groups} {t('groups')}
             </span>
             <span>
               <GraduationCap size={16} />
-              {course.students} students
+              {course.students} {t('students')}
             </span>
             <span>
               <ClipboardList size={16} />
-              {course.quizzes} quizzes
+              {course.quizzes} {t('quizzes')}
             </span>
           </div>
           {course.url && <ExternalCourse url={course.url} />}
@@ -344,8 +350,8 @@ export function CoursePage() {
       <section className="section">
         <div className="section-head">
           <div>
-            <h2>Student groups</h2>
-            <p>Each group keeps its own roster and ranked results.</p>
+            <h2>{t('Student groups')}</h2>
+            <p>{t('Each group keeps its own roster and ranked results.')}</p>
           </div>
         </div>
         {data.groups.some((g) => g.course_id === course.id) ? (
@@ -358,8 +364,8 @@ export function CoursePage() {
           </div>
         ) : (
           <Empty
-            title="No groups yet"
-            description="Create a group to enroll students and host sessions."
+            title={t('No groups yet')}
+            description={t('Create a group to enroll students and host sessions.')}
           />
         )}
       </section>
@@ -375,7 +381,7 @@ export function CoursePage() {
             }
           }}
         >
-          {course.archived ? 'Restore course' : 'Archive course'}
+          {course.archived ? t('Restore course') : t('Archive course')}
         </button>
         <Alert>{error}</Alert>
       </div>
@@ -385,6 +391,7 @@ export function CoursePage() {
   )
 }
 export function Groups() {
+  const { t } = useTranslation()
   const { data } = useWorkspace()
   const [query, setQuery] = useState('')
   const [course, setCourse] = useState('')
@@ -401,25 +408,29 @@ export function Groups() {
   return (
     <>
       <Header
-        title="My Groups"
-        description="Open a cohort to manage students, host quizzes, and review results."
+        title={t('My Groups')}
+        description={t('Open a cohort to manage students, host quizzes, and review results.')}
         actions={
           selected && (
             <button className="button primary" onClick={() => setCreating(true)}>
-              <Plus size={17} /> Create group
+              <Plus size={17} /> {t('Create group')}
             </button>
           )
         }
       />
       <div className="filter-bar">
         <input
-          placeholder="Search groups…"
-          aria-label="Search groups"
+          placeholder={t('Search groups…')}
+          aria-label={t('Search groups')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <select aria-label="Filter by course" value={course} onChange={(e) => setCourse(e.target.value)}>
-          <option value="">All courses</option>
+        <select
+          aria-label={t('Filter by course')}
+          value={course}
+          onChange={(e) => setCourse(e.target.value)}
+        >
+          <option value="">{t('All courses')}</option>
           {data.courses.map((c) => (
             <option key={c.id} value={c.id}>
               {c.title}
@@ -428,10 +439,10 @@ export function Groups() {
         </select>
         <label className="checkbox-label">
           <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />{' '}
-          Show archived
+          {t('Show archived')}
         </label>
       </div>
-      {!visible.length && <Empty title="No groups match" />}
+      {!visible.length && <Empty title={t('No groups match')} />}
       {data.courses
         .filter((c) => visible.some((g) => g.course_id === c.id))
         .map((c) => (
@@ -464,10 +475,11 @@ function StudentForm({
   close: () => void
   done: (codes?: StudentCode[]) => void
 }) {
+  const { t } = useTranslation()
   const { data, refresh } = useWorkspace()
   const [error, setError] = useState('')
   return (
-    <Modal title={student ? 'Edit student' : 'Add student'} close={close}>
+    <Modal title={student ? t('Edit student') : t('Add student')} close={close}>
       <form
         className="form-stack"
         onSubmit={async (e) => {
@@ -489,23 +501,23 @@ function StudentForm({
       >
         <div className="field-pair">
           <label>
-            First name
+            {t('First name')}
             <input name="first_name" defaultValue={student?.first_name} required maxLength={60} />
           </label>
           <label>
-            Last name
+            {t('Last name')}
             <input name="last_name" defaultValue={student?.last_name} required maxLength={60} />
           </label>
         </div>
         <label>
-          Display name <span className="subtle">Optional</span>
+          {t('Display name')} <span className="subtle">{t('Optional')}</span>
           <input name="display_name" defaultValue={student?.display_name} maxLength={100} />
         </label>
         {!group && !student && (
           <label>
-            Group
+            {t('Group')}
             <select name="group_id">
-              <option value="">No group yet</option>
+              <option value="">{t('No group yet')}</option>
               {data.groups
                 .filter((g) => !g.archived)
                 .map((g) => (
@@ -517,16 +529,20 @@ function StudentForm({
           </label>
         )}
         <Alert>{error}</Alert>
-        <button className="button primary">{student ? 'Save student' : 'Add student'}</button>
+        <button className="button primary">{student ? t('Save student') : t('Add student')}</button>
       </form>
     </Modal>
   )
 }
 function Codes({ rows, close }: { rows: StudentCode[]; close: () => void }) {
+  const { t } = useTranslation()
   return (
-    <Modal title={rows.length === 1 ? 'Student access code' : 'Student access codes'} close={close}>
+    <Modal
+      title={rows.length === 1 ? t('Student access code') : t('Student access codes')}
+      close={close}
+    >
       <p className="subtle">
-        Share each code privately with its student. Save this list before closing.
+        {t('Share each code privately with its student. Save this list before closing.')}
       </p>
       <div className="codes-list">
         {rows.map((s) => (
@@ -549,10 +565,10 @@ function Codes({ rows, close }: { rows: StudentCode[]; close: () => void }) {
             )
           }
         >
-          <Download size={17} /> Download codes
+          <Download size={17} /> {t('Download codes')}
         </button>
         <button className="button primary" onClick={close}>
-          Done
+          {t('Done')}
         </button>
       </div>
     </Modal>
@@ -567,6 +583,7 @@ export function StudentTable({
   group?: Group
   reload?: () => void
 }) {
+  const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [archived, setArchived] = useState(false)
   const [error, setError] = useState('')
@@ -579,14 +596,14 @@ export function StudentTable({
     <>
       <div className="filter-bar">
         <input
-          aria-label="Search students"
-          placeholder="Search students…"
+          aria-label={t('Search students')}
+          placeholder={t('Search students…')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <label className="checkbox-label">
           <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />{' '}
-          Show archived
+          {t('Show archived')}
         </label>
       </div>
       <Alert>{error}</Alert>
@@ -595,11 +612,11 @@ export function StudentTable({
           <table>
             <thead>
               <tr>
-                <th>Student</th>
-                <th>Character</th>
-                <th>Enrolled</th>
-                <th>Status</th>
-                {group && <th>Membership</th>}
+                <th>{t('Student')}</th>
+                <th>{t('Character')}</th>
+                <th>{t('Enrolled')}</th>
+                <th>{t('Status')}</th>
+                {group && <th>{t('Membership')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -615,7 +632,7 @@ export function StudentTable({
                   <td>{date(s.enrolled ?? s.created)}</td>
                   <td>
                     <Badge tone={s.archived || s.membership_archived ? 'neutral' : 'live'}>
-                      {s.archived || s.membership_archived ? 'Archived' : 'Active'}
+                      {s.archived || s.membership_archived ? t('Archived') : t('Active')}
                     </Badge>
                   </td>
                   {group && (
@@ -634,7 +651,7 @@ export function StudentTable({
                           }
                         }}
                       >
-                        {s.membership_archived ? 'Restore membership' : 'Archive membership'}
+                        {s.membership_archived ? t('Restore membership') : t('Archive membership')}
                       </button>
                     </td>
                   )}
@@ -644,23 +661,24 @@ export function StudentTable({
           </table>
         </div>
       ) : (
-        <Empty title="No students to display" />
+        <Empty title={t('No students to display')} />
       )}
     </>
   )
 }
 export function Students() {
+  const { t } = useTranslation()
   const list = useResource<Student[]>('/students')
   const [add, setAdd] = useState(false)
   const [codes, setCodes] = useState<StudentCode[]>([])
   return (
     <>
       <Header
-        title="Students"
-        description="Manage permanent student profiles and private access codes."
+        title={t('Students')}
+        description={t('Manage permanent student profiles and private access codes.')}
         actions={
           <button className="button primary" onClick={() => setAdd(true)}>
-            <Plus size={17} /> Add student
+            <Plus size={17} /> {t('Add student')}
           </button>
         }
       />
@@ -669,7 +687,7 @@ export function Students() {
         {list.data ? (
           <StudentTable students={list.data} />
         ) : (
-          !list.error && <p role="status">Loading students…</p>
+          !list.error && <p role="status">{t('Loading students…')}</p>
         )}
       </section>
       {add && (
@@ -694,11 +712,12 @@ function RosterImport({
   close: () => void
   done: (students: StudentCode[]) => void
 }) {
+  const { t } = useTranslation()
   const [error, setError] = useState('')
   const [file, setFile] = useState<File>()
   const [busy, setBusy] = useState(false)
   return (
-    <Modal title="Import students" close={close}>
+    <Modal title={t('Import students')} close={close}>
       <form
         className="form-stack"
         onSubmit={async (e) => {
@@ -707,7 +726,7 @@ function RosterImport({
           setError('')
           setBusy(true)
           try {
-            if (file.size > 1_000_000) throw new Error('Choose a CSV under 1 MB.')
+            if (file.size > 1_000_000) throw new Error(t('Choose a CSV under 1 MB.'))
             const parsed = Papa.parse(await file.text(), {
               header: true,
               skipEmptyLines: 'greedy',
@@ -727,7 +746,7 @@ function RosterImport({
           }
         }}
       >
-        <p>Import first names, last names, and optional display names from a CSV.</p>
+        <p>{t('Import first names, last names, and optional display names from a CSV.')}</p>
         <button
           type="button"
           className="text-button"
@@ -738,10 +757,10 @@ function RosterImport({
             )
           }
         >
-          Download roster template
+          {t('Download roster template')}
         </button>
         <label>
-          Roster CSV
+          {t('Roster CSV')}
           <input
             type="file"
             accept=".csv,text/csv"
@@ -751,7 +770,7 @@ function RosterImport({
         </label>
         <Alert>{error}</Alert>
         <button className="button primary" disabled={busy || !file}>
-          <FileUp size={17} /> {busy ? 'Importing…' : 'Import roster'}
+          <FileUp size={17} /> {busy ? t('Importing…') : t('Import roster')}
         </button>
       </form>
     </Modal>
@@ -768,15 +787,16 @@ function Enroll({
   close: () => void
   done: () => void
 }) {
+  const { t } = useTranslation()
   const list = useResource<Student[]>('/students')
   const active = new Set(roster.filter((s) => !s.membership_archived).map((s) => s.id))
   const available = list.data?.filter((s) => !s.archived && !active.has(s.id)) ?? []
   const [error, setError] = useState('')
   return (
-    <Modal title="Enroll an existing student" close={close}>
+    <Modal title={t('Enroll an existing student')} close={close}>
       <Alert>{list.error}</Alert>
       {list.data && !available.length ? (
-        <Empty title="All active students are enrolled" />
+        <Empty title={t('All active students are enrolled')} />
       ) : (
         <form
           className="form-stack"
@@ -793,9 +813,9 @@ function Enroll({
           }}
         >
           <label>
-            Student
+            {t('Student')}
             <select name="student" required>
-              <option value="">Select a student</option>
+              <option value="">{t('Select a student')}</option>
               {available.map((s) => (
                 <option value={s.id} key={s.id}>
                   {s.display_name}
@@ -804,13 +824,14 @@ function Enroll({
             </select>
           </label>
           <Alert>{error}</Alert>
-          <button className="button primary">Enroll student</button>
+          <button className="button primary">{t('Enroll student')}</button>
         </form>
       )}
     </Modal>
   )
 }
 export function GroupPage() {
+  const { t } = useTranslation()
   const { id } = useParams()
   const { data, refresh } = useWorkspace()
   const resource = useResource<GroupPageData>(`/groups/${id}`)
@@ -825,9 +846,9 @@ export function GroupPage() {
   }
   if (!resource.data)
     return resource.error ? (
-      <Empty title="Group unavailable" description={resource.error} />
+      <Empty title={t('Group unavailable')} description={resource.error} />
     ) : (
-      <p role="status">Loading group…</p>
+      <p role="status">{t('Loading group…')}</p>
     )
   const { group, students, assignments, sessions, leaders, difficulty } = resource.data
   const course = data.courses.find((c) => c.id === group.course_id)
@@ -835,13 +856,13 @@ export function GroupPage() {
   const completed = sessions.filter((s) => s.completed)
   const active = sessions.filter((s) => !s.completed && s.phase !== 'CANCELLED')
   const tabs = [
-    ['overview', 'Overview'],
-    ['students', 'Students'],
-    ['quizzes', 'Quizzes'],
-    ['history', 'Quiz History'],
-    ['leaderboard', 'Leaderboard'],
-    ['analytics', 'Analytics'],
-    ['settings', 'Settings'],
+    ['overview', t('Overview')],
+    ['students', t('Students')],
+    ['quizzes', t('Quizzes')],
+    ['history', t('Quiz History')],
+    ['leaderboard', t('Leaderboard')],
+    ['analytics', t('Analytics')],
+    ['settings', t('Settings')],
   ]
   const createLink = `/quizzes/new?course=${group.course_id}&group=${group.id}`
   const hostLink = `/quizzes?group=${group.id}&status=published`
@@ -852,7 +873,7 @@ export function GroupPage() {
         description={`${group.course}${group.description ? ` · ${group.description}` : ''}`}
         breadcrumb={
           <>
-            <Link to="/courses">Courses</Link>
+            <Link to="/courses">{t('Courses')}</Link>
             <ChevronRight size={14} />
             <Link to={`/courses/${group.course_id}`}>{group.course}</Link>
           </>
@@ -861,16 +882,16 @@ export function GroupPage() {
           available && (
             <>
               <Link to={createLink} className="button secondary">
-                <Plus size={17} /> Create quiz
+                <Plus size={17} /> {t('Create quiz')}
               </Link>
               <Link to={hostLink} className="button primary">
-                <Radio size={17} /> Host quiz
+                <Radio size={17} /> {t('Host quiz')}
               </Link>
             </>
           )
         }
       />
-      <nav className="tabs" aria-label="Group sections">
+      <nav className="tabs" aria-label={t('Group sections')}>
         {tabs.map(([key, label]) => (
           <button
             type="button"
@@ -879,7 +900,7 @@ export function GroupPage() {
             className={tab === key ? 'selected' : ''}
             onClick={() => setSearch(key === 'overview' ? {} : { tab: key })}
           >
-            {label}
+            {t(label)}
           </button>
         ))}
       </nav>
@@ -892,7 +913,7 @@ export function GroupPage() {
               </span>
               <div>
                 <strong>{group.students}</strong>
-                <span>Students</span>
+                <span>{t('Students')}</span>
               </div>
             </article>
             <article className="metric">
@@ -901,7 +922,7 @@ export function GroupPage() {
               </span>
               <div>
                 <strong>{group.completed}</strong>
-                <span>Completed sessions</span>
+                <span>{t('Completed sessions')}</span>
               </div>
             </article>
             <article className="metric">
@@ -910,30 +931,30 @@ export function GroupPage() {
               </span>
               <div>
                 <strong>{percent(group.accuracy)}</strong>
-                <span>Average accuracy</span>
+                <span>{t('Average accuracy')}</span>
               </div>
             </article>
           </div>
           <div className="workspace-insights section">
             <section className="panel">
               <div className="section-head">
-                <h2>Recent activity</h2>
+                <h2>{t('Recent activity')}</h2>
               </div>
               {active.length || completed.length ? (
                 <SessionRows rows={[...active, ...completed.slice(0, 4)]} />
               ) : (
-                <Empty title="No recent activity" />
+                <Empty title={t('No recent activity')} />
               )}
             </section>
             <section className="panel">
               <div className="section-head">
-                <h2>Group Top 5</h2>
-                <SeeAll to={`/leaderboards/${group.id}`}>Leaderboard</SeeAll>
+                <h2>{t('Group Top 5')}</h2>
+                <SeeAll to={`/leaderboards/${group.id}`}>{t('Leaderboard')}</SeeAll>
               </div>
               {leaders.length ? (
                 <LeaderRows rows={leaders.slice(0, 5)} profile />
               ) : (
-                <Empty title="No ranked results yet" />
+                <Empty title={t('No ranked results yet')} />
               )}
             </section>
           </div>
@@ -942,21 +963,21 @@ export function GroupPage() {
       {tab === 'students' && (
         <section className="panel">
           <div className="section-head">
-            <h2>Group roster</h2>
+            <h2>{t('Group roster')}</h2>
             <div className="header-actions">
               <a className="button secondary" href={`/api/groups/${group.id}/roster.csv`}>
-                <Download size={17} /> Export
+                <Download size={17} /> {t('Export')}
               </a>
               {available && (
                 <>
                   <button className="button secondary" onClick={() => setModal('import')}>
-                    <FileUp size={17} /> Import CSV
+                    <FileUp size={17} /> {t('Import CSV')}
                   </button>
                   <button className="button secondary" onClick={() => setModal('enroll')}>
-                    Enroll existing
+                    {t('Enroll existing')}
                   </button>
                   <button className="button primary" onClick={() => setModal('add')}>
-                    <Plus size={17} /> Add student
+                    <Plus size={17} /> {t('Add student')}
                   </button>
                 </>
               )}
@@ -968,9 +989,9 @@ export function GroupPage() {
       {tab === 'quizzes' && (
         <section className="panel">
           <div className="section-head">
-            <h2>Assigned quizzes</h2>
+            <h2>{t('Assigned quizzes')}</h2>
             <Link className="button secondary" to={hostLink}>
-              Quiz library
+              {t('Quiz library')}
             </Link>
           </div>
           {assignments.length ? (
@@ -986,22 +1007,26 @@ export function GroupPage() {
                     <strong>{a.title}</strong>
                     <small>{a.name}</small>
                   </span>
-                  <Badge tone={a.status === 'published' ? 'live' : 'neutral'}>{a.status}</Badge>
+                  <Badge tone={a.status === 'published' ? 'live' : 'neutral'}>{t(a.status)}</Badge>
                   <ChevronRight size={16} />
                 </Link>
               ))}
             </div>
           ) : (
-            <Empty title="No quiz assignments" />
+            <Empty title={t('No quiz assignments')} />
           )}
         </section>
       )}
       {tab === 'history' && (
         <section className="panel">
           <div className="section-head">
-            <h2>Quiz history</h2>
+            <h2>{t('Quiz history')}</h2>
           </div>
-          {completed.length ? <SessionRows rows={completed} /> : <Empty title="No completed sessions" />}
+          {completed.length ? (
+            <SessionRows rows={completed} />
+          ) : (
+            <Empty title={t('No completed sessions')} />
+          )}
         </section>
       )}
       {tab === 'leaderboard' && <LeaderboardContent group={group} />}
@@ -1011,7 +1036,7 @@ export function GroupPage() {
           {completed.length > 0 && (
             <div className="analytics-grid section">
               <BarChart
-                title="Most challenging questions"
+                title={t('Most challenging questions')}
                 max={100}
                 rows={difficulty.map((q) => ({
                   name: q.name,
@@ -1022,17 +1047,17 @@ export function GroupPage() {
               <section className="panel">
                 <div className="section-head">
                   <div>
-                    <h2>Historical top performers</h2>
+                    <h2>{t('Historical top performers')}</h2>
                     <p>
-                      {completed.length} completed sessions ·{' '}
-                      {percent(completed.length / Math.max(1, sessions.length))} completion
+                      {completed.length} {t('completed sessions ·')}{' '}
+                      {percent(completed.length / Math.max(1, sessions.length))} {t('completion')}
                     </p>
                   </div>
                 </div>
                 {leaders.length ? (
                   <LeaderRows rows={leaders.slice(0, 5)} profile />
                 ) : (
-                  <Empty title="No ranked results yet" />
+                  <Empty title={t('No ranked results yet')} />
                 )}
               </section>
             </div>
@@ -1043,7 +1068,7 @@ export function GroupPage() {
         <section className="panel">
           <div className="section-head">
             <div>
-              <h2>Group settings</h2>
+              <h2>{t('Group settings')}</h2>
               <p>
                 {group.timezone} {group.start_date && `· Started ${date(group.start_date)}`}
               </p>
@@ -1052,7 +1077,7 @@ export function GroupPage() {
           <div className="header-actions">
             {course && (
               <button className="button secondary" onClick={() => setModal('edit')}>
-                <Pencil size={16} /> Edit group
+                <Pencil size={16} /> {t('Edit group')}
               </button>
             )}
             <button
@@ -1066,7 +1091,7 @@ export function GroupPage() {
                 }
               }}
             >
-              {group.archived ? 'Restore group' : 'Archive group'}
+              {group.archived ? t('Restore group') : t('Archive group')}
             </button>
           </div>
           <Alert>{error}</Alert>
@@ -1103,19 +1128,20 @@ export function GroupPage() {
   )
 }
 export function Analytics({ sessions }: { sessions: SessionSummary[] }) {
+  const { t } = useTranslation()
   const latest = [...sessions].slice(0, 12).reverse()
   return latest.length ? (
     <section className="analytics-grid">
       <BarChart
-        title="Participation by session"
+        title={t('Participation by session')}
         rows={latest.map((x) => ({
           name: date(x.completed!),
           value: x.players,
-          detail: `${x.players} students`,
+          detail: t('{0} students', x.players),
         }))}
       />
       <BarChart
-        title="Accuracy over time"
+        title={t('Accuracy over time')}
         rows={latest.map((x) => ({
           name: date(x.completed!),
           value: x.accuracy * 100,
@@ -1124,16 +1150,16 @@ export function Analytics({ sessions }: { sessions: SessionSummary[] }) {
         max={100}
       />
       <BarChart
-        title="Average score progression"
+        title={t('Average score progression')}
         rows={latest.map((x) => ({
           name: date(x.completed!),
           value: x.average,
-          detail: `${number(x.average)} pts`,
+          detail: t('{0} pts', number(x.average)),
         }))}
       />
     </section>
   ) : (
-    <Empty title="Analytics will appear after the first session" />
+    <Empty title={t('Analytics will appear after the first session')} />
   )
 }
 export function BarChart({
@@ -1162,6 +1188,7 @@ export function BarChart({
   )
 }
 export function StudentPage() {
+  const { t } = useTranslation()
   const { id } = useParams()
   const { refresh } = useWorkspace()
   const resource = useResource<StudentProfile>(`/students/${id}`)
@@ -1171,9 +1198,9 @@ export function StudentPage() {
   const [error, setError] = useState('')
   if (!resource.data)
     return resource.error ? (
-      <Empty title="Student unavailable" description={resource.error} />
+      <Empty title={t('Student unavailable')} description={resource.error} />
     ) : (
-      <p role="status">Loading student…</p>
+      <p role="status">{t('Loading student…')}</p>
     )
   const { student, groups, history } = resource.data
   const activeGroup = groups.find((g) => g.id === group) ?? groups[0]
@@ -1186,13 +1213,13 @@ export function StudentPage() {
       scope.reduce((a, x) => a + x.questions, 0),
     )
   const achievements = [
-    ['First Quiz', scope.length > 0],
-    ['First Victory', wins > 0],
-    ['Perfect Score', scope.some((x) => x.questions > 0 && x.correct === x.questions)],
-    ['Five Correct in a Row', scope.some((x) => x.streak >= 5)],
-    ['Ten Correct in a Row', scope.some((x) => x.streak >= 10)],
-    ['Five Quizzes Completed', scope.length >= 5],
-    ['Consistent Performer', scope.length >= 3 && accuracy >= 0.75],
+    [t('First Quiz'), scope.length > 0],
+    [t('First Victory'), wins > 0],
+    [t('Perfect Score'), scope.some((x) => x.questions > 0 && x.correct === x.questions)],
+    [t('Five Correct in a Row'), scope.some((x) => x.streak >= 5)],
+    [t('Ten Correct in a Row'), scope.some((x) => x.streak >= 10)],
+    [t('Five Quizzes Completed'), scope.length >= 5],
+    [t('Consistent Performer'), scope.length >= 3 && accuracy >= 0.75],
   ] as const
   async function change(path: string, method: string, payload?: unknown) {
     setError('')
@@ -1210,15 +1237,15 @@ export function StudentPage() {
     <>
       <Header
         title={student.display_name}
-        description={`Enrolled ${date(student.created)} · Student ID ${student.id}`}
-        breadcrumb={<Link to="/students">Students</Link>}
+        description={t('Enrolled {0} · Student ID {1}', date(student.created), student.id)}
+        breadcrumb={<Link to="/students">{t('Students')}</Link>}
         actions={
           <>
             <button className="button secondary" onClick={() => setEdit(true)}>
-              <Pencil size={16} /> Edit profile
+              <Pencil size={16} /> {t('Edit profile')}
             </button>
             <a className="button primary" href={`/api/students/${student.id}/results.csv`}>
-              <Download size={16} /> Export results
+              <Download size={16} /> {t('Export results')}
             </a>
           </>
         }
@@ -1227,30 +1254,32 @@ export function StudentPage() {
         <Avatar value={student.avatar} size={104} animate />
         <div>
           <h2>{avatarNames[student.avatar]}</h2>
-          <p>{student.archived ? 'Archived student' : 'Student character'}</p>
+          <p>{student.archived ? t('Archived student') : t('Student character')}</p>
         </div>
         <div className="header-actions">
           <button className="button secondary" onClick={() => void change('avatar', 'POST')}>
-            <Sparkles size={16} /> Regenerate character
+            <Sparkles size={16} /> {t('Regenerate character')}
           </button>
           <button
             className="button secondary"
             onClick={() => {
               if (
                 confirm(
-                  'Replace this student’s access code? The previous code will stop working for new joins.',
+                  t(
+                    'Replace this student’s access code? The previous code will stop working for new joins.',
+                  ),
                 )
               )
                 void change('code', 'POST')
             }}
           >
-            Reset access code
+            {t('Reset access code')}
           </button>
           <button
             className="button secondary"
             onClick={() => void change('archive', 'PATCH', { archived: !student.archived })}
           >
-            {student.archived ? 'Restore student' : 'Archive student'}
+            {student.archived ? t('Restore student') : t('Archive student')}
           </button>
         </div>
       </section>
@@ -1258,19 +1287,19 @@ export function StudentPage() {
       <section className="panel section">
         <div className="section-head">
           <div>
-            <h2>Group performance</h2>
-            <p>Statistics for the selected group.</p>
+            <h2>{t('Group performance')}</h2>
+            <p>{t('Statistics for the selected group.')}</p>
           </div>
           {activeGroup && (
             <select
-              aria-label="Student group"
+              aria-label={t('Student group')}
               value={activeGroup.id}
               onChange={(e) => setGroup(e.target.value)}
             >
               {groups.map((g) => (
                 <option value={g.id} key={g.id}>
                   {g.course} · {g.name}
-                  {g.archived ? ' (archived)' : ''}
+                  {g.archived ? t(' (archived)') : ''}
                 </option>
               ))}
             </select>
@@ -1281,31 +1310,31 @@ export function StudentPage() {
             <div className="stat-line">
               <div>
                 <strong>{number(activeGroup.total)}</strong>
-                <span>Ranked points</span>
+                <span>{t('Ranked points')}</span>
               </div>
               <div>
                 <strong>{activeGroup.rank ? `#${activeGroup.rank}` : '—'}</strong>
-                <span>Group rank</span>
+                <span>{t('Group rank')}</span>
               </div>
               <div>
                 <strong>{scope.length}</strong>
-                <span>Quizzes played</span>
+                <span>{t('Quizzes played')}</span>
               </div>
               <div>
                 <strong>{percent(accuracy)}</strong>
-                <span>Accuracy</span>
+                <span>{t('Accuracy')}</span>
               </div>
               <div>
                 <strong>{wins}</strong>
-                <span>Wins</span>
+                <span>{t('Wins')}</span>
               </div>
               <div>
                 <strong>{number(Math.max(0, ...scope.map((x) => x.score)))}</strong>
-                <span>Best score</span>
+                <span>{t('Best score')}</span>
               </div>
               <div>
                 <strong>{scope.reduce((a, x) => a + x.correct, 0)}</strong>
-                <span>Correct answers</span>
+                <span>{t('Correct answers')}</span>
               </div>
             </div>
             <div className="achievements">
@@ -1320,24 +1349,24 @@ export function StudentPage() {
             </div>
           </>
         ) : (
-          <Empty title="This student is not enrolled in a group" />
+          <Empty title={t('This student is not enrolled in a group')} />
         )}
       </section>
       {scope.length > 0 && (
         <section className="section">
           <BarChart
-            title="Score progression"
+            title={t('Score progression')}
             rows={[...scope]
               .reverse()
               .slice(-12)
               .map((s) => ({
                 name: date(s.completed),
                 value: s.score,
-                detail: `${number(s.score)} pts`,
+                detail: t('{0} pts', number(s.score)),
               }))}
           />
           <article className="panel section">
-            <h2>Quiz history</h2>
+            <h2>{t('Quiz history')}</h2>
             <div className="flex-list">
               {scope.map((s) => (
                 <Link key={s.id} className="file-row" to={`/reports/${s.id}`}>
@@ -1345,10 +1374,12 @@ export function StudentPage() {
                   <span>
                     <strong>{s.title}</strong>
                     <small>
-                      {date(s.completed)} · Rank {s.rank}
+                      {date(s.completed)} {t('· Rank')} {s.rank}
                     </small>
                   </span>
-                  <strong>{number(s.score)} pts</strong>
+                  <strong>
+                    {number(s.score)} {t('pts')}
+                  </strong>
                 </Link>
               ))}
             </div>
@@ -1364,6 +1395,7 @@ export function StudentPage() {
 }
 
 export function Leaderboards() {
+  const { t } = useTranslation()
   const { data } = useWorkspace()
   const { id } = useParams()
   const navigate = useNavigate()
@@ -1371,13 +1403,13 @@ export function Leaderboards() {
   return (
     <>
       <Header
-        title="Group leaderboards"
-        description="Track cumulative ranked performance for each classroom."
+        title={t('Group leaderboards')}
+        description={t('Track cumulative ranked performance for each classroom.')}
         actions={
           active && (
             <select
               className="group-select"
-              aria-label="Leaderboard group"
+              aria-label={t('Leaderboard group')}
               value={active.id}
               onChange={(e) => navigate(`/leaderboards/${e.target.value}`)}
             >
@@ -1393,12 +1425,13 @@ export function Leaderboards() {
       {active ? (
         <LeaderboardContent key={active.id} group={active} />
       ) : (
-        <Empty title="Add a group to get started" />
+        <Empty title={t('Add a group to get started')} />
       )}
     </>
   )
 }
 export function LeaderboardContent({ group }: { group: Group }) {
+  const { t } = useTranslation()
   const [period, setPeriod] = useState('all')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -1411,32 +1444,34 @@ export function LeaderboardContent({ group }: { group: Group }) {
     <section>
       <div className="panel board-tools">
         <div>
-          <h2>{group.name} standings</h2>
+          <h2>
+            {group.name} {t('standings')}
+          </h2>
           <p>
             {group.course} · {group.timezone}
           </p>
         </div>
         <div className="header-actions">
           <select
-            aria-label="Leaderboard period"
+            aria-label={t('Leaderboard period')}
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
           >
-            <option value="all">All time</option>
-            <option value="week">This week</option>
-            <option value="month">This month</option>
-            <option value="custom">Custom dates</option>
+            <option value="all">{t('All time')}</option>
+            <option value="week">{t('This week')}</option>
+            <option value="month">{t('This month')}</option>
+            <option value="custom">{t('Custom dates')}</option>
           </select>
           {period === 'custom' && (
             <>
               <input
-                aria-label="From date"
+                aria-label={t('From date')}
                 type="date"
                 value={from}
                 onChange={(e) => setFrom(e.target.value)}
               />
               <input
-                aria-label="Through date"
+                aria-label={t('Through date')}
                 type="date"
                 value={to}
                 onChange={(e) => setTo(e.target.value)}
@@ -1445,14 +1480,14 @@ export function LeaderboardContent({ group }: { group: Group }) {
           )}
           {ready && (
             <a className="button secondary" href={`/api${path}.csv?${query}`}>
-              <Download size={17} /> Export CSV
+              <Download size={17} /> {t('Export CSV')}
             </a>
           )}
         </div>
       </div>
       <Alert>{ready && result.error}</Alert>
       {!ready ? (
-        <Empty title="Choose a start and end date" />
+        <Empty title={t('Choose a start and end date')} />
       ) : rows?.length ? (
         <>
           <div className="top-five section">
@@ -1462,33 +1497,34 @@ export function LeaderboardContent({ group }: { group: Group }) {
                 <Avatar value={row.avatar} size={66} />
                 <Link to={`/students/${row.id}`}>{row.name}</Link>
                 <strong>
-                  {number(row.score)} <small>pts</small>
+                  {number(row.score)} <small>{t('pts')}</small>
                 </strong>
                 <span>
-                  {row.played} quizzes · {percent(row.correct / Math.max(1, row.questions))} accuracy
+                  {row.played} {t('quizzes ·')} {percent(row.correct / Math.max(1, row.questions))}{' '}
+                  {t('accuracy')}
                 </span>
                 <span>
-                  {row.wins} wins ·{' '}
+                  {row.wins} {t('wins ·')}{' '}
                   {row.movement > 0
                     ? `↑ ${row.movement}`
                     : row.movement < 0
                       ? `↓ ${-row.movement}`
-                      : 'Rank unchanged'}
+                      : t('Rank unchanged')}
                 </span>
               </article>
             ))}
           </div>
           <div className="panel section">
-            <h2>Full rankings</h2>
+            <h2>{t('Full rankings')}</h2>
             <div className="table-scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>Rank</th>
-                    <th>Student</th>
-                    <th>Points</th>
-                    <th>Quizzes</th>
-                    <th>Accuracy</th>
+                    <th>{t('Rank')}</th>
+                    <th>{t('Student')}</th>
+                    <th>{t('Points')}</th>
+                    <th>{t('Quizzes')}</th>
+                    <th>{t('Accuracy')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1512,9 +1548,9 @@ export function LeaderboardContent({ group }: { group: Group }) {
           </div>
         </>
       ) : rows ? (
-        <Empty title="No ranked scores for this period" />
+        <Empty title={t('No ranked scores for this period')} />
       ) : (
-        !result.error && <p role="status">Loading leaderboard…</p>
+        !result.error && <p role="status">{t('Loading leaderboard…')}</p>
       )}
     </section>
   )

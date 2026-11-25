@@ -1660,15 +1660,8 @@ th {
 .login-form .form-stack {
   margin-top: 1.1rem;
 }
-.login-form .form-stack .button,
-.demo-login {
+.login-form .form-stack .button {
   width: 100%;
-}
-.demo-login {
-  margin-top: 0.7rem;
-}
-.login-switch {
-  margin-top: 0.9rem;
 }
 .loading {
   padding: 2rem;
@@ -1894,4 +1887,33 @@ th {
 .course-open {
   margin-top: 0.46rem;
   font-size: 0.82rem;
+}
+
+.language-selector {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.35rem;
+  padding-inline-start: 0.52rem;
+  border: 1px solid var(--stroke);
+  border-radius: 0.65rem;
+  color: var(--muted);
+}
+.language-selector select {
+  min-height: 2rem;
+  padding: 0.2rem 1.25rem 0.2rem 0;
+  border: 0;
+  background-color: transparent;
+  background-position: right 0.26rem center;
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+.login-form .language-selector {
+  margin-bottom: 0.8rem;
+}
+:lang(hy) h1,
+:lang(hy) h2,
+:lang(hy) h3 {
+  font-family: 'Noto Sans Armenian', 'Arial Armenian', system-ui, sans-serif;
+  letter-spacing: normal;
 }

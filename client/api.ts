@@ -1,3 +1,5 @@
+import { getLanguage } from './i18n'
+
 export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method,
@@ -24,9 +26,9 @@ export const uid = () => {
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (n) => n.toString(16).padStart(2, '0')).join('')
 }
-export const number = (value: number) => new Intl.NumberFormat('en').format(Math.round(value))
+export const number = (value: number) => new Intl.NumberFormat(getLanguage()).format(Math.round(value))
 export const date = (value: number | string) =>
-  new Intl.DateTimeFormat('en', {
+  new Intl.DateTimeFormat(getLanguage(), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

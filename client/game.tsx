@@ -1,3 +1,4 @@
+import { useTranslation } from './i18n'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -25,7 +26,7 @@ import {
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { io, type Socket } from 'socket.io-client'
 import { api, number, percent } from './api'
-import { Alert, Avatar, Badge, Brand, Copy, QuestionCode } from './ui'
+import { Alert, Avatar, Badge, Brand, Copy, LanguageSelector, QuestionCode } from './ui'
 import { useResource } from './state'
 import {
   defaultPreferences,
@@ -71,28 +72,23 @@ function useRoom(room: string, role: 'host' | 'student') {
   return { state, connection, error, offset, socket: ref }
 }
 export function Join() {
+  const { t } = useTranslation()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const supplied = params.get('pin') ?? ''
   const [pin, setPin] = useState(/^\d{6}$/.test(supplied) ? supplied : '')
-  const [identifying, setIdentifying] = useState(/^\d{6}$/.test(supplied))
-  const [guest, setGuest] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const resume = localStorage.getItem('qa.lastRoom')
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError('')
-    if (!identifying) {
-      setIdentifying(true)
-      return
-    }
     setBusy(true)
     const fields = new FormData(e.currentTarget)
     try {
       const result = await api<{ id: string }>('/join', 'POST', {
         pin,
-        ...(guest ? { guest: fields.get('guest') } : { code: fields.get('code') }),
+        nickname: fields.get('nickname'),
       })
       localStorage.setItem('qa.lastRoom', result.id)
       navigate(`/play/${result.id}`)
@@ -106,9 +102,12 @@ export function Join() {
     <main className="join-page arena">
       <header className="arena-top">
         <Brand to="/join" />
-        <Link className="button translucent" to="/">
-          Lecturer sign in
-        </Link>
+        <div className="arena-top-right">
+          <LanguageSelector />
+          <Link className="button translucent" to="/">
+            {t('Lecturer sign in')}
+          </Link>
+        </div>
       </header>
       <div className="join-characters" aria-hidden="true">
         <Avatar value={0} size={124} animate />
@@ -120,85 +119,43 @@ export function Join() {
         <span className="join-icon">
           <Zap size={27} fill="currentColor" />
         </span>
-        <h1>{identifying ? 'Ready to join?' : 'Join the arena'}</h1>
-        <p>
-          {identifying
-            ? `Room PIN ${pin.slice(0, 3)} ${pin.slice(3)}`
-            : 'Enter the game PIN your lecturer is sharing.'}
-        </p>
+        <h1>{t('Join the arena')}</h1>
+        <p>{t('Enter the game PIN and choose a nickname.')}</p>
         <form className="form-stack" onSubmit={submit}>
-          {!identifying ? (
-            <label>
-              Game PIN
-              <input
-                className="pin-input"
-                value={pin}
-                inputMode="numeric"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                required
-                autoComplete="off"
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                placeholder="000000"
-              />
-            </label>
-          ) : guest ? (
-            <label>
-              Guest name
-              <input
-                name="guest"
-                required
-                maxLength={40}
-                autoComplete="nickname"
-                placeholder="Name on the scoreboard"
-              />
-            </label>
-          ) : (
-            <label>
-              Student access code
-              <input
-                name="code"
-                required
-                maxLength={30}
-                autoCapitalize="characters"
-                autoComplete="off"
-                placeholder="XXXX-XXXX-XXXX"
-              />
-            </label>
-          )}
+          <label>
+            {t('Game PIN')}
+            <input
+              className="pin-input"
+              value={pin}
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              required
+              autoComplete="off"
+              onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))}
+              placeholder="000000"
+            />
+          </label>
+          <label>
+            {t('Nickname')}
+            <input
+              name="nickname"
+              required
+              maxLength={40}
+              autoComplete="nickname"
+              placeholder={t('Enter your nickname')}
+            />
+          </label>
           <Alert>{error}</Alert>
           <button className="button arena-primary" disabled={busy}>
-            {busy ? 'Joining…' : identifying ? 'Join game' : 'Continue'}
+            {busy ? t('Joining…') : t('Join game')}
             <ChevronRight size={18} />
           </button>
         </form>
-        {identifying ? (
-          <div className="join-links">
-            <button
-              className="text-button"
-              onClick={() => {
-                setIdentifying(false)
-                setError('')
-              }}
-            >
-              Change PIN
-            </button>
-            <button
-              className="text-button"
-              onClick={() => {
-                setGuest(!guest)
-                setError('')
-              }}
-            >
-              {guest ? 'Use student access code' : 'Join as guest'}
-            </button>
-          </div>
-        ) : (
-          resume && (
-            <Link className="join-resume" to={`/play/${resume}`}>
-              Resume your last game
-            </Link>
-          )
+        {resume && (
+          <Link className="join-resume" to={`/play/${resume}`}>
+            {t('Resume your last game')}
+          </Link>
         )}
       </section>
     </main>
@@ -216,6 +173,7 @@ function useClock(deadline: number | null, offset: number) {
   return deadline === null ? 0 : Math.max(0, deadline - (tick + offset))
 }
 function Timer({ state, offset }: { state: GameState; offset: number }) {
+  const { t } = useTranslation()
   const remaining = useClock(state.deadline, offset)
   const duration = Math.max(
     1,
@@ -226,26 +184,27 @@ function Timer({ state, offset }: { state: GameState; offset: number }) {
     <div
       className={`clock ${remaining < 3500 ? 'urgent' : ''}`}
       style={{ '--time': ring + '%' } as CSSProperties}
-      aria-label="Seconds remaining"
+      aria-label={t('Seconds remaining')}
     >
       <span>
         {Math.ceil(remaining / 1000)}
-        <small>s</small>
+        <small>{t('s')}</small>
       </span>
     </div>
   )
 }
 function Intro({ state, offset }: { state: GameState; offset: number }) {
+  const { t } = useTranslation()
   const remaining = useClock(state.deadline, offset)
   return (
     <div className="arena-center round-intro">
       <p className="eyebrow">
-        Question {state.index + 1} of {state.total}
+        {t('Question')} {state.index + 1} {t('of')} {state.total}
       </p>
       <div className="intro-number" key={Math.ceil(remaining / 1000)}>
         {Math.max(1, Math.ceil(remaining / 1000))}
       </div>
-      <h1>Get ready</h1>
+      <h1>{t('Get ready')}</h1>
     </div>
   )
 }
@@ -311,11 +270,16 @@ function useSound(preferences: Preferences, state: GameState | undefined) {
 }
 
 function Connection({ value }: { value: 'connecting' | 'live' | 'lost' }) {
+  const { t } = useTranslation()
   return (
     <span className={`connection ${value}`} role="status">
       {value === 'live' ? <Wifi size={16} /> : <WifiOff size={16} />}
       <span>
-        {value === 'live' ? 'Connected' : value === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
+        {value === 'live'
+          ? t('Connected')
+          : value === 'connecting'
+            ? t('Connecting…')
+            : t('Reconnecting…')}
       </span>
     </span>
   )
@@ -331,6 +295,7 @@ function GameAnswers({
   selected: string[]
   choose?: (id: string) => void
 }) {
+  const { t } = useTranslation()
   const q = state.question
   if (!q) return null
   return (
@@ -345,21 +310,21 @@ function GameAnswers({
             <span className="answer-symbol" aria-hidden="true">
               {shapes[i]}
             </span>
-            <strong>{a.text || `Option ${i + 1}`}</strong>
-            {a.image && <img src={a.image} alt={a.text ? '' : 'Answer illustration'} />}
+            <strong>{a.text || t('Option {0}', i + 1)}</strong>
+            {a.image && <img src={a.image} alt={a.text ? '' : t('Answer illustration')} />}
             {correct && (
               <span className="answer-indicator">
-                <Check size={19} /> Correct
+                <Check size={19} /> {t('Correct')}
               </span>
             )}
             {chosen && !correct && (
               <span className="answer-indicator">
-                <Check size={19} /> {confirmed ? 'Submitted' : 'Selected'}
+                <Check size={19} /> {confirmed ? t('Submitted') : t('Selected')}
               </span>
             )}
             {count !== undefined && !state.reveal?.skipped && (
               <small className="answer-count">
-                {count} {count === 1 ? 'vote' : 'votes'}
+                {count} {t(count === 1 ? 'vote' : 'votes')}
               </small>
             )}
           </>
@@ -386,12 +351,11 @@ function GameAnswers({
 }
 function CountUp({ value }: { value: number }) {
   const [shown, setShown] = useState(value)
+  const reduced =
+    matchMedia('(prefers-reduced-motion: reduce)').matches ||
+    document.documentElement.dataset.motion === 'reduced'
   useEffect(() => {
-    if (
-      matchMedia('(prefers-reduced-motion: reduce)').matches ||
-      document.documentElement.dataset.motion === 'reduced'
-    )
-      return
+    if (reduced) return
     const start = performance.now()
     let request = 0
     const frame = (at: number) => {
@@ -401,18 +365,19 @@ function CountUp({ value }: { value: number }) {
     }
     request = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(request)
-  }, [value])
-  return <span aria-label={number(value)}>{number(shown)}</span>
+  }, [value, reduced])
+  return <span aria-label={number(value)}>{number(reduced ? value : shown)}</span>
 }
 function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
+  const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   return (
     <section className="round-board">
       <div className="arena-title">
         <span className="eyebrow">
-          <Trophy size={18} /> Round standings
+          <Trophy size={18} /> {t('Round standings')}
         </span>
-        <h1>{expanded ? 'Full rankings' : 'Live Top 3'}</h1>
+        <h1>{expanded ? t('Full rankings') : t('Live Top 3')}</h1>
       </div>
       <ol className="round-ranking">
         {rankings.slice(0, expanded ? undefined : 3).map((p, i) => (
@@ -425,16 +390,18 @@ function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
             <Avatar value={p.avatar} size={54} animate />
             <div className="rank-name">
               <strong>{p.name}</strong>
-              <small>{p.streak > 1 ? `${p.streak} correct in a row` : `${p.correct} correct`}</small>
+              <small>
+                {p.streak > 1 ? t('{0} correct in a row', p.streak) : t('{0} correct', p.correct)}
+              </small>
             </div>
             <div
               className="rank-movement"
               aria-label={
                 p.movement > 0
-                  ? `Up ${p.movement}`
+                  ? t('Up {0}', p.movement)
                   : p.movement < 0
-                    ? `Down ${-p.movement}`
-                    : 'Rank unchanged'
+                    ? t('Down {0}', -p.movement)
+                    : t('Rank unchanged')
               }
             >
               {p.movement > 0 ? `↑ ${p.movement}` : p.movement < 0 ? `↓ ${-p.movement}` : '—'}
@@ -443,20 +410,23 @@ function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
               <strong>
                 <CountUp value={p.score} />
               </strong>
-              <small>+{number(p.latest)} this round</small>
+              <small>
+                +{number(p.latest)} {t('this round')}
+              </small>
             </div>
           </li>
         ))}
       </ol>
       {rankings.length > 3 && (
         <button className="button translucent" onClick={() => setExpanded(!expanded)}>
-          {expanded ? 'Show Top 3' : 'Show all rankings'}
+          {expanded ? t('Show Top 3') : t('Show all rankings')}
         </button>
       )}
     </section>
   )
 }
 function Podium({ rankings }: { rankings: Ranking[] }) {
+  const { t } = useTranslation()
   const winners = rankings.slice(0, 3)
   return (
     <section className="podium-scene">
@@ -477,9 +447,9 @@ function Podium({ rankings }: { rankings: Ranking[] }) {
       </div>
       <div className="arena-title">
         <span className="eyebrow">
-          <Trophy size={19} /> Final results
+          <Trophy size={19} /> {t('Final results')}
         </span>
-        <h1>Winner podium</h1>
+        <h1>{t('Winner podium')}</h1>
       </div>
       <div className="podium-grid" data-size={winners.length}>
         {[winners[1], winners[0], winners[2]].filter(Boolean).map((p) => (
@@ -493,12 +463,14 @@ function Podium({ rankings }: { rankings: Ranking[] }) {
             </span>
             <Avatar value={p.avatar} size={103} animate className="victory-avatar" />
             <strong>{p.name}</strong>
-            <span>{number(p.score)} pts</span>
+            <span>
+              {number(p.score)} {t('pts')}
+            </span>
             <div className="podium-block">{p.rank}</div>
           </article>
         ))}
       </div>
-      {!winners.length && <p>No participants finished this session.</p>}
+      {!winners.length && <p>{t('No participants finished this session.')}</p>}
     </section>
   )
 }
@@ -515,17 +487,18 @@ function QuestionScene({
   selected?: string[]
   choose?: (id: string) => void
 }) {
+  const { t } = useTranslation()
   const reveal = state.phase === 'ANSWER_REVEAL'
   const closed = state.phase === 'QUESTION_CLOSED'
   return (
     <section className="question-scene" key={state.question?.id}>
       <div className="question-meta">
         <span>
-          Question {state.index + 1} of {state.total}
+          {t('Question')} {state.index + 1} {t('of')} {state.total}
         </span>
         {host && (
           <span>
-            <Users size={17} /> {state.submitted} / {state.players.length} submitted
+            <Users size={17} /> {state.submitted} / {state.players.length} {t('submitted')}
           </span>
         )}
       </div>
@@ -533,39 +506,44 @@ function QuestionScene({
         className="question-progress"
         max={state.total}
         value={state.index + 1}
-        aria-label="Quiz progress"
+        aria-label={t('Quiz progress')}
       />
       <div className="game-question-head">
         <h1>{state.question?.text}</h1>
         {state.phase === 'QUESTION_ACTIVE' && <Timer state={state} offset={offset} />}
       </div>
       {state.question?.image && (
-        <img src={state.question.image} className="question-image" alt="Question illustration" />
+        <img src={state.question.image} className="question-image" alt={t('Question illustration')} />
       )}
       {state.question?.code && <QuestionCode code={state.question.code} />}
-      {!!reveal && state.reveal?.skipped && <div className="game-feedback">Question skipped</div>}
+      {!!reveal && state.reveal?.skipped && <div className="game-feedback">{t('Question skipped')}</div>}
       {reveal && !state.reveal?.skipped && !host && (
         <div className={`game-feedback ${state.me?.correct ? 'positive' : ''}`}>
           {state.me?.correct ? (
             <>
-              <Check size={19} /> Correct! +{number(state.me.latest ?? 0)} points
+              <Check size={19} /> {t('Correct! +')}
+              {number(state.me.latest ?? 0)} {t('points')}
             </>
           ) : state.me?.selected ? (
-            'Answer revealed. Keep going!'
+            t('Answer revealed. Keep going!')
           ) : (
-            'Time’s up. Keep going!'
+            t('Time’s up. Keep going!')
           )}
-          {(state.me?.streak ?? 0) > 1 && <small>{state.me?.streak} correct in a row</small>}
+          {(state.me?.streak ?? 0) > 1 && (
+            <small>
+              {state.me?.streak} {t('correct in a row')}
+            </small>
+          )}
         </div>
       )}
       {state.me?.selected && !reveal && (
         <p className="game-feedback positive" role="status">
-          <Check size={18} /> Answer locked. Waiting for the reveal.
+          <Check size={18} /> {t('Answer locked. Waiting for the reveal.')}
         </p>
       )}
-      {closed && host && <p className="game-feedback">Answers closed</p>}
+      {closed && host && <p className="game-feedback">{t('Answers closed')}</p>}
       {!host && !reveal && !state.me?.selected && state.question?.type === 'multiple' && (
-        <p className="multiple-hint">Select all answers you think are correct.</p>
+        <p className="multiple-hint">{t('Select all answers you think are correct.')}</p>
       )}
       <GameAnswers host={host} state={state} selected={selected} choose={choose} />
       {state.reveal?.explanation && <p className="game-explanation">{state.reveal.explanation}</p>}
@@ -581,6 +559,7 @@ function Lobby({
   host: boolean
   remove?: (id: string) => void
 }) {
+  const { t } = useTranslation()
   const [image, setImage] = useState('')
   const joinUrl = host ? `${state.joinOrigin || location.origin}/join?pin=${state.pin}` : ''
   useEffect(() => {
@@ -610,9 +589,9 @@ function Lobby({
     <section className="lobby">
       <div className="arena-title">
         <span className="eyebrow">
-          <Radio size={17} /> {state.ranked ? 'Private ranked room' : 'Practice room'}
+          <Radio size={17} /> {state.ranked ? t('Private ranked room') : t('Practice room')}
         </span>
-        <h1>{host ? state.title : `You’re in, ${state.me?.name ?? 'player'}!`}</h1>
+        <h1>{host ? state.title : t('You’re in, {0}!', state.me?.name ?? 'player')}</h1>
         <p>
           {state.course} · {state.group}
         </p>
@@ -620,30 +599,34 @@ function Lobby({
       {host ? (
         <div className="invite-card">
           <div>
-            <p>Game PIN</p>
+            <p>{t('Game PIN')}</p>
             <strong data-testid="room-pin">{state.pin}</strong>
             <span>{new URL(joinUrl).host}/join</span>
             <div className="invite-actions">
-              <Copy value={joinUrl} label="Copy join link" />
-              <span title={state.locked ? 'Room locked' : 'Room open'}>
+              <Copy value={joinUrl} label={t('Copy join link')} />
+              <span title={state.locked ? t('Room locked') : t('Room open')}>
                 {state.locked ? <Lock size={19} /> : <Unlock size={19} />}
               </span>
             </div>
           </div>
-          {image && <img className="room-qr" src={image} alt="Scan the QR code to join" />}
+          {image && <img className="room-qr" src={image} alt={t('Scan the QR code to join')} />}
         </div>
       ) : (
         <div className="player-welcome">
           <Avatar value={state.me?.avatar ?? 0} size={118} animate className="welcome-avatar" />
-          <h2>Waiting for the lecturer</h2>
-          <p>The game will start here automatically.</p>
+          <h2>{t('Waiting for the lecturer')}</h2>
+          <p>{t('The game will start here automatically.')}</p>
         </div>
       )}
       <div className="lobby-roster">
         <div className="lobby-roster-title">
           <Users size={19} />{' '}
-          <strong>{state.players.filter((p) => p.connected).length} connected</strong>
-          <span>· {state.players.length} joined</span>
+          <strong>
+            {state.players.filter((p) => p.connected).length} {t('connected')}
+          </strong>
+          <span>
+            · {state.players.length} {t('joined')}
+          </span>
         </div>
         {state.players.length ? (
           <div className="player-grid">
@@ -651,12 +634,12 @@ function Lobby({
               <article className={`player-chip ${p.connected ? '' : 'offline'}`} key={p.id}>
                 <Avatar value={p.avatar} size={53} animate />
                 <strong>{p.name}</strong>
-                {!p.connected && <small>Offline</small>}
+                {!p.connected && <small>{t('Offline')}</small>}
                 {host && (
                   <button
                     className="icon-button"
                     onClick={() => remove?.(p.id)}
-                    aria-label={`Remove ${p.name}`}
+                    aria-label={t('Remove {0}', p.name)}
                   >
                     <X size={16} />
                   </button>
@@ -665,7 +648,7 @@ function Lobby({
             ))}
           </div>
         ) : (
-          <p className="subtle-arena">Share the PIN or QR code to invite students.</p>
+          <p className="subtle-arena">{t('Share the PIN or QR code to invite students.')}</p>
         )}
       </div>
     </section>
@@ -673,6 +656,7 @@ function Lobby({
 }
 
 export function Arena({ role }: { role: 'host' | 'student' }) {
+  const { t } = useTranslation()
   const { id = '' } = useParams()
   const { state, connection, error, offset, socket } = useRoom(id, role)
   const host = role === 'host'
@@ -745,7 +729,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
           setPending(false)
           if (error || !result?.ok)
             setLocalError(
-              result?.error ?? 'Connection interrupted. Check whether your answer was saved.',
+              result?.error ?? t('Connection interrupted. Check whether your answer was saved.'),
             )
           else {
             sound.submit()
@@ -772,7 +756,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
     else
       void document.documentElement
         .requestFullscreen?.()
-        .catch(() => setLocalError('Fullscreen is unavailable in this browser.'))
+        .catch(() => setLocalError(t('Fullscreen is unavailable in this browser.')))
   }
   const ended = state?.phase === 'FINAL_PODIUM' || state?.phase === 'COMPLETED'
   return (
@@ -783,13 +767,15 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
       <header className="arena-top">
         <Brand to={host ? '/sessions' : '/join'} />
         <div className="arena-top-right">
+          <LanguageSelector />
           {state?.me && (
             <div className="arena-me">
               <Avatar value={state.me.avatar} size={39} />
               <span>
                 <strong>{state.me.name}</strong>
                 <small>
-                  {number(state.me.score)} pts{state.me.rank ? ` · #${state.me.rank}` : ''}
+                  {number(state.me.score)} {t('pts')}
+                  {state.me.rank ? ` · #${state.me.rank}` : ''}
                 </small>
               </span>
             </div>
@@ -801,13 +787,13 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
               sound.unlock()
               setAudioMenu(!audioMenu)
             }}
-            aria-label="Audio and motion settings"
+            aria-label={t('Audio and motion settings')}
             aria-expanded={audioMenu}
           >
             {prefs.effects || prefs.music ? <Volume2 size={20} /> : <VolumeX size={20} />}
           </button>
           {host && (
-            <button className="icon-button" onClick={fullscreen} aria-label="Toggle fullscreen">
+            <button className="icon-button" onClick={fullscreen} aria-label={t('Toggle fullscreen')}>
               <Maximize size={20} />
             </button>
           )}
@@ -815,10 +801,10 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         {audioMenu && (
           <div className="game-audio form-stack">
             <label>
-              <Music2 size={16} /> Music
+              <Music2 size={16} /> {t('Music')}
               <input
                 type="range"
-                aria-label="Music volume"
+                aria-label={t('Music volume')}
                 value={prefs.music}
                 min={0}
                 max={1}
@@ -827,10 +813,10 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
               />
             </label>
             <label>
-              <Volume2 size={16} /> Effects
+              <Volume2 size={16} /> {t('Effects')}
               <input
                 type="range"
-                aria-label="Effects volume"
+                aria-label={t('Effects volume')}
                 value={prefs.effects}
                 min={0}
                 max={1}
@@ -844,7 +830,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 checked={prefs.reduceMotion}
                 onChange={(e) => savePreferences({ ...prefs, reduceMotion: e.target.checked })}
               />{' '}
-              Reduce motion
+              {t('Reduce motion')}
             </label>
             {!host && (
               <label className="checkbox-label">
@@ -853,7 +839,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                   defaultChecked={localStorage.getItem('qa.haptics') === 'on'}
                   onChange={(e) => localStorage.setItem('qa.haptics', e.target.checked ? 'on' : 'off')}
                 />{' '}
-                Answer haptics
+                {t('Answer haptics')}
               </label>
             )}
           </div>
@@ -863,10 +849,10 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         <Alert>{localError || error}</Alert>
         {!state && (
           <div className="arena-center">
-            <h1>{error ? 'Room unavailable' : 'Connecting to the room'}</h1>
+            <h1>{error ? t('Room unavailable') : t('Connecting to the room')}</h1>
             {error && (
               <Link className="button translucent" to={host ? '/sessions' : '/join'}>
-                <ArrowLeft size={17} /> {host ? 'Live sessions' : 'Back to join'}
+                <ArrowLeft size={17} /> {host ? t('Live sessions') : t('Back to join')}
               </Link>
             )}
           </div>
@@ -876,7 +862,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
             state={state}
             host={host}
             remove={(id) => {
-              if (confirm('Remove this participant from the lobby?')) void action('remove', id)
+              if (confirm(t('Remove this participant from the lobby?'))) void action('remove', id)
             }}
           />
         )}
@@ -894,7 +880,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 disabled={!chosen.length || pending || connection !== 'live'}
                 onClick={() => send(chosen)}
               >
-                Submit answers
+                {t('Submit answers')}
               </button>
             </div>
           )}
@@ -908,7 +894,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 <div>
                   <strong>{state.me.name}</strong>
                   <p>
-                    {number(state.me.score)} points · Rank {state.me.rank ?? '—'}
+                    {number(state.me.score)} {t('points · Rank')} {state.me.rank ?? '—'}
                   </p>
                 </div>
               </div>
@@ -917,33 +903,33 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
               {host ? (
                 <>
                   <Link className="button arena-primary" to={`/reports/${state.id}`}>
-                    View full results
+                    {t('View full results')}
                   </Link>
                   <Link className="button translucent" to={`/leaderboards/${state.groupId}`}>
-                    Group leaderboard
+                    {t('Group leaderboard')}
                   </Link>
                   <Link className="button translucent" to={`/groups/${state.groupId}`}>
-                    Return to group
+                    {t('Return to group')}
                   </Link>
                   <Link
                     className="button translucent"
                     to={`/quizzes?group=${state.groupId}&status=published`}
                   >
-                    Host another quiz
+                    {t('Host another quiz')}
                   </Link>
                   <button className="button translucent" onClick={() => setShowFull(!showFull)}>
-                    {showFull ? 'Hide rankings' : 'Show rankings'}
+                    {showFull ? t('Hide rankings') : t('Show rankings')}
                   </button>
                 </>
               ) : (
                 <>
                   {state.me?.member && (
                     <button className="button arena-primary" onClick={() => setFinalBoard(!finalBoard)}>
-                      {finalBoard ? 'Hide group leaderboard' : 'View group leaderboard'}
+                      {finalBoard ? t('Hide group leaderboard') : t('View group leaderboard')}
                     </button>
                   )}
                   <Link className="button translucent" to="/join">
-                    Join another game
+                    {t('Join another game')}
                   </Link>
                 </>
               )}
@@ -955,10 +941,10 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         {state?.phase === 'CANCELLED' && (
           <div className="arena-center">
             <Flag size={38} />
-            <h1>Game ended</h1>
-            <p>This room has closed.</p>
+            <h1>{t('Game ended')}</h1>
+            <p>{t('This room has closed.')}</p>
             <Link to={host ? '/sessions' : '/join'} className="button translucent">
-              Return
+              {t('Return')}
             </Link>
           </div>
         )}
@@ -972,14 +958,14 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                   onClick={() => void action('lock')}
                 >
                   {state.locked ? <Unlock size={17} /> : <Lock size={17} />}{' '}
-                  {state.locked ? 'Unlock room' : 'Lock room'}
+                  {state.locked ? t('Unlock room') : t('Lock room')}
                 </button>
                 <button
                   className="button arena-primary"
                   disabled={pending || !state.players.length}
                   onClick={() => void action('start')}
                 >
-                  <CirclePlay size={19} /> Start game
+                  <CirclePlay size={19} /> {t('Start game')}
                 </button>
               </>
             )}
@@ -990,7 +976,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                   disabled={pending}
                   onClick={() => void action('skip')}
                 >
-                  Skip question
+                  {t('Skip question')}
                 </button>
                 {state.phase !== 'QUESTION_INTRO' && (
                   <button
@@ -998,7 +984,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                     disabled={pending}
                     onClick={() => void action('reveal')}
                   >
-                    Reveal answers
+                    {t('Reveal answers')}
                   </button>
                 )}
               </>
@@ -1009,7 +995,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 disabled={pending}
                 onClick={() => void action('next')}
               >
-                <Trophy size={18} /> Show Top 3
+                <Trophy size={18} /> {t('Show Top 3')}
               </button>
             )}
             {state.phase === 'ROUND_LEADERBOARD' && (
@@ -1018,7 +1004,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 disabled={pending}
                 onClick={() => void action('next')}
               >
-                {state.index + 1 === state.total ? 'Reveal final podium' : 'Next question'}
+                {state.index + 1 === state.total ? t('Reveal final podium') : t('Next question')}
                 <ChevronRight size={18} />
               </button>
             )}
@@ -1029,25 +1015,25 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 if (
                   confirm(
                     state.phase === 'LOBBY'
-                      ? 'Cancel this room?'
-                      : 'End this game early? Ranked results will be saved for played questions.',
+                      ? t('Cancel this room?')
+                      : t('End this game early? Ranked results will be saved for played questions.'),
                   )
                 )
                   void action(state.phase === 'LOBBY' ? 'cancel' : 'finish')
               }}
             >
-              {state.phase === 'LOBBY' ? 'Cancel room' : 'End game'}
+              {state.phase === 'LOBBY' ? t('Cancel room') : t('End game')}
             </button>
           </div>
         )}
       </div>
       {host && state && (
         <footer className="arena-foot">
-          <ShieldCheck size={16} /> Presenter view{' '}
+          <ShieldCheck size={16} /> {t('Presenter view')}{' '}
           {state.phase === 'LOBBY' ||
           state.phase === 'ANSWER_REVEAL' ||
           state.phase === 'ROUND_LEADERBOARD'
-            ? '· Space to continue'
+            ? t('· Space to continue')
             : ''}
         </footer>
       )}
@@ -1055,12 +1041,15 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   )
 }
 function PlayerBoard({ id }: { id: string }) {
+  const { t } = useTranslation()
   const result = useResource<{ group: string; rows: (Leader & { you: boolean })[] }>(
     `/player/${id}/leaderboard`,
   )
   return (
     <section className="player-board">
-      <h2>{result.data?.group ?? 'Group'} leaderboard</h2>
+      <h2>
+        {result.data?.group ?? t('Group')} {t('leaderboard')}
+      </h2>
       <Alert>{result.error}</Alert>
       {result.data?.rows.length ? (
         <ol>
@@ -1069,18 +1058,18 @@ function PlayerBoard({ id }: { id: string }) {
               <span>#{row.rank}</span>
               <Avatar value={row.avatar} size={37} />
               <span>
-                {row.name} {row.you && <Badge tone="purple">You</Badge>}
+                {row.name} {row.you && <Badge tone="purple">{t('You')}</Badge>}
               </span>
               <strong>
-                {percent(row.correct / Math.max(1, row.questions))} · {number(row.score)} pts
+                {percent(row.correct / Math.max(1, row.questions))} · {number(row.score)} {t('pts')}
               </strong>
             </li>
           ))}
         </ol>
       ) : result.data ? (
-        <p>No ranked points yet.</p>
+        <p>{t('No ranked points yet.')}</p>
       ) : (
-        !result.error && <p role="status">Loading the leaderboard…</p>
+        !result.error && <p role="status">{t('Loading the leaderboard…')}</p>
       )}
     </section>
   )

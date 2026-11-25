@@ -6,10 +6,10 @@ The shipped server runs on a single Node process with SQLite on a persistent loc
 
 1. Use an approved Node.js 24+ host with WebSocket support and a persistent disk. Put the checkout and database in a working directory accessible to a dedicated service account.
 2. Run `npm ci` and `npm run build`.
-3. Set the environment variables below. Use an independently generated initial setup token, stored in the host’s secret configuration.
+3. Set the environment variables below for the service and the account provisioning command.
 4. Run `npm run db:migrate`, then `npm start` under a process supervisor. The process working directory must contain `migrations/` and `dist/`.
 5. Reverse proxy the app to an HTTPS hostname. The proxy must retain the original `Host` header and pass HTTP/1.1 upgrades. If the reverse proxy is off-host, update the Express trust policy for the topology before relying on per-client IP limits.
-6. Visit the HTTPS origin and create the first lecturer account. Remove the setup token from the environment after account creation. Use a fresh production database and run a practice session before using a real roster.
+6. On the host, run `npm run lecturer:create -- lecturer@example.edu "Lecturer Name"` against the production database. Give the generated credentials directly to the lecturer so they can sign in at the HTTPS origin. Repeat the command for each lecturer.
 7. Configure encrypted, off-host backups with a restore drill. Persist the SQLite database and private uploads together, since uploads are database records in this version.
 
 | Variable | Example | Role |
@@ -18,7 +18,6 @@ The shipped server runs on a single Node process with SQLite on a persistent loc
 | `BIND_HOST` | `127.0.0.1` | Backend bind address if the reverse proxy is on the same host |
 | `PORT` | `3001` | Backend upstream port |
 | `DATABASE_PATH` | `/var/lib/quizarena/quizarena.sqlite` | Persistent database file |
-| `SETUP_TOKEN` | A long, random secret | Required for production account setup until the lecturer exists |
 | `JOIN_ORIGIN` | `https://quiz.example.edu` | Optional public join origin. Usually use `PUBLIC_ORIGIN`. |
 
 For example, a Caddy reverse proxy can use:

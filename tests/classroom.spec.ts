@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
@@ -27,6 +27,7 @@ const correct = 'Atomic changes'
 const dbRoot = join(process.cwd(), 'data', 'browser-')
 let dir: string
 let backend: ChildProcess | undefined
+let lecturerPassword: string
 
 async function startBackend() {
   backend = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
@@ -36,7 +37,6 @@ async function startBackend() {
       WEB_PORT: '54173',
       DATABASE_PATH: join(dir, 'browser.sqlite'),
       NODE_ENV: 'test',
-      SETUP_TOKEN: 'test-setup-token',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -101,11 +101,22 @@ async function expectSocketError(socket: Socket, expected: RegExp) {
     socket.close()
   }
 }
-async function joinPlayer(page: Page, pin: string, code: string, base = origin) {
-  await page.goto(`${base}/join?pin=${pin}`)
-  await page.getByLabel('Student access code').fill(code)
-  await page.getByRole('button', { name: 'Join game' }).click()
+async function joinVerifiedStudent(page: Page, pin: string, code: string) {
+  const { id } = await write<{ id: string }>(page.request, '/join', { pin, code })
+  await page.goto(`${origin}/play/${id}`)
   await expect(page.getByRole('heading', { name: 'Waiting for the lecturer' })).toBeVisible()
+}
+async function joinByNicknameInArmenian(page: Page, pin: string, nickname: string) {
+  await page.goto(`${lanOrigin}/join`)
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('hy')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'hy')
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Միացեք խաղին' })).toBeVisible()
+  await page.getByLabel('Խաղի PIN կոդ').fill(pin)
+  await page.getByLabel('Մականուն', { exact: true }).fill(nickname)
+  await page.getByRole('button', { name: 'Միանալ խաղին' }).click()
+  await expect(page.getByRole('heading', { name: 'Սպասում ենք դասախոսին' })).toBeVisible()
+  await expectNoOverflow(page)
 }
 async function expectNoOverflow(page: Page) {
   await expect
@@ -116,6 +127,13 @@ test.beforeAll(async () => {
   const { mkdirSync } = await import('node:fs')
   mkdirSync(join(process.cwd(), 'data'), { recursive: true })
   dir = mkdtempSync(dbRoot)
+  const provisioned = execFileSync(
+    process.execPath,
+    ['--import', 'tsx', 'server/create-lecturer.ts', 'teacher@test.invalid', 'Casey Teacher'],
+    { env: { ...process.env, DATABASE_PATH: join(dir, 'browser.sqlite') }, encoding: 'utf8' },
+  )
+  lecturerPassword = /^Password +([^\s]+)$/m.exec(provisioned)?.[1] ?? ''
+  expect(lecturerPassword).toHaveLength(24)
   await startBackend()
 })
 test.afterAll(async () => {
@@ -145,12 +163,13 @@ test('one lecturer and five students complete a persistent ranked game', async (
   for (const page of [host, ...pages]) page.on('pageerror', (error) => errors.push(error.message))
   try {
     await host.goto(origin)
-    await expect(host.getByRole('heading', { name: 'Set up QuizArena' })).toBeVisible()
-    await host.getByLabel('Your name').fill('Casey Teacher')
+    await expect(host.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
+    await expect(host.getByRole('button', { name: /create lecturer|set up/i })).toHaveCount(0)
+    const publicSetup = await teacher.request.post(`${origin}/api/setup`, { headers, data: {} })
+    expect(publicSetup.status()).toBe(401)
     await host.getByLabel('Email address').fill('teacher@test.invalid')
-    await host.getByLabel('Password').fill('Test-Only-Password-52')
-    await host.getByLabel('Setup token').fill('test-setup-token')
-    await host.getByRole('button', { name: 'Create lecturer account' }).click()
+    await host.getByLabel('Password').fill(lecturerPassword)
+    await host.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(host.getByRole('heading', { name: 'Welcome back, Casey' })).toBeVisible()
     const initial = await read<Dashboard>(teacher.request, '/dashboard')
     expect(initial.metrics).toMatchObject({ courses: 6, groups: 0, students: 0, quizzes: 0 })
@@ -279,9 +298,19 @@ test('one lecturer and five students complete a persistent ranked game', async (
     })
     expect(wrongGroup.status()).toBe(403)
     await Promise.all(
-      pages.map((page, i) => joinPlayer(page, pin, codes[i], i === 4 ? lanOrigin : origin)),
+      pages.map((page, i) =>
+        i === 4
+          ? joinByNicknameInArmenian(page, pin, 'LAN Player')
+          : joinVerifiedStudent(page, pin, codes[i]),
+      ),
     )
     await expect(host.getByText('5 connected')).toBeVisible()
+    await expect(host.getByText('LAN Player')).toBeVisible()
+    const repeatedNickname = await pages[0].request.post(`${lanOrigin}/api/join`, {
+      headers: { Origin: lanOrigin },
+      data: { pin, nickname: 'lan player' },
+    })
+    expect(repeatedNickname.status()).toBe(409)
     await expect(host.locator('.player-chip img')).toHaveCount(5)
     await expectNoOverflow(pages[0])
     await host.screenshot({ path: testInfo.outputPath('host-lobby.png') })
@@ -358,7 +387,8 @@ test('one lecturer and five students complete a persistent ranked game', async (
     expect(report.rankings[0].score).toBe(first.points + 1000)
     expect(report.answers).toHaveLength(6)
     const board = await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)
-    expect(board).toHaveLength(5)
+    expect(board).toHaveLength(4)
+    expect(report.rankings.some((row) => row.name === 'LAN Player')).toBe(true)
     expect(board[0].score).toBe(report.rankings[0].score)
     expect(await read<Leader[]>(teacher.request, `/groups/${outside.id}/leaderboard`)).toEqual([])
     await host.getByRole('link', { name: 'View full results' }).click()
@@ -390,7 +420,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     const replay = await write<{ id: string; pin: string }>(teacher.request, '/games', {
       assignment_id: replayAssignment.id,
     })
-    await joinPlayer(pages[0], replay.pin, codes[0])
+    await joinVerifiedStudent(pages[0], replay.pin, codes[0])
     await write(teacher.request, `/games/${replay.id}/action`, { action: 'start' })
     await expect(pages[0].getByRole('heading', { name: questionText })).toBeVisible()
     await pages[0].getByRole('button', { name: correct, exact: true }).click()

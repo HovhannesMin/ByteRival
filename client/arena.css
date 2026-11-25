@@ -438,7 +438,7 @@
 .question-scene {
   max-width: 1100px;
   margin: 0.7rem auto;
-  animation: player-enter 0.25s var(--ease) both;
+  animation: arena-arrive 0.42s var(--ease) both;
 }
 .question-meta {
   display: flex;
@@ -991,4 +991,121 @@
   100% {
     transform: none;
   }
+}
+
+.arena .language-selector {
+  border-color: #e8d9ff36;
+  color: #e8d9ff;
+}
+.join-card {
+  animation: arena-arrive 0.55s var(--ease) both;
+}
+.join-characters .avatar {
+  animation: join-drift 4.8s ease-in-out infinite alternate;
+}
+.join-characters .avatar:nth-child(even) {
+  animation-delay: -2.4s;
+}
+.game-answers .answer-card {
+  --answer-delay: 0ms;
+  animation: answer-arrive 0.32s var(--ease) var(--answer-delay) backwards;
+}
+.game-answers .answer-card:nth-child(2) {
+  --answer-delay: 55ms;
+}
+.game-answers .answer-card:nth-child(3) {
+  --answer-delay: 110ms;
+}
+.game-answers .answer-card:nth-child(4) {
+  --answer-delay: 165ms;
+}
+.game-answers .answer-card:nth-child(5) {
+  --answer-delay: 220ms;
+}
+.game-answers .answer-card:nth-child(6) {
+  --answer-delay: 275ms;
+}
+.game-answers .answer-correct {
+  animation: correct-glow 0.65s ease-out both;
+}
+.game-answers button:active {
+  transform: translateY(1px) scale(0.98);
+}
+.podium-1 .podium-medal {
+  animation: crown-arrive 0.7s var(--ease) calc(var(--stagger) + 140ms) backwards;
+}
+.confetti i:nth-child(3n) {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.confetti i:nth-child(4n) {
+  width: 5px;
+  height: 15px;
+}
+
+@keyframes arena-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes join-drift {
+  from {
+    translate: 0 -5px;
+    rotate: -3deg;
+  }
+  to {
+    translate: 0 10px;
+    rotate: 3deg;
+  }
+}
+@keyframes answer-arrive {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes correct-glow {
+  35% {
+    box-shadow:
+      0 0 0 4px #c8f3d995,
+      0 0 26px #abf1c76b;
+  }
+}
+@keyframes crown-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) rotate(-16deg) scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 620px) {
+  .game-page .arena-top {
+    flex-wrap: wrap;
+  }
+  .join-page .arena-top-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .join-characters .avatar {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .join-characters .avatar {
+  animation: none;
 }
