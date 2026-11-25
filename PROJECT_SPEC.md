@@ -290,14 +290,16 @@ Do not hardcode the six courses exclusively into the UI. Store them in the datab
 
 Implement the following hierarchy:
 
-QuizArena  
-→ Courses  
-→ Student Groups  
-→ Students  
-→ Quiz Assignments  
-→ Live Quiz Sessions  
-→ Historical Results  
+```text
+QuizArena
+→ Courses
+→ Student Groups
+→ Students
+→ Quiz Assignments
+→ Live Quiz Sessions
+→ Historical Results
 → Group Leaderboards
+```
 
 Each course can contain unlimited independent student groups.
 

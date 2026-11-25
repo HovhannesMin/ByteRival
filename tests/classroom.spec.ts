@@ -1,0 +1,411 @@
+import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { io, type Socket } from 'socket.io-client'
+import {
+  scoreAnswer,
+  type Dashboard,
+  type GameState,
+  type Leader,
+  type Question,
+  type SessionReport,
+} from '../shared/model'
+
+const origin = 'http://localhost:54173'
+const headers = { Origin: origin }
+const quizName = 'Browser verification quiz'
+const questionText = 'What does a transaction guarantee?'
+const correct = 'Atomic changes'
+const dbRoot = join(process.cwd(), 'data', 'browser-')
+let dir: string
+let backend: ChildProcess | undefined
+
+async function startBackend() {
+  backend = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
+    env: {
+      ...process.env,
+      PORT: '54171',
+      WEB_PORT: '54173',
+      DATABASE_PATH: join(dir, 'browser.sqlite'),
+      NODE_ENV: 'test',
+      SETUP_TOKEN: 'test-setup-token',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  await new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('API startup timed out')), 10000)
+    backend!.stdout!.on('data', (chunk) => {
+      if (String(chunk).includes('quiz_arena_ready')) {
+        clearTimeout(timeout)
+        resolve()
+      }
+    })
+    backend!.once('exit', (code) => {
+      clearTimeout(timeout)
+      reject(new Error(`API exited with code ${code}`))
+    })
+    backend!.stderr!.on('data', (chunk) => process.stderr.write(chunk))
+  })
+}
+async function stopBackend() {
+  if (!backend || backend.exitCode !== null) return
+  const exited = once(backend, 'exit')
+  backend.kill('SIGTERM')
+  await exited
+}
+async function write<T>(
+  request: APIRequestContext,
+  path: string,
+  data: unknown,
+  method = 'POST',
+): Promise<T> {
+  const response = await request.fetch(`${origin}/api${path}`, { method, headers, data })
+  expect(response.ok(), `${method} ${path} ${await response.text()}`).toBe(true)
+  return response.json()
+}
+async function read<T>(request: APIRequestContext, path: string): Promise<T> {
+  const response = await request.get(`${origin}/api${path}`)
+  expect(response.ok(), `${path} ${await response.text()}`).toBe(true)
+  return response.json()
+}
+async function observeSocket(
+  context: BrowserContext,
+  room: string,
+  role: 'host' | 'student' = 'student',
+) {
+  const cookies = (await context.cookies(origin)).map((c) => `${c.name}=${c.value}`).join('; ')
+  const socket = io(origin, {
+    auth: { room, role },
+    transports: ['websocket'],
+    extraHeaders: { Origin: origin, Cookie: cookies },
+    reconnection: false,
+    autoConnect: false,
+  })
+  return socket
+}
+async function expectSocketError(socket: Socket, expected: RegExp) {
+  try {
+    const error = new Promise<Error>((resolve) => socket.once('connect_error', resolve))
+    socket.connect()
+    const reason = await error
+    expect(reason.message).toMatch(expected)
+  } finally {
+    socket.close()
+  }
+}
+async function joinPlayer(page: Page, pin: string, code: string) {
+  await page.goto(`/join?pin=${pin}`)
+  await page.getByLabel('Student access code').fill(code)
+  await page.getByRole('button', { name: 'Join game' }).click()
+  await expect(page.getByRole('heading', { name: 'Waiting for the lecturer' })).toBeVisible()
+}
+async function expectNoOverflow(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(1)
+}
+test.beforeAll(async () => {
+  const { mkdirSync } = await import('node:fs')
+  mkdirSync(join(process.cwd(), 'data'), { recursive: true })
+  dir = mkdtempSync(dbRoot)
+  await startBackend()
+})
+test.afterAll(async () => {
+  await stopBackend()
+  if (dir) rmSync(dir, { recursive: true, force: true })
+})
+test('one lecturer and five students complete a persistent ranked game', async ({
+  browser,
+}, testInfo) => {
+  const teacher = await browser.newContext({
+    viewport: { width: 1440, height: 950 },
+    reducedMotion: 'reduce',
+  })
+  const host = await teacher.newPage()
+  const students = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      browser.newContext({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+      }),
+    ),
+  )
+  const pages = await Promise.all(students.map((s) => s.newPage()))
+  const errors: string[] = []
+  for (const page of [host, ...pages]) page.on('pageerror', (error) => errors.push(error.message))
+  try {
+    await host.goto(origin)
+    await expect(host.getByRole('heading', { name: 'Set up QuizArena' })).toBeVisible()
+    await host.getByLabel('Your name').fill('Casey Teacher')
+    await host.getByLabel('Email address').fill('teacher@test.invalid')
+    await host.getByLabel('Password').fill('Test-Only-Password-52')
+    await host.getByLabel('Setup token').fill('test-setup-token')
+    await host.getByRole('button', { name: 'Create lecturer account' }).click()
+    await expect(host.getByRole('heading', { name: 'Welcome back, Casey' })).toBeVisible()
+    const initial = await read<Dashboard>(teacher.request, '/dashboard')
+    expect(initial.metrics).toMatchObject({ courses: 6, groups: 0, students: 0, quizzes: 0 })
+    await host.screenshot({ path: testInfo.outputPath('dashboard.png') })
+    const rejected = await pages[0].request.get(`${origin}/api/dashboard`)
+    expect(rejected.status()).toBe(401)
+    expect(
+      (
+        await teacher.request.post(`${origin}/api/courses`, {
+          headers: { Origin: 'https://other.invalid' },
+          data: {},
+        })
+      ).status(),
+    ).toBe(403)
+    const course = await write<{ id: string }>(teacher.request, '/courses', {
+      title: 'Browser course',
+      description: 'Test course',
+      color: '#6d48ec',
+      artwork: 'code',
+    })
+    await write(
+      teacher.request,
+      `/courses/${course.id}`,
+      { title: 'Browser course updated', description: 'Test course', color: '#6d48ec', artwork: 'code' },
+      'PUT',
+    )
+    await write(teacher.request, `/courses/${course.id}/archive`, { archived: true }, 'PATCH')
+    await write(teacher.request, `/courses/${course.id}/archive`, { archived: false }, 'PATCH')
+    const [mainCourse] = initial.courses
+    await host.getByRole('link', { name: 'Courses', exact: true }).click()
+    await host.getByRole('link', { name: `Open ${mainCourse.title}` }).click()
+    await expect(
+      host.getByRole('heading', { name: mainCourse.title, exact: true, level: 1 }),
+    ).toBeVisible()
+    await host.getByRole('button', { name: 'Create group' }).click()
+    await host.getByLabel('Group name').fill('Classroom Alpha')
+    await host.getByRole('dialog').getByRole('button', { name: 'Create group' }).click()
+    await expect(host.getByRole('heading', { name: 'Classroom Alpha', exact: true })).toBeVisible()
+    const groupId = host.url().split('/').at(-1)!
+    const outside = await write<{ id: string }>(teacher.request, '/groups', {
+      course_id: mainCourse.id,
+      name: 'Classroom Beta',
+      color: '#6d48ec',
+    })
+    await host.getByRole('button', { name: 'Students', exact: true }).click()
+    await host.getByRole('button', { name: 'Add student', exact: true }).click()
+    await host.getByLabel('First name').fill('Player')
+    await host.getByLabel('Last name').fill('One')
+    await host.getByRole('dialog').getByRole('button', { name: 'Add student', exact: true }).click()
+    const codeBox = host.getByRole('dialog', { name: 'Student access code' })
+    await expect(codeBox).toBeVisible()
+    const firstCode = (await codeBox.locator('code').textContent())!
+    await codeBox.getByRole('button', { name: 'Done' }).click()
+    const more = await write<{ id: string; code: string }[]>(teacher.request, '/students/import', {
+      group_id: groupId,
+      students: ['Two', 'Three', 'Four', 'Five'].map((last_name) => ({
+        first_name: 'Player',
+        last_name,
+      })),
+    })
+    const outsideStudent = await write<{ id: string; code: string }>(teacher.request, '/students', {
+      first_name: 'Outside',
+      last_name: 'Student',
+      group_id: outside.id,
+    })
+    await write(
+      teacher.request,
+      `/students/${more[0].id}`,
+      { first_name: 'Player', last_name: 'Two' },
+      'PUT',
+    )
+    await write(teacher.request, `/students/${more[3].id}/archive`, { archived: true }, 'PATCH')
+    await write(teacher.request, `/students/${more[3].id}/archive`, { archived: false }, 'PATCH')
+    const codes = [firstCode, ...more.map((s) => s.code)]
+    await host.getByRole('link', { name: 'Create quiz', exact: true }).click()
+    await host.getByLabel('Quiz title').fill(quizName)
+    await host.getByRole('button', { name: 'Create draft' }).click()
+    await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
+    const quizId = host.url().match(/\/quizzes\/([^/]+)\/edit/)![1]
+    await host.getByRole('button', { name: 'Publish quiz' }).click()
+    await expect(host.getByRole('alert')).toContainText('needs a prompt')
+    await host.getByLabel('Question text').fill(questionText)
+    for (const [i, text] of [correct, 'A color theme', 'A page refresh', 'A network cable'].entries())
+      await host.getByRole('textbox', { name: `Answer ${i + 1}`, exact: true }).fill(text)
+    await host.getByRole('button', { name: 'Add question' }).click()
+    await host.getByLabel('Question text').fill('Արդյո՞ք 2 + 2 = 4։')
+    await host.getByLabel('Question type').selectOption('boolean')
+    await host.getByLabel('Time limit (seconds)').fill('5')
+    await host.getByLabel('Scoring mode').selectOption('accuracy')
+    await expect
+      .poll(async () => {
+        const q = await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`)
+        return q.questions[1]?.text
+      })
+      .toBe('Արդյո՞ք 2 + 2 = 4։')
+    await host.getByRole('button', { name: 'Publish quiz' }).click()
+    await expect(host.getByText('Published · 2 questions')).toBeVisible()
+    await host.getByRole('button', { name: 'Host live', exact: true }).click()
+    await expect(host.getByRole('dialog', { name: 'Host a live quiz' })).toBeVisible()
+    await expect(
+      host.getByRole('dialog').getByRole('combobox', { name: 'Group', exact: true }),
+    ).toHaveValue(groupId)
+    await host.getByRole('button', { name: 'Create private room' }).click()
+    await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
+    await expect(host).toHaveURL(/\/host\/[a-f0-9-]+$/)
+    const game = host.url().split('/').at(-1)!
+    const pin = (await host.getByTestId('room-pin').textContent())!
+    expect(pin).toMatch(/^\d{6}$/)
+    await expect(host.getByRole('img', { name: 'Scan the QR code to join' })).toBeVisible()
+    const isolated = await write<{ id: string }>(teacher.request, `/quizzes/${quizId}/assign`, {
+      group_id: outside.id,
+    })
+    const unrelated = await write<{ id: string; pin: string }>(teacher.request, '/games', {
+      assignment_id: isolated.id,
+    })
+    expect(unrelated.pin).not.toBe(pin)
+    const invalidPin = String((Number(pin) + 1) % 1000000).padStart(6, '0')
+    const bad = await pages[0].request.post(`${origin}/api/join`, {
+      headers,
+      data: { pin: invalidPin === unrelated.pin ? '000001' : invalidPin, code: codes[0] },
+    })
+    expect(bad.status()).toBe(404)
+    const wrongGroup = await pages[0].request.post(`${origin}/api/join`, {
+      headers,
+      data: { pin, code: outsideStudent.code },
+    })
+    expect(wrongGroup.status()).toBe(403)
+    await Promise.all(pages.map((page, i) => joinPlayer(page, pin, codes[i])))
+    await expect(host.getByText('5 connected')).toBeVisible()
+    await expect(host.locator('.player-chip img')).toHaveCount(5)
+    await expectNoOverflow(pages[0])
+    await host.screenshot({ path: testInfo.outputPath('host-lobby.png') })
+    await expectSocketError(await observeSocket(students[0], unrelated.id), /unauthorized/)
+    await expectSocketError(await observeSocket(students[0], game, 'host'), /unauthorized/)
+    const forbidden = await pages[0].request.post(`${origin}/api/games/${game}/action`, {
+      headers,
+      data: { action: 'start' },
+    })
+    expect(forbidden.status()).toBe(401)
+    const watcher = await observeSocket(teacher, game, 'host')
+    let finalHostState: GameState | undefined
+    watcher.on('room:state', (state) => {
+      finalHostState = state
+    })
+    watcher.connect()
+    await expect.poll(() => finalHostState?.phase).toBe('LOBBY')
+    await host.getByRole('button', { name: 'Start game' }).click()
+    await Promise.all(
+      pages.map((page) => expect(page.getByRole('heading', { name: questionText })).toBeVisible()),
+    )
+    await expect.poll(() => finalHostState?.phase).toBe('QUESTION_ACTIVE')
+    expect(finalHostState?.question?.answers.every((a) => !('correct' in a))).toBe(true)
+    expect(finalHostState?.reveal).toBeUndefined()
+    const unauthorized = await watcher
+      .timeout(4000)
+      .emitWithAck('room:answer', { question: finalHostState?.question?.id, selected: ['x'] })
+    expect(unauthorized).toMatchObject({ ok: false, error: expect.stringMatching(/verified player/) })
+    await pages[0].screenshot({ path: testInfo.outputPath('student-question.png') })
+    await pages[0].getByRole('button', { name: correct, exact: true }).click()
+    await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
+    const duplicate = await observeSocket(students[0], game)
+    await new Promise<void>((resolve) => {
+      duplicate.once('connect', resolve)
+      duplicate.connect()
+    })
+    const duplicateResult = await duplicate
+      .timeout(4000)
+      .emitWithAck('room:answer', { question: finalHostState?.question?.id, selected: ['x'] })
+    expect(duplicateResult).toMatchObject({ ok: false, error: expect.stringMatching(/already locked/) })
+    duplicate.close()
+    await pages[0].reload()
+    await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
+    await pages[1].getByRole('button', { name: correct, exact: true }).click()
+    await pages[2].getByRole('button', { name: 'A color theme', exact: true }).click()
+    await pages[3].getByRole('button', { name: correct, exact: true }).click()
+    await pages[4].getByRole('button', { name: 'A network cable', exact: true }).click()
+    await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible()
+    await expect(host.getByText('Correct', { exact: true })).toBeVisible()
+    await host.getByRole('button', { name: 'Show Top 3' }).click()
+    await expect(host.getByRole('heading', { name: 'Live Top 3' })).toBeVisible()
+    await expect(host.locator('.round-row')).toHaveCount(3)
+    await expect(host.locator('.round-row').first()).toContainText('Player One')
+    await host.getByRole('button', { name: 'Next question' }).click()
+    await expect(pages[0].getByRole('heading', { name: 'Արդյո՞ք 2 + 2 = 4։' })).toBeVisible()
+    await pages[0].getByRole('button', { name: 'True', exact: true }).click()
+    await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible({ timeout: 7000 })
+    await host.getByRole('button', { name: 'Show Top 3' }).click()
+    await host.getByRole('button', { name: 'Reveal final podium' }).click()
+    await expect(host.getByRole('heading', { name: 'Winner podium' })).toBeVisible()
+    await expect(host.locator('.podium-1')).toContainText('Player One')
+    await expect(host.locator('.podium-winner')).toHaveCount(3)
+    await host.screenshot({ path: testInfo.outputPath('final-podium.png') })
+    await pages[0].getByRole('button', { name: 'View group leaderboard' }).click()
+    await expect(pages[0].getByRole('heading', { name: 'Classroom Alpha leaderboard' })).toBeVisible()
+    const report = await read<SessionReport>(teacher.request, `/reports/${game}`)
+    const published = await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`)
+    const first = report.answers.find((a) => a.name === 'Player One' && a.question === questionText)!
+    const second = report.answers.find((a) => a.name === 'Player Two')!
+    const model = published.questions[0]
+    const option = model.answers.find((a) => a.text === correct)!
+    expect(first.points).toBe(scoreAnswer(model, [option.id], first.elapsed).points)
+    expect(second.elapsed).toBeGreaterThan(first.elapsed)
+    expect(report.rankings[0].score).toBe(first.points + 1000)
+    expect(report.answers).toHaveLength(6)
+    const board = await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)
+    expect(board).toHaveLength(5)
+    expect(board[0].score).toBe(report.rankings[0].score)
+    expect(await read<Leader[]>(teacher.request, `/groups/${outside.id}/leaderboard`)).toEqual([])
+    await host.getByRole('link', { name: 'View full results' }).click()
+    await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
+    const csv = await teacher.request.get(`${origin}/api/reports/${game}.csv`)
+    expect(csv.headers()['content-type']).toMatch(/text\/csv/)
+    expect(await csv.text()).toContain('Player One')
+    const quizAfter = await read<{ title: string; course_id: string; questions: Question[] }>(
+      teacher.request,
+      `/quizzes/${quizId}`,
+    )
+    await write(
+      teacher.request,
+      `/quizzes/${quizId}`,
+      { ...quizAfter, title: 'Edited after the live game' },
+      'PUT',
+    )
+    expect((await read<SessionReport>(teacher.request, `/reports/${game}`)).session.title).toBe(quizName)
+    watcher.close()
+    await stopBackend()
+    await startBackend()
+    await host.reload()
+    await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
+    expect(await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).toEqual(board)
+    expect(await read<Leader[]>(teacher.request, `/groups/${outside.id}/leaderboard`)).toEqual([])
+    const replayAssignment = await write<{ id: string }>(teacher.request, `/quizzes/${quizId}/assign`, {
+      group_id: groupId,
+    })
+    const replay = await write<{ id: string; pin: string }>(teacher.request, '/games', {
+      assignment_id: replayAssignment.id,
+    })
+    await joinPlayer(pages[0], replay.pin, codes[0])
+    await write(teacher.request, `/games/${replay.id}/action`, { action: 'start' })
+    await expect(pages[0].getByRole('heading', { name: questionText })).toBeVisible()
+    await pages[0].getByRole('button', { name: correct, exact: true }).click()
+    await write(teacher.request, `/games/${replay.id}/action`, { action: 'finish' })
+    expect(await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).toEqual(board)
+    await write(
+      teacher.request,
+      `/reports/${game}/eligibility`,
+      { invalidated: true, reason: 'Verification exclusion' },
+      'PATCH',
+    )
+    expect(
+      (await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`))[0].score,
+    ).toBeLessThan(board[0].score)
+    await write(
+      teacher.request,
+      `/reports/${game}/eligibility`,
+      { invalidated: false, reason: 'Verification restore' },
+      'PATCH',
+    )
+    expect(await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).toEqual(board)
+    expect(errors).toEqual([])
+  } finally {
+    await Promise.all([teacher, ...students].map((context) => context.close()))
+  }
+})

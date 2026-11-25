@@ -1,0 +1,26 @@
+# QuizArena progress
+
+Updated 2026-11-25.
+
+## Implemented
+
+- Local development services run from this checkout. SQLite migrations apply at startup, with a separate migrate command. The optional demo contains six courses, 12 groups, 144 fictional students, six ten-question published quizzes, three drafts and 25 completed sessions.
+- Lecturer setup, login, course and group management, multi-group rosters, CSV import, private student access codes and 20 original characters.
+- Reusable quiz library and editor, three question types, draft autosave, import templates, assignment management, image upload and immutable played versions.
+- Private Socket.IO rooms, PIN and QR joining, ranked and guest practice modes, reconnection and synchronized server deadlines.
+- Answer reveal and distributions, round Top 3, final podium, historical reports, student profiles and group-specific cumulative Top 5 with duplicate-attempt prevention and eligibility audit.
+- Classroom and mobile views, audio controls, reduced-motion support, date filters, analytics and CSV exports.
+- Backup and restore procedures, a single-instance HTTPS deployment guide and a specified PostgreSQL port.
+
+## Verification
+
+- Passed strict type checking, ESLint, production build and nine Vitest unit and SQLite integration tests.
+- Passed the Playwright workflow using one lecturer and five independent student contexts in Chrome. It covers real-time questions, scoring, reconnect, podium, reports, persisted rankings after a backend restart, cross-group isolation and replay deduplication.
+- Reviewed the populated demo dashboard, desktop lobby and podium, and mobile join and gameplay screenshots. Localhost and the advertised IPv4 LAN origin responded from this Mac. The development server denied direct database access.
+- Smoke-tested the built production server locally using disposable data. It served the built dashboard, created the first account with a setup token, set Secure and HttpOnly cookies, and denied protected data to an unauthenticated request.
+
+## Deployment boundary
+
+- Local app only. No public hosting was provisioned.
+- A separate physical classroom device and its Wi-Fi policies still need an on-site check. For remote classrooms follow the HTTPS guide. PostgreSQL and multi-instance serving need the port and acceptance tests in DEPLOYMENT.md.
+- Kahoot’s public join page and support docs were reviewed. Its creator required sign-in and no authorized demonstration PIN was provided. QuizArena’s own classroom workflow was tested directly.
