@@ -7,6 +7,7 @@ export interface Driver {
   close(): Promise<void>
   beginSql: string
   lockSql?: string
+  recordQueue?: (ms: number) => void
   acquire?: () => Promise<void>
   release?: () => void
 }
@@ -23,10 +24,12 @@ export function createStore(driver: Driver) {
     return enqueue(work)
   }
   async function enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const queued = driver.recordQueue ? performance.now() : 0
     const previous = tail
     let release!: () => void
     tail = new Promise<void>((resolve) => { release = resolve })
     await previous
+    driver.recordQueue?.(performance.now() - queued)
     const state = { depth: 0, active: true }
     try { return await context.run(state, work) }
     finally { state.active = false; release() }

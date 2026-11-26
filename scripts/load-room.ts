@@ -1,0 +1,309 @@
+import assert from 'node:assert/strict'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { io, type Socket } from 'socket.io-client'
+import { openDatabase, id, hash, passwordHash, type DB } from '../server/db'
+import { compareRank, scoreAnswer, type GameState, type HostAction, type Leader, type Question, type SessionReport } from '../shared/model'
+
+const key = process.env.QA_LOAD_KEY
+const schema = process.env.PG_SCHEMA ?? ''
+const target = new URL(process.env.QA_LOAD_TARGET ?? 'http://127.0.0.1:54331')
+const origin = process.env.PUBLIC_ORIGIN ?? target.origin
+const tiers = (process.env.QA_LOAD_TIERS ?? '10,25,50,75,100').split(',').map(Number)
+const seconds = Number(process.env.QA_LOAD_SECONDS ?? 15)
+const timeLimit = Math.max(30_000, (seconds + 20) * 1000)
+assert(key && key.length >= 32, 'Set QA_LOAD_KEY to the staging key')
+assert(/^qa_load_[a-f0-9]{12}$/.test(schema), 'Use a dedicated qa_load schema')
+assert.equal(new URL(process.env.DATABASE_URL_UNPOOLED ?? 'postgres://invalid/').pathname,
+  '/quizarena_loadtest', 'Use the dedicated load database')
+assert(target.protocol === 'https:' || (target.protocol === 'http:' && target.hostname === '127.0.0.1'))
+assert(tiers.length && tiers.length <= 5 && tiers.every((n) => [10, 25, 50, 75, 100].includes(n)))
+assert(Number.isInteger(seconds) && seconds >= 5 && seconds <= 30)
+
+const headers = { Origin: origin, 'X-Quiz-Load-Key': key }
+const questions: Question[] = Array.from({ length: 10 }, (_, i) => ({
+  id: 'q-' + i, text: 'Load test question ' + (i + 1), type: 'single',
+  seconds, points: 1000, mode: i % 2 ? 'accuracy' : 'speed', shuffle: true,
+  explanation: '', code: '',
+  answers: ['yes', 'no'].map((answer) => ({ id: answer, text: answer, correct: answer === 'yes' })),
+}))
+
+function summary(values: number[]) {
+  const sorted = [...values].sort((a, b) => a - b)
+  const percentile = (p: number) => Math.round(sorted[Math.max(0, Math.ceil(sorted.length * p) - 1)] ?? 0)
+  return { count: values.length, p50Ms: percentile(.5), p95Ms: percentile(.95), p99Ms: percentile(.99), maxMs: percentile(1) }
+}
+async function waitFor(predicate: () => unknown, description: string) {
+  const end = performance.now() + timeLimit
+  while (!predicate()) {
+    if (performance.now() >= end) throw new Error('Timed out: ' + description)
+    await sleep(20)
+  }
+}
+type Client = { socket: Socket; state?: GameState }
+const joinWaves: { at: number; count: number }[] = []
+async function reserveJoinBudget(count: number) {
+  // Each trial should exercise the real per-IP limiter. Wait only when the
+  // next wave would overlap the previous trial's one-minute window.
+  const windowMs = 61_000
+  while (joinWaves.reduce((total, wave) => total + wave.count, count) > 125) {
+    const oldest = joinWaves.shift()!
+    await sleep(Math.max(0, oldest.at + windowMs - Date.now()))
+  }
+  joinWaves.push({ at: Date.now(), count })
+}
+function connect(room: string, cookie: string, role: 'host' | 'student') {
+  const client: Client = {
+    socket: io(target.origin, {
+      autoConnect: false, reconnection: true, reconnectionAttempts: 2,
+      transports: ['websocket'], auth: { room, role },
+      extraHeaders: { ...headers, Cookie: cookie }, timeout: timeLimit,
+    }),
+  }
+  client.socket.on('room:state', (state: GameState) => { client.state = state })
+  client.socket.connect()
+  return client
+}
+async function fixture(db: DB, count: number) {
+  const owner = id(), course = id(), group = id(), quiz = id(), assignment = id()
+  const email = `load-${randomUUID()}@example.invalid`
+  const password = randomBytes(24).toString('hex')
+  const roster = await db.transaction(async () => {
+    await db.run('INSERT INTO lecturers (id,email,name,password) VALUES (?,?,?,?)', owner, email, 'Synthetic host', passwordHash(password))
+    await db.run('INSERT INTO courses (id,owner,title,color,artwork) VALUES (?,?,?,?,?)', course, owner, 'Load course', '#6d48ec', 'code')
+    await db.run('INSERT INTO groups (id,course_id,name,color) VALUES (?,?,?,?)', group, course, 'Load group', '#6d48ec')
+    await db.run('INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,\'published\',?)',
+      quiz, owner, course, 'Load quiz', '', null, JSON.stringify(questions), Date.now())
+    await db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', assignment, group, quiz, 'Load assignment', Date.now())
+    const now = Date.now()
+    const roster = Array.from({ length: count }, (_, i) => ({
+      studentId: id(), code: Array.from(randomBytes(12), (byte) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[byte & 31]).join(''),
+      name: 'Load Student ' + String(i + 1).padStart(3, '0'),
+    }))
+    await db.run('INSERT INTO students VALUES ' + roster.map(() => '(?,?,?,?,?,?,?,0,?)').join(','),
+      ...roster.flatMap(({ studentId, code, name }, i) => [studentId, owner, name, 'Synthetic', name, i % 20, hash(code), now]))
+    await db.run('INSERT INTO memberships VALUES ' + roster.map(() => '(?,?,?,0)').join(','),
+      ...roster.flatMap(({ studentId }) => [group, studentId, now]))
+    return roster
+  })
+  return { email, password, group, assignment, roster }
+}
+
+async function run(db: DB, count: number) {
+  const f = await fixture(db, count)
+  const clients: Client[] = []
+  const joins: number[] = [], acks: number[] = [], requests: number[] = [], reconnects: number[] = []
+  const ingressSpread: number[] = [], dispatchSpread: number[] = []
+  const answerRounds: number[] = []
+  const failures: Record<string, number> = {}
+  let socketsDropped = 0, plannedDisconnects = 0, duplicateRejections = 0
+  let audit = false
+  let room: string | undefined
+  let hostCookie: string | undefined
+  let failure: string | undefined
+  const failed = (key: string) => { failures[key] = (failures[key] ?? 0) + 1 }
+  async function api<T>(path: string, input?: object, cookie?: string) {
+    const start = performance.now()
+    let res: Response
+    try {
+      res = await fetch(new URL('/api' + path, target), {
+        method: input === undefined ? 'GET' : 'POST',
+        headers: { ...headers, ...(cookie ? { Cookie: cookie } : {}), 'Content-Type': 'application/json' },
+        body: input === undefined ? undefined : JSON.stringify(input), signal: AbortSignal.timeout(timeLimit),
+        redirect: 'error',
+      })
+    } catch (error) { failed('transport'); throw error }
+    requests.push(performance.now() - start)
+    if (!res.ok) {
+      failed('http_' + res.status)
+      throw new Error(`HTTP ${res.status} from ${path.startsWith('/games') ? '/games' : path}`)
+    }
+    return { data: (res.status === 204 ? undefined : await res.json()) as T, cookie: res.headers.get('set-cookie')?.split(';')[0] }
+  }
+  await api('/load-test/reset', {})
+  try {
+    const login = await api('/login', { email: f.email, password: f.password })
+    hostCookie = login.cookie
+    assert(hostCookie)
+    const game = (await api<{ id: string; pin: string }>('/games', { assignment_id: f.assignment }, hostCookie)).data
+    room = game.id
+    const action = (action: HostAction) => api('/games/' + room + '/action', { action }, hostCookie)
+    const host = connect(room, hostCookie, 'host')
+    clients.push(host)
+    const registerDrop = (client: Client) => client.socket.on('disconnect', (reason) => {
+      if (reason !== 'io client disconnect') socketsDropped++
+    })
+    registerDrop(host)
+    await reserveJoinBudget(count)
+    const joined = await Promise.allSettled(f.roster.map(async ({ code }, i) => {
+      const start = performance.now()
+      const response = await api<{ id: string }>('/join', { pin: game.pin, code })
+      assert.equal(response.data.id, room)
+      assert(response.cookie)
+      const client = connect(game.id, response.cookie, 'student')
+      clients[i + 1] = client
+      registerDrop(client)
+      await waitFor(() => client.state?.me && client.socket.connected, 'student receives lobby')
+      joins.push(performance.now() - start)
+      return client
+    }))
+    if (joined.some((result) => result.status === 'rejected')) {
+      for (const result of joined) if (result.status === 'rejected' && !String(result.reason).includes('HTTP ')) failed('join_or_socket')
+      throw new Error(`Joined ${joins.length} of ${count} students`)
+    }
+    const players = clients.slice(1)
+    const readyCount = () => host.state?.players.filter((p) => p.connected).length
+    await waitFor(() => readyCount() === count, 'all players present in lobby')
+    const playerIds = players.map((p) => p.state?.me?.id)
+    assert.equal(new Set(playerIds).size, count)
+    async function reconnect(indices: number[], locked: boolean) {
+      for (const i of indices) {
+        plannedDisconnects++
+        players[i].socket.disconnect()
+        players[i].state = undefined
+      }
+      await waitFor(() => readyCount() === count - indices.length, 'host sees disconnected students')
+      await Promise.all(indices.map(async (i) => {
+        const start = performance.now()
+        const player = players[i]
+        player.socket.connect()
+        await waitFor(() => player.socket.connected && player.state?.me, 'player reconnects')
+        const state = player.state!
+        assert.equal(state.me!.id, playerIds[i])
+        assert.equal(Boolean(state.me!.selected?.length), locked)
+        reconnects.push(performance.now() - start)
+      }))
+      await waitFor(() => readyCount() === count, 'host sees reconnected students')
+    }
+
+    const sample = players.map((_, i) => i).filter((i) => i % 10 === 0)
+    await action('start')
+    const answer = async (p: Client, question: string, selected: string, duplicate = false) => {
+      const start = performance.now()
+      try {
+        const result = await p.socket.timeout(timeLimit).emitWithAck('room:answer', { question, selected: [selected] })
+        if (!duplicate) acks.push(performance.now() - start)
+        if (duplicate) {
+          assert.equal(result.ok, false, 'Duplicate answer was accepted')
+          assert.match(result.error, /already locked|closed/)
+          duplicateRejections++
+        } else if (!result.ok) {
+          failed('answer_rejected')
+          throw new Error('Answer rejected: ' + result.error)
+        }
+      } catch (error) {
+        if (!duplicate && !String(error).includes('Answer rejected')) failed('answer_ack')
+        throw error
+      }
+    }
+    const selectedFor = (round: number, player: number) => (round + player) % 5 ? 'yes' : 'no'
+    for (const [index, q] of questions.entries()) {
+      await waitFor(() => players.every((p) => p.state?.index === index && p.state.phase === 'QUESTION_ACTIVE'), 'question ' + (index + 1))
+      assert(!players[0].state?.reveal && players[0].state?.question?.answers.every((a) => !('correct' in a)))
+      if (index === 3) await reconnect(sample, false)
+      const started = performance.now()
+      const sent: number[] = []
+      const pending = players.map((player, i) => {
+        sent.push(performance.now())
+        return answer(player, q.id, selectedFor(index, i))
+      })
+      pending.push(answer(players[0], q.id, selectedFor(index, 0), true))
+      await Promise.all(pending)
+      dispatchSpread.push(Math.max(...sent) - Math.min(...sent))
+      answerRounds.push(performance.now() - started)
+      await waitFor(() => host.state?.index === index && host.state.phase === 'ANSWER_REVEAL', 'answer reveal')
+      if (index === 6) await reconnect(sample, true)
+      assert.equal(host.state?.submitted, count)
+      const reveal = host.state?.reveal
+      assert.deepEqual(reveal?.correct, ['yes'])
+      for (const selected of ['yes', 'no']) {
+        assert.equal(reveal?.counts[selected], players.filter((_, i) => selectedFor(index, i) === selected).length)
+      }
+      await action('next')
+      await waitFor(() => host.state?.phase === 'ROUND_LEADERBOARD', 'round leaderboard')
+      assert.equal(host.state?.rankings?.length, count)
+      const board = host.state!.rankings!.slice(0, 3).map(({ id, rank, score }) => ({ id, rank, score }))
+      await waitFor(() => players.every((p) => p.state?.phase === 'ROUND_LEADERBOARD'), 'student leaderboards')
+      for (const p of players) {
+        assert.deepEqual(p.state!.rankings?.map(({ id, rank, score }) => ({ id, rank, score })), board)
+      }
+      await action('next')
+      console.log(JSON.stringify({ players: count, question: index + 1, answerBurstMs: Math.round(answerRounds.at(-1)!) }))
+    }
+    await waitFor(() => host.state?.phase === 'FINAL_PODIUM' || host.state?.phase === 'COMPLETED', 'final podium')
+    const report = (await api<SessionReport>('/reports/' + room, undefined, hostCookie)).data
+    const board = (await api<Leader[]>('/groups/' + f.group + '/leaderboard', undefined, hostCookie)).data
+    const persisted = await db.all<{ participant_id: string; question_index: number; selected: string; points: number; correct: number; elapsed: number }>(
+      'SELECT * FROM answers WHERE game_id=? ORDER BY question_index, participant_id', room)
+    assert.equal(persisted.length, count * questions.length)
+    assert.equal(new Set(persisted.map((a) => a.question_index + ':' + a.participant_id)).size, persisted.length)
+    const positions = new Map(playerIds.map((id, i) => [id, i]))
+    const expected = new Map<string, { score: number; correct: number; correctTime: number }>()
+    for (const a of persisted) {
+      const q = questions[a.question_index]
+      const selected = selectedFor(a.question_index, positions.get(a.participant_id)!)
+      assert.deepEqual(JSON.parse(a.selected), [selected])
+      assert(a.elapsed >= 0 && a.elapsed < q.seconds * 1000, 'Persisted response outside the timer')
+      const computed = scoreAnswer(q, [selected], a.elapsed)
+      assert.equal(a.points, computed.points)
+      assert.equal(a.correct, Number(computed.correct))
+      const total = expected.get(a.participant_id) ?? { score: 0, correct: 0, correctTime: 0 }
+      total.score += a.points
+      total.correct += a.correct
+      total.correctTime += a.correct ? a.elapsed : 0
+      expected.set(a.participant_id, total)
+    }
+    for (const i of questions.keys()) {
+      const elapsed = persisted.filter((a) => a.question_index === i).map((a) => a.elapsed)
+      ingressSpread.push(Math.max(...elapsed) - Math.min(...elapsed))
+    }
+    const order = [...expected].map(([id, total]) => ({ id, ...total, student: f.roster[positions.get(id)!].studentId }))
+      .sort((a, b) => compareRank({ ...a, id: a.student }, { ...b, id: b.student }))
+    assert.equal(report.rankings.length, count)
+    assert.equal(board.length, count)
+    const saved = await db.all<{ participant_id: string; rank: number; score: number; answered: number }>(
+      'SELECT participant_id,rank,score,answered FROM results WHERE game_id=? ORDER BY rank', room)
+    assert.deepEqual(saved, order.map((a, i) => ({ participant_id: a.id, rank: i + 1, score: a.score, answered: 10 })))
+    for (const [i, a] of order.entries()) {
+      assert.equal(report.rankings[i].id, a.id)
+      assert.equal(report.rankings[i].score, a.score)
+      assert.equal(board[i].id, a.student)
+      assert.equal(board[i].score, a.score)
+      assert.equal(board[i].played, 1)
+    }
+    audit = true
+  } catch (error) {
+    failure = error instanceof Error ? error.message : 'unknown error'
+    // Leave a scored test room intact for inspection. Cancel incomplete games.
+    if (room && hostCookie) try { await api('/games/' + room + '/action', { action: 'cancel' }, hostCookie) } catch { /* already over */ }
+  } finally {
+    for (const c of clients) c?.socket.disconnect()
+  }
+  const server = (await api('/load-test/metrics')).data
+  const functionalPass = audit && duplicateRejections === questions.length && reconnects.length === 2 * Math.ceil(count / 10) &&
+    socketsDropped === 0 && Object.keys(failures).length === 0
+  const latencyPass = acks.length === count * questions.length &&
+    joins.length === count && reconnects.length === 2 * Math.ceil(count / 10) &&
+    summary(acks).p95Ms <= 1000 && summary(acks).p99Ms <= 2000 &&
+    summary(joins).maxMs <= 15_000 && summary(reconnects).maxMs <= 5000 && summary(ingressSpread).maxMs <= 250
+  const pass = functionalPass && latencyPass
+  return { count, pass, audit, functionalPass, latencyPass, failure, failures, socketsDropped, plannedDisconnects, duplicateRejections, joins: summary(joins),
+    acks: summary(acks), reconnects: summary(reconnects), requests: summary(requests), dispatchSpread: summary(dispatchSpread),
+    ingressSpread: summary(ingressSpread), answerRounds: summary(answerRounds), server }
+}
+
+// The guarded endpoint must prove the destination is the same isolated schema
+// before any fixtures are written or any load is sent.
+const probe = await fetch(new URL('/api/load-test/metrics', target), { headers, redirect: 'error', signal: AbortSignal.timeout(10_000) })
+assert.equal(probe.status, 200, 'Refusing to target a service without the staging guard')
+assert.equal((await probe.json()).schema, schema, 'Staging schema mismatch')
+const db = await openDatabase()
+try {
+  let failed = false
+  for (const count of tiers) {
+    const result = await run(db, count)
+    console.log(JSON.stringify({ type: 'tier', ...result }))
+    if (!result.pass) failed = true
+  }
+  if (failed) process.exitCode = 1
+} finally { await db.close() }

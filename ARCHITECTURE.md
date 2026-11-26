@@ -17,6 +17,8 @@ State progresses through the lobby, intro, active and closed question, reveal, r
 
 Each result is keyed by session and participant. Finalization writes ranks and completion in one transaction. Skipped rounds have zero points and are omitted from accuracy denominators. A zero-round finish is preserved with no ranked eligibility. Session rankings use points, correct count, correct response time, then stable student ID.
 
+Joins and answer bursts for a room share transactions and use parameterized bulk inserts. Each answer keeps the timestamp captured as it arrives at the server. The database commit precedes acknowledgment. Room snapshots reuse one historical answer read and one set of public fields across viewers. Socket handshakes batch token lookups, and broadcast requests coalesce before querying the room.
+
 Cumulative results select the first eligible completed ranked attempt per assignment and student across history. Group and date filters apply to those credited attempts. If the earliest session is excluded, the next eligible attempt can take its place. Invalidation and restoration are audited. Group standings, reports and achievements are calculated from durable historical rows.
 
 The lecturer can link a nickname result to an active student in the same group after a game. The link supplies the student identity for profile history and cumulative results. It leaves the participant's sign-in identity, nickname and saved score intact. A unique database index limits each student to one result per game, including verified participants. Link changes and removals are audited.

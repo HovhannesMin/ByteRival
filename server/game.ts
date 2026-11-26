@@ -11,6 +11,7 @@ import {
   type Ranking,
 } from '../shared/model'
 import { hash, id, Problem, required, token, type DB } from './db'
+import { roomBatch, type Outcome } from './room-batch'
 
 type Game = {
   id: string
@@ -50,17 +51,41 @@ type Answer = {
 type Round = { question_index: number; skipped: number }
 type Player = { id: string; role: 'host' | 'student' }
 
+type JoinInput = { pin: string; code?: string; guest?: string; nickname?: string }
+type JoinRequest = { input: JoinInput; existingToken?: (room: string) => string | undefined }
+type JoinResult = { gameId: string; raw: string }
+type AnswerRequest = { digest: string; question: string; selected: string[]; received: number }
+const normalizedCode = (code: string) => hash(code.replace(/[\s-]/g, '').toUpperCase())
+const normalizeName = (name: string) => name.normalize('NFKC').toLowerCase()
+
 const gameQuery = `SELECT x.*,v.title,v.questions,c.title AS course,c.owner,g.id AS group_id,g.name AS group_name
   FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
   JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id`
 const idleExpiry = 12 * 60 * 60 * 1000
 
 export class GameEngine {
+  private readonly joinBatch: (pin: string, input: JoinRequest) => Promise<JoinResult>
+  private readonly answerBatch: (game: string, input: AnswerRequest) => Promise<void>
+  private readonly socketBatch: (game: string, digest: string) => Promise<string | undefined>
   constructor(
     private db: DB,
     private clock = Date.now,
     private introMs = 3000,
-  ) {}
+  ) {
+    this.joinBatch = roomBatch(db, (pin, requests) => this.joinMany(pin, requests))
+    this.answerBatch = roomBatch(db, (game, requests) => this.answerMany(game, requests))
+    this.socketBatch = roomBatch(db, async (game, digests) => {
+      const players = await db.all<{ id: string; token_hash: string }>(
+        `SELECT id,token_hash FROM participants WHERE game_id=? AND removed=0
+        AND token_hash IN (${digests.map(() => '?').join(',')})`, game, ...digests,
+      )
+      const byToken = new Map(players.map((p) => [p.token_hash, p.id]))
+      return digests.map((digest) => ({ value: byToken.get(digest) }))
+    })
+  }
+  socketPlayer(game: string, raw: string) {
+    return this.socketBatch(game, hash(raw))
+  }
   async game(gameId: string) {
     return (await this.db.one<Game>(`${gameQuery} WHERE x.id=?`, gameId))
   }
@@ -147,75 +172,95 @@ export class GameEngine {
     }))
   }
 
-  async join(
-    input: { pin: string; code?: string; guest?: string; nickname?: string },
-    existingToken?: (room: string) => string | undefined,
-  ) {
-    return (await this.db.transaction(async () => {
+  async join(input: JoinInput, existingToken?: (room: string) => string | undefined) {
+    return this.joinBatch(input.pin, { input, existingToken })
+  }
+
+  private async joinMany(pin: string, requests: JoinRequest[]) {
+    return this.db.transaction(async () => {
       const game = required(
-        (await this.db.one<Game>(
+        await this.db.one<Game>(
           `${gameQuery} WHERE x.pin=? AND x.phase NOT IN ('COMPLETED','CANCELLED','FINAL_PODIUM')
-        AND x.updated>?`,
-          input.pin,
-          this.clock() - idleExpiry,
-        )),
+          AND x.updated>?`, pin, this.clock() - idleExpiry,
+        ),
         'This PIN is unavailable or the game has ended.',
       )
-      const student = input.code
-        ? (await this.db.one<{ id: string; display_name: string; avatar: number }>(
-            `SELECT s.id,s.display_name,s.avatar
-        FROM students s JOIN memberships m ON m.student_id=s.id JOIN groups g ON g.id=m.group_id JOIN courses c ON c.id=g.course_id
-        WHERE m.group_id=? AND s.owner=? AND s.code_hash=? AND s.archived=0 AND m.archived=0 AND g.archived=0 AND c.archived=0`,
-            game.group_id,
-            game.owner,
-            hash(input.code.replace(/[\s-]/g, '').toUpperCase()),
-          ))
-        : undefined
-      const nickname = input.nickname ?? (game.guests ? input.guest : undefined)
-      if (input.code && !student) throw new Problem(403, 'This access code is invalid for the room.')
-      if (!student && !nickname) {
-        if (input.guest) throw new Problem(403, 'This access code is invalid for the room.')
-        throw new Problem(422, 'Choose a nickname to join.')
-      }
-      const priorToken = existingToken?.(game.id)
-      const prior = student
-        ? (await this.db.one<Participant>(
-            'SELECT * FROM participants WHERE game_id=? AND student_id=?',
-            game.id,
-            student.id,
-          ))
-        : priorToken
-          ? (await this.player(game.id, priorToken))
-          : undefined
-      if (prior?.removed) throw new Problem(403, 'The lecturer removed this participant.')
-      if (priorToken && prior && prior.token_hash === hash(priorToken))
-        return { gameId: game.id, raw: priorToken }
-      if (!prior && (game.phase !== 'LOBBY' || game.locked))
-        throw new Problem(409, 'The room is no longer accepting new players.')
-      if (!student && input.nickname && !prior) {
-        const normalized = input.nickname.normalize('NFKC').toLowerCase()
-        if (
-          (await this.participants(game.id)).some(
-            (player) => player.display_name.normalize('NFKC').toLowerCase() === normalized,
+      const codeHashes = [...new Set(requests.flatMap(({ input }) => input.code ? [normalizedCode(input.code)] : []))]
+      const students = codeHashes.length
+        ? await this.db.all<{ id: string; display_name: string; avatar: number; code_hash: string }>(
+            `SELECT s.id,s.display_name,s.avatar,s.code_hash
+            FROM students s JOIN memberships m ON m.student_id=s.id
+            JOIN groups g ON g.id=m.group_id JOIN courses c ON c.id=g.course_id
+            WHERE m.group_id=? AND s.owner=? AND s.archived=0 AND m.archived=0 AND g.archived=0
+            AND c.archived=0 AND s.code_hash IN (${codeHashes.map(() => '?').join(',')})`,
+            game.group_id, game.owner, ...codeHashes,
           )
-        )
-          throw new Problem(409, 'That nickname is already in use in this room.')
+        : []
+      const studentsByCode = new Map(students.map((s) => [s.code_hash, s]))
+      const participants = await this.db.all<Participant>('SELECT * FROM participants WHERE game_id=?', game.id)
+      const byStudent = new Map(participants.filter((p) => p.student_id).map((p) => [p.student_id, p]))
+      const byToken = new Map(participants.filter((p) => !p.removed).map((p) => [p.token_hash, p]))
+      const nicknames = new Set(participants.filter((p) => !p.removed).map((p) => normalizeName(p.display_name)))
+      const added = new Map<string, Participant>()
+      const rotated = new Map<string, string>()
+      const outcomes: Outcome<JoinResult>[] = []
+      for (const { input, existingToken } of requests) {
+        try {
+          const student = input.code ? studentsByCode.get(normalizedCode(input.code)) : undefined
+          const nickname = input.nickname ?? (game.guests ? input.guest : undefined)
+          if (input.code && !student) throw new Problem(403, 'This access code is invalid for the room.')
+          if (!student && !nickname) {
+            if (input.guest) throw new Problem(403, 'This access code is invalid for the room.')
+            throw new Problem(422, 'Choose a nickname to join.')
+          }
+          const priorToken = existingToken?.(game.id)
+          const priorHash = priorToken ? hash(priorToken) : undefined
+          const prior = student ? byStudent.get(student.id) : priorHash ? byToken.get(priorHash) : undefined
+          if (prior?.removed) throw new Problem(403, 'The lecturer removed this participant.')
+          if (priorToken && prior && prior.token_hash === priorHash) {
+            outcomes.push({ value: { gameId: game.id, raw: priorToken } })
+            continue
+          }
+          if (!prior && (game.phase !== 'LOBBY' || game.locked))
+            throw new Problem(409, 'The room is no longer accepting new players.')
+          if (!student && input.nickname && !prior && nicknames.has(normalizeName(input.nickname)))
+            throw new Problem(409, 'That nickname is already in use in this room.')
+          const raw = token()
+          const tokenHash = hash(raw)
+          if (prior) {
+            byToken.delete(prior.token_hash)
+            prior.token_hash = tokenHash
+            byToken.set(tokenHash, prior)
+            if (!added.has(prior.id)) rotated.set(prior.id, tokenHash)
+          } else {
+            const player: Participant = {
+              id: id(), student_id: student?.id ?? null, display_name: student?.display_name ?? nickname!,
+              avatar: student?.avatar ?? randomInt(20), token_hash: tokenHash, removed: 0,
+            }
+            if (student) byStudent.set(student.id, player)
+            byToken.set(tokenHash, player)
+            nicknames.add(normalizeName(player.display_name))
+            added.set(player.id, player)
+          }
+          outcomes.push({ value: { gameId: game.id, raw } })
+        } catch (error) {
+          if (!(error instanceof Problem)) throw error
+          outcomes.push({ error })
+        }
       }
-      const raw = token()
-      if (prior) await this.db.run('UPDATE participants SET token_hash=? WHERE id=?', hash(raw), prior.id)
-      else
+      if (added.size) {
+        const players = [...added.values()]
+        const now = this.clock()
         await this.db.run(
-          'INSERT INTO participants(id,game_id,student_id,display_name,avatar,token_hash,joined) VALUES (?,?,?,?,?,?,?)',
-          id(),
-          game.id,
-          student?.id ?? null,
-          student?.display_name ?? nickname!,
-          student?.avatar ?? randomInt(20),
-          hash(raw),
-          this.clock(),
+          'INSERT INTO participants(id,game_id,student_id,display_name,avatar,token_hash,joined) VALUES ' +
+            players.map(() => '(?,?,?,?,?,?,?)').join(','),
+          ...players.flatMap((p) => [p.id, game.id, p.student_id, p.display_name, p.avatar, p.token_hash, now]),
         )
-      return { gameId: game.id, raw }
-    }))
+      }
+      for (const [player, digest] of rotated)
+        await this.db.run('UPDATE participants SET token_hash=? WHERE id=?', digest, player)
+      return outcomes
+    })
   }
 
   private async phase(
@@ -330,75 +375,68 @@ export class GameEngine {
     await this.phase(gameId, 'QUESTION_INTRO', now, now + this.introMs)
   }
 
-  async answer(gameId: string, raw: string, questionId: string, selected: string[]) {
-    const received = this.clock()
-    return (await this.db.transaction(async () => {
-      const game = required((await this.game(gameId)))
-      const player = (await this.player(gameId, raw))
-      if (!player) throw new Problem(403, 'Your player session is unavailable.')
-      const now = received
-      if (
-        game.phase !== 'QUESTION_ACTIVE' ||
-        game.started === null ||
-        game.deadline === null ||
-        now >= game.deadline
-      )
-        throw new Problem(409, 'This question is closed.')
-      const question = (JSON.parse(game.questions) as Question[])[game.question_index]
-      if (question.id !== questionId) throw new Problem(409, 'This question has changed.')
-      if (
-        (await this.db.one(
-          'SELECT selected FROM answers WHERE game_id=? AND participant_id=? AND question_index=?',
-          gameId,
-          player.id,
-          game.question_index,
-        ))
-      )
-        throw new Problem(409, 'Your answer is already locked.')
-      const elapsed = Math.max(0, now - game.started)
-      let result
-      try {
-        result = scoreAnswer(question, selected, elapsed)
-      } catch (error) {
-        throw new Problem(422, (error as Error).message)
-      }
-      await this.db.run(
-        'INSERT INTO answers VALUES (?,?,?,?,?,?,?)',
-        gameId,
-        player.id,
-        game.question_index,
-        JSON.stringify(selected),
-        Number(result.correct),
-        result.points,
-        elapsed,
-      )
-      const answered = required(
-        (await this.db.one<{ count: number }>(
-          'SELECT count(*) AS count FROM answers WHERE game_id=? AND question_index=?',
-          gameId,
-          game.question_index,
-        )),
-      ).count
-      if (answered >= (await this.participants(gameId)).length)
-        await this.phase(gameId, 'QUESTION_CLOSED', null, now + 650)
-    }))
+  async answer(gameId: string, raw: string, question: string, selected: string[]) {
+    return this.answerBatch(gameId, { digest: hash(raw), question, selected, received: this.clock() })
   }
 
-  private async standings(gameId: string, last: number) {
-    const rounds = (await this.db.all<Round>(
-      'SELECT question_index,skipped FROM rounds WHERE game_id=?',
-      gameId,
-    ))
+  private async answerMany(gameId: string, requests: AnswerRequest[]) {
+    return this.db.transaction(async () => {
+      const game = required(await this.game(gameId))
+      const players = await this.participants(gameId)
+      const byToken = new Map(players.map((p) => [p.token_hash, p.id]))
+      const recorded = game.phase === 'QUESTION_ACTIVE'
+        ? await this.db.all<{ participant_id: string }>(
+            'SELECT participant_id FROM answers WHERE game_id=? AND question_index=?', gameId, game.question_index,
+          )
+        : []
+      const answered = new Set(recorded.map((a) => a.participant_id))
+      const question = (JSON.parse(game.questions) as Question[])[game.question_index]
+      const added: Answer[] = []
+      const outcomes: Outcome<void>[] = []
+      for (const request of requests) {
+        try {
+          const player = byToken.get(request.digest)
+          if (!player) throw new Problem(403, 'Your player session is unavailable.')
+          if (game.phase !== 'QUESTION_ACTIVE' || game.started === null || game.deadline === null || request.received >= game.deadline)
+            throw new Problem(409, 'This question is closed.')
+          if (question.id !== request.question) throw new Problem(409, 'This question has changed.')
+          if (answered.has(player)) throw new Problem(409, 'Your answer is already locked.')
+          // The ingress timestamp is collected before batching or waiting for SQL.
+          const elapsed = Math.max(0, request.received - game.started)
+          let result
+          try { result = scoreAnswer(question, request.selected, elapsed) }
+          catch (error) { throw new Problem(422, (error as Error).message) }
+          added.push({
+            participant_id: player, question_index: game.question_index,
+            selected: JSON.stringify(request.selected), correct: Number(result.correct), points: result.points, elapsed,
+          })
+          answered.add(player)
+          outcomes.push({ value: undefined })
+        } catch (error) {
+          if (!(error instanceof Problem)) throw error
+          outcomes.push({ error })
+        }
+      }
+      if (added.length) {
+        await this.db.run(
+          'INSERT INTO answers VALUES ' + added.map(() => '(?,?,?,?,?,?,?)').join(','),
+          ...added.flatMap((a) => [gameId, a.participant_id, a.question_index, a.selected, a.correct, a.points, a.elapsed]),
+        )
+        if (answered.size >= players.length)
+          await this.phase(gameId, 'QUESTION_CLOSED', null, this.clock() + 650)
+      }
+      return outcomes
+    })
+  }
+
+  private rankAnswers(players: Participant[], rounds: Round[], history: Answer[], last: number) {
     const skipped = new Set(rounds.filter((r) => r.skipped).map((r) => r.question_index))
-    const answers = (await this.db
-      .all<Answer>('SELECT * FROM answers WHERE game_id=? AND question_index<=?', gameId, last))
-      .filter((a) => !skipped.has(a.question_index))
+    const answers = history.filter((a) => a.question_index <= last && !skipped.has(a.question_index))
     const byPlayer = new Map<string, Answer[]>()
     for (const answer of answers) {
       if (!byPlayer.has(answer.participant_id)) byPlayer.set(answer.participant_id, [])
       byPlayer.get(answer.participant_id)!.push(answer)
     }
-    const players = (await this.participants(gameId))
     const rank = (upto: number) =>
       players
         .map((p) => {
@@ -427,25 +465,18 @@ export class GameEngine {
   }
 
   private async finalize(game: Game) {
-    const questions = required(
-      (await this.db.one<{ count: number }>(
-        'SELECT count(*) AS count FROM rounds WHERE game_id=? AND skipped=0',
-        game.id,
-      )),
-    ).count
-    const rankings = (await this.standings(game.id, game.question_index))
-    for (const rank of rankings)
+    const players = await this.participants(game.id)
+    const rounds = await this.db.all<Round>('SELECT question_index,skipped FROM rounds WHERE game_id=?', game.id)
+    const answers = await this.db.all<Answer>('SELECT * FROM answers WHERE game_id=? AND question_index<=?', game.id, game.question_index)
+    const questions = rounds.filter((round) => !round.skipped).length
+    const rankings = this.rankAnswers(players, rounds, answers, game.question_index)
+    for (let start = 0; start < rankings.length; start += 100) {
+      const batch = rankings.slice(start, start + 100)
       await this.db.run(
-        'INSERT INTO results VALUES (?,?,?,?,?,?,?,?)',
-        game.id,
-        rank.id,
-        rank.score,
-        rank.correct,
-        rank.correctTime,
-        rank.answered,
-        questions,
-        rank.rank,
+        'INSERT INTO results VALUES ' + batch.map(() => '(?,?,?,?,?,?,?,?)').join(','),
+        ...batch.flatMap((rank) => [game.id, rank.id, rank.score, rank.correct, rank.correctTime, rank.answered, questions, rank.rank]),
       )
+    }
     const now = this.clock()
     await this.db.run(
       `UPDATE games SET phase='FINAL_PODIUM',completed=?,updated=?,deadline=?,started=NULL,invalidated=? WHERE id=?`,
@@ -470,29 +501,26 @@ export class GameEngine {
       game.phase,
     )
     const showRank = ['ROUND_LEADERBOARD', 'FINAL_PODIUM', 'COMPLETED'].includes(game.phase)
-    const players = (await this.participants(game.id))
-    const round = (await this.db.one<Round>(
-      'SELECT question_index,skipped FROM rounds WHERE game_id=? AND question_index=?',
-      game.id,
-      game.question_index,
-    ))
-    const answers = q
-      ? (await this.db.all<Answer>(
-          'SELECT * FROM answers WHERE game_id=? AND question_index=?',
-          game.id,
-          game.question_index,
-        ))
+    const players = await this.participants(game.id)
+    const rounds = q
+      ? await this.db.all<Round>('SELECT question_index,skipped FROM rounds WHERE game_id=?', game.id)
       : []
-    const rankings = (await this.standings(game.id, showReveal ? game.question_index : game.question_index - 1))
+    const history = q
+      ? await this.db.all<Answer>('SELECT * FROM answers WHERE game_id=? AND question_index<=?', game.id, game.question_index)
+      : []
+    const round = rounds.find((r) => r.question_index === game.question_index)
+    const answers = history.filter((a) => a.question_index === game.question_index)
+    const rankings = this.rankAnswers(players, rounds, history, showReveal ? game.question_index : game.question_index - 1)
     return { questions, q, visible, showReveal, showRank, players, round, answers, rankings }
   }
 
-  async state(game: Game, viewer: Player, connected: Set<string>, joinOrigin?: string, snapshot?: Awaited<ReturnType<GameEngine['snapshot']>>): Promise<GameState> {
-    const { questions, q, visible, showReveal, showRank, players, round, answers, rankings } = snapshot ?? await this.snapshot(game)
-    const me = viewer.role === 'student' ? players.find((p) => p.id === viewer.id) : undefined
-    const ownAnswer = me ? answers.find((a) => a.participant_id === me.id) : undefined
-    const ownRank = me ? rankings.find((r) => r.id === me.id) : undefined
-    const host = viewer.role === 'host'
+  async state(game: Game, viewer: Player, connected: Set<string>, joinOrigin?: string) {
+    const build = this.roomViews(game, connected, await this.snapshot(game))
+    return build(viewer, joinOrigin)
+  }
+
+  roomViews(game: Game, connected: Set<string>, snapshot: Awaited<ReturnType<GameEngine['snapshot']>>) {
+    const { questions, q, visible, showReveal, showRank, players, round, answers, rankings } = snapshot
     const counts = Object.fromEntries(q?.answers.map((a) => [a.id, 0]) ?? [])
     if (showReveal && !round?.skipped) {
       for (const a of answers)
@@ -506,8 +534,6 @@ export class GameEngine {
       group: game.group_name,
       groupId: game.group_id,
       assignmentId: game.assignment_id,
-      pin: host ? game.pin : undefined,
-      joinOrigin: host ? joinOrigin : undefined,
       ranked: Boolean(game.ranked),
       locked: Boolean(game.locked),
       phase: game.phase,
@@ -523,7 +549,6 @@ export class GameEngine {
         connected: connected.has(p.id),
       })),
       submitted: answers.length,
-      rankings: showRank ? (host ? rankings : rankings.slice(0, 3)).map(safeRank) : undefined,
       reveal:
         showReveal && q
           ? {
@@ -533,20 +558,6 @@ export class GameEngine {
               skipped: Boolean(round?.skipped),
             }
           : undefined,
-      me: me
-        ? {
-            id: me.id,
-            name: me.display_name,
-            avatar: me.avatar,
-            member: Boolean(me.student_id),
-            score: ownRank?.score ?? 0,
-            rank: showReveal || game.question_index > 0 ? ownRank?.rank : undefined,
-            streak: ownRank?.streak ?? 0,
-            selected: ownAnswer ? (JSON.parse(ownAnswer.selected) as string[]) : undefined,
-            correct: showReveal && !round?.skipped && ownAnswer ? Boolean(ownAnswer.correct) : undefined,
-            latest: showReveal ? ownRank?.latest : undefined,
-          }
-        : undefined,
     }
     if (q && visible) {
       const { answers: options, explanation: _explanation, ...publicFields } = q
@@ -555,6 +566,32 @@ export class GameEngine {
         safe.sort((a, b) => hash(game.id + q.id + a.id).localeCompare(hash(game.id + q.id + b.id)))
       state.question = { ...publicFields, answers: safe }
     }
-    return state
+    const scores = showRank ? rankings.map(safeRank) : undefined
+    const top3 = scores?.slice(0, 3)
+    const playersById = new Map(players.map((p) => [p.id, p]))
+    const answersById = new Map(answers.map((a) => [a.participant_id, a]))
+    const rankById = new Map(rankings.map((r) => [r.id, r]))
+    return (viewer: Player, joinOrigin?: string): GameState => {
+      if (viewer.role === 'host') return { ...state, pin: game.pin, joinOrigin, rankings: scores }
+      const me = playersById.get(viewer.id)
+      const ownAnswer = answersById.get(viewer.id)
+      const ownRank = rankById.get(viewer.id)
+      return {
+        ...state,
+        rankings: top3,
+        me: me ? {
+          id: me.id,
+          name: me.display_name,
+          avatar: me.avatar,
+          member: Boolean(me.student_id),
+          score: ownRank?.score ?? 0,
+          rank: showReveal || game.question_index > 0 ? ownRank?.rank : undefined,
+          streak: ownRank?.streak ?? 0,
+          selected: ownAnswer ? JSON.parse(ownAnswer.selected) as string[] : undefined,
+          correct: showReveal && !round?.skipped && ownAnswer ? Boolean(ownAnswer.correct) : undefined,
+          latest: showReveal ? ownRank?.latest : undefined,
+        } : undefined,
+      }
+    }
   }
 }

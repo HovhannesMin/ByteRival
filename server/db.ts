@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { PoolClient } from 'pg'
+import type { LoadMetrics } from './load-metrics'
 import { createStore, type DB } from './async-store'
 import { postgresMigration, postgresQuery, schemaName } from './postgres-sql'
 export type { DB } from './async-store'
@@ -19,7 +20,7 @@ export function verifyPassword(password: string, digest: string) {
   return timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(expected, 'hex'))
 }
 
-export async function openDatabase(path?: string): Promise<DB> {
+export async function openDatabase(path?: string, metrics?: LoadMetrics): Promise<DB> {
   // Explicit paths are SQLite test fixtures. Production never falls back.
   const usePostgres = path === undefined && (process.env.DATABASE_BACKEND === 'postgres' || process.env.NODE_ENV === 'production')
   const url = usePostgres ? process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL : undefined
@@ -44,7 +45,13 @@ export async function openDatabase(path?: string): Promise<DB> {
     let client: PoolClient | undefined
     let connectionError: Error | undefined
     const onClientError = (error: Error) => { connectionError = error }
-    db = createStore({ beginSql: 'BEGIN', lockSql: `SELECT pg_advisory_xact_lock(71421025, hashtext('${schema}'))`,
+    async function measured<T>(query: () => Promise<T>): Promise<T> {
+      if (!metrics) return query()
+      const start = performance.now()
+      try { return await query() }
+      finally { metrics.recordDb(performance.now() - start) }
+    }
+    db = createStore({ recordQueue: metrics?.recordQueue, beginSql: 'BEGIN', lockSql: `SELECT pg_advisory_xact_lock(71421025, hashtext('${schema}'))`,
       async acquire() {
         client = await pool.connect()
         client.on('error', onClientError)
@@ -55,8 +62,8 @@ export async function openDatabase(path?: string): Promise<DB> {
         client = undefined
         connectionError = undefined
       },
-      async query(sql, values) { const result = await (client ?? pool).query(postgresQuery(sql), values); return { rows: result.rows, changes: result.rowCount ?? 0 } },
-      async exec(sql) { await (client ?? pool).query(sql) },
+      async query(sql, values) { const result = await measured(() => (client ?? pool).query(postgresQuery(sql), values)); return { rows: result.rows, changes: result.rowCount ?? 0 } },
+      async exec(sql) { await measured(() => (client ?? pool).query(sql)) },
       async close() { await pool.end() },
     })
   } else {

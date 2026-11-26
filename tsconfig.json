@@ -5,5 +5,5 @@
     "strict": true, "noEmit": true, "skipLibCheck": true, "esModuleInterop": true,
     "types": ["node", "vite/client"], "forceConsistentCasingInFileNames": true
   },
-  "include": ["client", "server", "shared", "tests", "*.ts"]
+  "include": ["client", "server", "scripts", "shared", "tests", "*.ts"]
 }

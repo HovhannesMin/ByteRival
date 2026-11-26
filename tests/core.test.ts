@@ -206,6 +206,40 @@ describe('scoring and input protection', () => {
 })
 
 describe('persistent multiplayer', () => {
+  it('uses answer ingress time through a blocked lane and accepts one concurrent submission per player', async () => {
+    const { db, engine, clock } = await fixture()
+    const game = await engine.create('teacher', 'assignment', true, false)
+    const [first, second, third] = await Promise.all(['CODE-1', 'CODE-2', 'CODE-3'].map((code) =>
+      engine.join({ pin: game.pin, code }),
+    ))
+    await engine.action(game.id, 'teacher', 'start')
+    clock.now += 100
+    await engine.advance()
+    const started = clock.now
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const blocked = db.enqueue(() => gate)
+
+    clock.now = started + 500
+    const early = engine.answer(game.id, first.raw, question.id, ['one'])
+    const duplicate = engine.answer(game.id, first.raw, question.id, ['one'])
+    clock.now = started + 1000
+    const next = engine.answer(game.id, second.raw, question.id, ['one'])
+    clock.now = started + question.seconds * 1000
+    const late = engine.answer(game.id, third.raw, question.id, ['one'])
+    const outcomes = Promise.allSettled([early, duplicate, next, late])
+    release()
+    await blocked
+
+    const [accepted, repeated, another, expired] = await outcomes
+    expect(accepted.status).toBe('fulfilled')
+    expect(repeated).toMatchObject({ status: 'rejected', reason: { status: 409, message: expect.stringMatching(/locked/) } })
+    expect(another.status).toBe('fulfilled')
+    expect(expired).toMatchObject({ status: 'rejected', reason: { status: 409, message: expect.stringMatching(/closed/) } })
+    expect(await db.all('SELECT elapsed,points FROM answers WHERE game_id=? ORDER BY elapsed', game.id))
+      .toEqual([500, 1000].map((elapsed) => ({ elapsed, points: scoreAnswer(question, ['one'], elapsed).points })))
+  })
+
   it('verifies memberships, unique PINs, guest rules and participant identity', async () => {
     const { engine } = (await fixture())
     const a = (await engine.create('teacher', 'assignment', true, false))

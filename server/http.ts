@@ -356,7 +356,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     await makeAuth(db, res, user.id)
     res.json({ user: lecturer(user) })
   })
-  api.post('/join', limit(75, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
+  api.post('/join', limit(125, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
     const input = body(
       z.object({
         pin: z.string().regex(/^\d{6}$/),

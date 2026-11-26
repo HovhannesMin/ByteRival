@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { hash, openDatabase, Problem } from './db'
 import { GameEngine } from './game'
 import { body, buildApi, media, roomToken, signedIn } from './http'
+import { setupLoadMetrics } from './load-metrics'
 import { allowedRoomRequest } from './socket-security'
 import { gameIdSchema, identifiers } from '../shared/model'
 
@@ -29,10 +30,19 @@ const allowedJoin = process.env.JOIN_ORIGIN || (production ? process.env.PUBLIC_
 if (allowedJoin && !['http:', 'https:'].includes(new URL(allowedJoin).protocol))
   throw new Error('JOIN_ORIGIN must use HTTP or HTTPS.')
 
-const db = (await openDatabase())
+const loadMetrics = setupLoadMetrics()
+const db = await openDatabase(undefined, loadMetrics)
 const games = new GameEngine(db)
 const app = express()
 app.disable('x-powered-by')
+if (loadMetrics) {
+  app.use((req, res, next) => {
+    if (loadMetrics.allowed(req.headers['x-quiz-load-key'])) next()
+    else res.sendStatus(404)
+  })
+  app.get('/api/load-test/metrics', (_req, res) => res.json(loadMetrics.snapshot()))
+  app.post('/api/load-test/reset', (_req, res) => { loadMetrics.reset(); res.sendStatus(204) })
+}
 if (production) app.set('trust proxy', process.env.RENDER === 'true' ? 1 : 'loopback')
 app.use(
   helmet({
@@ -57,7 +67,7 @@ const io = new Server(server, {
   maxHttpBufferSize: 8192,
   connectTimeout: 8000,
   allowRequest: (req, callback) => {
-    callback(null, allowedRoomRequest(req))
+    callback(null, (!loadMetrics || loadMetrics.allowed(req.headers['x-quiz-load-key'])) && allowedRoomRequest(req))
   },
 })
 const errorMessage = (error: unknown) =>
@@ -68,57 +78,65 @@ const identity = async (cookie: string | undefined, room: string, role: 'host' |
     return user && (await games.game(room))?.owner === user.id ? { id: user.id, role } : undefined
   }
   const raw = roomToken(cookie, room)
-  const player = raw && (await games.player(room, raw))
-  return player ? { id: player.id, role } : undefined
+  const player = raw && await games.socketPlayer(room, raw)
+  return player ? { id: player, role } : undefined
 }
 
 const connections = new Map<string, Set<string>>()
 const pendingBroadcasts = new Set<string>()
+const broadcastIntervalMs = 35
 function broadcast(room: string) {
   // Coalesce queued events and read one consistent snapshot for the whole room.
   if (pendingBroadcasts.has(room) || !connections.get(room)?.size) return
   pendingBroadcasts.add(room)
-  void db.enqueue(async () => {
-  pendingBroadcasts.delete(room)
-  if (!connections.get(room)?.size) return
-  const game = (await games.game(room))
-  if (!game) return
-  const snapshot = await games.snapshot(game)
-  const playersByToken = new Map(snapshot.players.map((player) => [player.token_hash, player.id]))
-  const active = []
-  for (const id of [...(connections.get(room) ?? [])]) {
-    const socket = io.sockets.sockets.get(id)
-    if (!socket) continue
-    const cookie = socket.handshake.headers.cookie
-    const raw = roomToken(cookie, room)
-    const player = raw ? playersByToken.get(hash(raw)) : undefined
-    const viewer = socket.data.role === 'host'
-      ? await identity(cookie, room, 'host')
-      : player ? { id: player, role: 'student' as const } : undefined
-    if (!viewer) {
-      socket.emit('room:error', 'Your room connection ended. Join again to continue.')
-      socket.disconnect(true)
-      continue
-    }
-    active.push({ socket, viewer })
-  }
-  const connected = new Set(
-    active.filter((item) => item.viewer.role === 'student').map((item) => item.viewer.id),
-  )
-  if (!active.length) return
-  for (const { socket, viewer } of active) {
-    const origin = socket.handshake.headers.origin
-    const originHost = origin ? new URL(origin).hostname : socket.handshake.headers.host?.split(':')[0]
-    const joinOrigin =
-      !production &&
-      originHost &&
-      !['localhost', '127.0.0.1', '[::1]'].includes(originHost) &&
-      !process.env.JOIN_ORIGIN
-        ? undefined
-        : allowedJoin
-    socket.emit('room:state', (await games.state(game, viewer, connected, joinOrigin, snapshot)))
-  }
-  }).catch(() => console.error(JSON.stringify({event: 'broadcast_error'})))
+  setTimeout(() => {
+    void db.enqueue(async () => {
+      pendingBroadcasts.delete(room)
+      if (!connections.get(room)?.size) return
+      const game = (await games.game(room))
+      if (!game) return
+      const snapshot = await games.snapshot(game)
+      const playersByToken = new Map(snapshot.players.map((player) => [player.token_hash, player.id]))
+      const hostLogins = new Map<string | undefined, Awaited<ReturnType<typeof signedIn>>>()
+      const active = []
+      for (const id of [...(connections.get(room) ?? [])]) {
+        const socket = io.sockets.sockets.get(id)
+        if (!socket) continue
+        const cookie = socket.handshake.headers.cookie
+        const raw = roomToken(cookie, room)
+        const player = raw ? playersByToken.get(hash(raw)) : undefined
+        if (socket.data.role === 'host' && !hostLogins.has(cookie))
+          hostLogins.set(cookie, await signedIn(db, cookie))
+        const viewer = socket.data.role === 'host'
+          ? hostLogins.get(cookie)?.id === game.owner ? { id: game.owner, role: 'host' as const } : undefined
+          : player ? { id: player, role: 'student' as const } : undefined
+        if (!viewer) {
+          socket.emit('room:error', 'Your room connection ended. Join again to continue.')
+          socket.disconnect(true)
+          continue
+        }
+        active.push({ socket, viewer })
+      }
+      const connected = new Set(
+        active.filter((item) => item.viewer.role === 'student').map((item) => item.viewer.id),
+      )
+      if (!active.length) return
+      const view = games.roomViews(game, connected, snapshot)
+      loadMetrics?.recordPackets(active.length)
+      for (const { socket, viewer } of active) {
+        const origin = socket.handshake.headers.origin
+        const originHost = origin ? new URL(origin).hostname : socket.handshake.headers.host?.split(':')[0]
+        const joinOrigin =
+          !production &&
+          originHost &&
+          !['localhost', '127.0.0.1', '[::1]'].includes(originHost) &&
+          !process.env.JOIN_ORIGIN
+            ? undefined
+            : allowedJoin
+        socket.emit('room:state', view(viewer, joinOrigin))
+      }
+    }).catch(() => console.error(JSON.stringify({ event: 'broadcast_error' })))
+  }, broadcastIntervalMs).unref()
 }
 
 const authSchema = z.object({ room: gameIdSchema, role: z.enum(['host', 'student']) })

@@ -52,6 +52,8 @@ After you deploy, open the HTTPS address shown at the top of the Render service 
 
 Render Free sleeps after 15 minutes without inbound traffic and can take about a minute to wake. Open the site before class and wait for it to load. Render may also restart the process. Game records and uploaded images live in Neon and survive those restarts. Socket.IO reconnects and fetches the current room state. Keep a single service instance so connected-player presence remains consistent. See [Render Free limits](https://render.com/docs/free) and [Render web services](https://render.com/docs/web-services).
 
+Use a separate service and Neon branch to qualify classroom capacity. The fixtures, safety checks, and metrics are in [the load test guide](LOAD_TESTING.md).
+
 ## Local development and recovery
 
 `npm run dev` uses SQLite by default. To use the imported Neon database locally, run `DATABASE_BACKEND=postgres PG_SCHEMA=quizarena_app npm run dev`. End active games before switching which database you use for a real class.
