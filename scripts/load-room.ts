@@ -2,20 +2,20 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { io, type Socket } from 'socket.io-client'
+import { loadDatabaseIdentity } from '../server/load-metrics'
 import { openDatabase, id, hash, passwordHash, type DB } from '../server/db'
 import { compareRank, scoreAnswer, type GameState, type HostAction, type Leader, type Question, type SessionReport } from '../shared/model'
 
 const key = process.env.QA_LOAD_KEY
-const schema = process.env.PG_SCHEMA ?? ''
+const schema = loadDatabaseIdentity()
 const target = new URL(process.env.QA_LOAD_TARGET ?? 'http://127.0.0.1:54331')
 const origin = process.env.PUBLIC_ORIGIN ?? target.origin
 const tiers = (process.env.QA_LOAD_TIERS ?? '10,25,50,75,100').split(',').map(Number)
 const seconds = Number(process.env.QA_LOAD_SECONDS ?? 15)
 const timeLimit = Math.max(30_000, (seconds + 20) * 1000)
 assert(key && key.length >= 32, 'Set QA_LOAD_KEY to the staging key')
-assert(/^qa_load_[a-f0-9]{12}$/.test(schema), 'Use a dedicated qa_load schema')
-assert.equal(new URL(process.env.DATABASE_URL_UNPOOLED ?? 'postgres://invalid/').pathname,
-  '/quizarena_loadtest', 'Use the dedicated load database')
+if (process.env.QA_LOAD_LOCAL_SQLITE === '1')
+  assert(target.hostname === '127.0.0.1' && target.protocol === 'http:', 'SQLite trials must target loopback')
 assert(target.protocol === 'https:' || (target.protocol === 'http:' && target.hostname === '127.0.0.1'))
 assert(tiers.length && tiers.length <= 5 && tiers.every((n) => [10, 25, 50, 75, 100].includes(n)))
 assert(Number.isInteger(seconds) && seconds >= 5 && seconds <= 30)
@@ -98,6 +98,7 @@ async function run(db: DB, count: number) {
   const failures: Record<string, number> = {}
   let socketsDropped = 0, plannedDisconnects = 0, duplicateRejections = 0
   let audit = false
+  let completed = false
   let room: string | undefined
   let hostCookie: string | undefined
   let failure: string | undefined
@@ -231,6 +232,7 @@ async function run(db: DB, count: number) {
       console.log(JSON.stringify({ players: count, question: index + 1, answerBurstMs: Math.round(answerRounds.at(-1)!) }))
     }
     await waitFor(() => host.state?.phase === 'FINAL_PODIUM' || host.state?.phase === 'COMPLETED', 'final podium')
+    completed = true
     const report = (await api<SessionReport>('/reports/' + room, undefined, hostCookie)).data
     const board = (await api<Leader[]>('/groups/' + f.group + '/leaderboard', undefined, hostCookie)).data
     const persisted = await db.all<{ participant_id: string; question_index: number; selected: string; points: number; correct: number; elapsed: number }>(
@@ -260,10 +262,15 @@ async function run(db: DB, count: number) {
     const order = [...expected].map(([id, total]) => ({ id, ...total, student: f.roster[positions.get(id)!].studentId }))
       .sort((a, b) => compareRank({ ...a, id: a.student }, { ...b, id: b.student }))
     assert.equal(report.rankings.length, count)
+    for (const row of report.rankings) {
+      assert.equal(row.performance?.version, 1)
+      assert.equal(row.performance?.eligible, questions.length)
+      assert(row.performance?.achievements.some((award) => award.id === 'finisher'))
+    }
     assert.equal(board.length, count)
     const saved = await db.all<{ participant_id: string; rank: number; score: number; answered: number }>(
       'SELECT participant_id,rank,score,answered FROM results WHERE game_id=? ORDER BY rank', room)
-    assert.deepEqual(saved, order.map((a, i) => ({ participant_id: a.id, rank: i + 1, score: a.score, answered: 10 })))
+    assert.deepEqual(saved.map((row) => ({ ...row })), order.map((a, i) => ({ participant_id: a.id, rank: i + 1, score: a.score, answered: 10 })))
     for (const [i, a] of order.entries()) {
       assert.equal(report.rankings[i].id, a.id)
       assert.equal(report.rankings[i].score, a.score)
@@ -275,7 +282,7 @@ async function run(db: DB, count: number) {
   } catch (error) {
     failure = error instanceof Error ? error.message : 'unknown error'
     // Leave a scored test room intact for inspection. Cancel incomplete games.
-    if (room && hostCookie) try { await api('/games/' + room + '/action', { action: 'cancel' }, hostCookie) } catch { /* already over */ }
+    if (room && hostCookie && !completed) try { await api('/games/' + room + '/action', { action: 'cancel' }, hostCookie) } catch { /* already over */ }
   } finally {
     for (const c of clients) c?.socket.disconnect()
   }

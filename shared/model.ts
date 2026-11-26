@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { MonitoringMode } from './integrity'
+import { answerShapes, arenaThemeIds, type ArenaTheme } from './arena-style'
 
 export const phases = [
   'LOBBY',
@@ -12,10 +14,12 @@ export const phases = [
   'CANCELLED',
 ] as const
 export type Phase = (typeof phases)[number]
-export const types = ['single', 'boolean', 'multiple'] as const
+export const types = ['single', 'boolean', 'multiple', 'code'] as const
+export const codeLanguages = ['JavaScript', 'TypeScript', 'Python', 'HTML', 'CSS', 'SQL', 'Java', 'C++', 'C#', 'JSON', 'Bash', 'Plain text'] as const
+export type CodeLanguage = (typeof codeLanguages)[number]
 export const times = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 export const pointPresets = [0, 500, 1000, 2000]
-export const shapes = ['▲', '◆', '●', '■', '★', '⬢']
+export const shapes = answerShapes
 export const accents = ['#6d48ec', '#3c71e9', '#c24e92', '#128578', '#aa5720', '#584bd2']
 export const artStyles = ['code', 'hack', 'design', 'app', 'graphic', 'ai'] as const
 export const identifiers = z.string().regex(/^[a-z0-9-]{1,70}$/i)
@@ -28,6 +32,7 @@ export const textField = (max = 120) => z.string().trim().min(1).max(max)
 export const shortColor = z.string().regex(/^#[a-f0-9]{6}$/i)
 export const preferencesSchema = z.object({
   theme: z.enum(['light', 'dark']).default('light'),
+  arenaTheme: z.enum(arenaThemeIds).default('cyberpunk'),
   music: z.number().min(0).max(1).default(0),
   effects: z.number().min(0).max(1).default(0.35),
   reduceMotion: z.boolean().default(false),
@@ -37,6 +42,7 @@ export const defaultPreferences = preferencesSchema.parse({})
 const answer = z.object({
   id: identifiers,
   text: z.string().max(500),
+  code: z.string().max(4000).optional(),
   correct: z.boolean(),
   image: coverField,
 })
@@ -51,6 +57,7 @@ export const questionSchema = z
     shuffle: z.boolean(),
     explanation: z.string().max(2000).default(''),
     code: z.string().max(6000).default(''),
+    language: z.enum(codeLanguages).optional(),
     image: coverField,
     answers: z.array(answer).min(2).max(6),
   })
@@ -195,15 +202,35 @@ export type Lecturer = {
   demo: boolean
   preferences: Preferences
 }
+export type Achievement = {
+  id: string
+  emoji: string
+  title: { en: string; hy: string }
+  description: { en: string; hy: string }
+  metrics: Record<string, number>
+}
+export type AchievementSnapshot = {
+  version: number
+  eligible: number
+  longestStreak: number
+  accuracy: number
+  achievements: Achievement[]
+}
+export type PersonalResult = {
+  name: string; avatar: number; rank: number; score: number; correct: number; questions: number
+  performance?: AchievementSnapshot
+}
 export type SessionReport = {
   session: SessionSummary
-  rankings: (Ranking & { linkedStudentName: string | null })[]
+  rankings: (Ranking & { linkedStudentName: string | null; performance?: AchievementSnapshot })[]
   questions: {
     index: number
     text: string
+    code?: string
+    language?: CodeLanguage
     skipped: boolean
     accuracy: number
-    options: { id: string; text: string; correct: boolean; count: number }[]
+    options: { id: string; text: string; code?: string; correct: boolean; count: number }[]
   }[]
   answers: {
     name: string
@@ -232,9 +259,11 @@ export type StudentProfile = {
   }[]
 }
 export type PublicQuestion = Omit<Question, 'answers' | 'explanation'> & {
-  answers: Omit<Question['answers'][number], 'correct'>[]
+  answers: (Omit<Question['answers'][number], 'correct'> & { canonicalIndex: number })[]
 }
 export type GameState = {
+  arenaTheme?: ArenaTheme
+  monitoring?: MonitoringMode
   id: string
   title: string
   course: string
@@ -264,6 +293,7 @@ export type GameState = {
     score: number
     rank?: number
     streak: number
+    longestStreak: number
     correct?: boolean
     latest?: number
     member: boolean
@@ -288,7 +318,9 @@ export function quizIssue(quiz: Pick<QuizInput, 'questions'>) {
     const count = q.answers.filter((a) => a.correct).length
     const prefix = `Question ${index + 1}`
     if (!q.text.trim()) return `${prefix} needs a prompt.`
-    if (q.answers.some((a) => !a.text.trim() && !a.image)) return `${prefix} has an empty answer.`
+    if (q.type === 'code' && !q.code.trim() && !q.answers.some((a) => a.code?.trim()))
+      return `${prefix} needs a code snippet.`
+    if (q.answers.some((a) => !a.text.trim() && !a.image && !a.code?.trim())) return `${prefix} has an empty answer.`
     if (q.type === 'boolean' && q.answers.length !== 2) return `${prefix} needs exactly two options.`
     if (q.type === 'multiple' ? count < 2 : count !== 1)
       return `${prefix} needs ${q.type === 'multiple' ? 'at least two correct answers' : 'one correct answer'}.`
@@ -341,4 +373,19 @@ export function calculateStreak(
     streak++
   }
   return streak
+}
+
+export function streakStats(
+  answers: { question_index: number; correct: number }[],
+  lastIndex: number,
+  skipped: ReadonlySet<number>,
+) {
+  const correct = new Set(answers.filter((answer) => answer.correct).map((answer) => answer.question_index))
+  let current = 0, longest = 0
+  for (let i = 0; i <= lastIndex; i++) {
+    if (skipped.has(i)) continue
+    current = correct.has(i) ? current + 1 : 0
+    longest = Math.max(longest, current)
+  }
+  return { current, longest }
 }

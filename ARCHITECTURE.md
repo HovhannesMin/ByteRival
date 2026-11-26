@@ -34,3 +34,13 @@ The production path, SQLite backup and restore procedures, and the PostgreSQL po
 ## Functional and topic references
 
 The PIN lobby, host controls and podium flow drew on Kahoot’s public support material. The six course categories and their links come from the Academy course pages. QuizArena includes original local course covers, branding, avatar art and synthesized sounds. [Kahoot live hosting](https://support.kahoot.com/hc/en-us/articles/360039422694-How-to-host-a-live-kahoot), [Kahoot live game tips](https://support.kahoot.com/hc/en-us/articles/360039900153-Tips-for-hosting-a-live-game), [Picsart Academy AI Modern Software Developer](https://picsartacademy.am/en/courses/modern-ai-software-developer)
+
+## V1.1 classroom experience
+
+An additive migration stores the chosen room theme and monitoring mode. Shared answer payloads carry the original canonical index for the fixed color and glyph. A server-seeded Fisher–Yates permutation is stable per room, participant and question. Boolean questions and any question with shuffle disabled preserve canonical order. Answers still use bound stable IDs and the existing ingress clock. Only the first accepted confirmation persists.
+
+Finalization stores an immutable bilingual achievement snapshot per result in the same transaction as the ranked scores. The snapshot holds the rule version, eligibility metrics and descriptions. Old results remain valid without a snapshot. Skipped rounds do not break streaks or enter award denominators. Missed eligible questions break streaks. Invalidating a session later changes its cumulative eligibility and preserves the original session snapshot.
+
+Shared leaderboard capabilities live in a separate per-group table. Existing owner checks protect activation, replacement and revocation. The public response maps the existing cumulative leaderboard into five allowed fields, uses no-store and no-index headers, and never exposes the internal group or student ID. Treat the share URL as a bearer link.
+
+Integrity signals use the existing authorized Socket.IO room membership. The server records a bounded timeline of deduplicated changes using server receipt time and provides a separate staff view. Browser focus is approximate. Connection interruptions, fullscreen exits and observed tab activity are distinct and carry no scoring consequences. No integrity timeline appears in student state, podiums or QR responses.

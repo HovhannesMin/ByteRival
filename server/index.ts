@@ -8,6 +8,8 @@ import { z } from 'zod'
 import { hash, openDatabase, Problem } from './db'
 import { GameEngine } from './game'
 import { body, buildApi, media, roomToken, signedIn } from './http'
+import { clientIntegrityKinds } from '../shared/integrity'
+import { integrityRecorder } from './integrity'
 import { setupLoadMetrics } from './load-metrics'
 import { allowedRoomRequest } from './socket-security'
 import { gameIdSchema, identifiers } from '../shared/model'
@@ -33,6 +35,7 @@ if (allowedJoin && !['http:', 'https:'].includes(new URL(allowedJoin).protocol))
 const loadMetrics = setupLoadMetrics()
 const db = await openDatabase(undefined, loadMetrics)
 const games = new GameEngine(db)
+const observe = integrityRecorder(db)
 const app = express()
 app.disable('x-powered-by')
 if (loadMetrics) {
@@ -83,6 +86,14 @@ const identity = async (cookie: string | undefined, room: string, role: 'host' |
 }
 
 const connections = new Map<string, Set<string>>()
+function onlinePlayers(room: string) {
+  const players = new Set<string>()
+  for (const id of connections.get(room) ?? []) {
+    const socket = io.sockets.sockets.get(id)
+    if (socket?.data.role === 'student') players.add(socket.data.player)
+  }
+  return players
+}
 const pendingBroadcasts = new Set<string>()
 const broadcastIntervalMs = 35
 function broadcast(room: string) {
@@ -143,10 +154,12 @@ const authSchema = z.object({ room: gameIdSchema, role: z.enum(['host', 'student
 io.use(async (socket, next) => {
   try {
     const auth = body(authSchema, socket.handshake.auth)
-    if (!(await identity(socket.handshake.headers.cookie, auth.room, auth.role)))
+    const viewer = await identity(socket.handshake.headers.cookie, auth.room, auth.role)
+    if (!viewer)
       throw new Problem(403, 'This room connection is unauthorized.')
     socket.data.room = auth.room
     socket.data.role = auth.role
+    socket.data.player = viewer.id
     next()
   } catch (error) {
     next(new Error(errorMessage(error)))
@@ -154,6 +167,9 @@ io.use(async (socket, next) => {
 })
 io.on('connection', (socket) => {
   const room: string = socket.data.room
+  const rawPlayerToken = socket.data.role === 'student' ? roomToken(socket.handshake.headers.cookie, room) : undefined
+  if (rawPlayerToken && !onlinePlayers(room).has(socket.data.player))
+    void observe(room, rawPlayerToken, 'connected').catch(() => {})
   if (!connections.has(room)) connections.set(room, new Set())
   connections.get(room)!.add(socket.id)
   broadcast(room)
@@ -184,15 +200,29 @@ io.on('connection', (socket) => {
       ack({ ok: false, error: errorMessage(error) })
     }
   })
+  let lastSignal = 0
+  socket.on('room:integrity', (payload: unknown) => {
+    if (!rawPlayerToken || Date.now() - lastSignal < 200) return
+    const event = z.enum(clientIntegrityKinds).safeParse(payload)
+    if (!event.success) return
+    lastSignal = Date.now()
+    void observe(room, rawPlayerToken, event.data).catch(() => {})
+  })
   socket.on('disconnect', () => {
     const sockets = connections.get(room)
     sockets?.delete(socket.id)
+    if (rawPlayerToken && !onlinePlayers(room).has(socket.data.player))
+      void observe(room, rawPlayerToken, 'disconnected').catch(() => {})
     if (!sockets?.size) connections.delete(room)
     else queueMicrotask(() => broadcast(room))
   })
 })
 
-app.use('/api', buildApi(db, games, broadcast))
+app.use('/leaderboard/share', (_req, res, next) => {
+  res.set({ 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Referrer-Policy': 'no-referrer' })
+  next()
+})
+app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers))
 app.get('/media/:id', async (req, res) => {
   await media(db, games, req, res)
 })

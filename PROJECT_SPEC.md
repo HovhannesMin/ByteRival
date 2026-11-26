@@ -1842,3 +1842,14 @@ Build QuizArena as a real, polished, secure, reliable educational product that I
 Prioritize quality, functionality, data integrity, and efficient development.
 
 Start implementation now.
+## V1.1 local visual, gameplay and fair-play upgrade
+
+V1.1 is developed and accepted on `feature/visual-gameplay-v1.1`. Verify with disposable SQLite or loopback PostgreSQL. Preserve the existing hosted service, production configuration and student data. Production publishing is a separate manual decision.
+
+- Keep stable character IDs while replacing their artwork with locally stored dimensional characters. Provide six synchronized room themes, reduce-motion support, and participation, answer, ranking and winner reactions.
+- Use per-student deterministic option permutations only when shuffle is enabled. Host and reports keep canonical order. Preserve color, symbol and stable ID across viewers, refreshes and reconnects. Boolean questions keep their natural order. Require explicit confirmation for all answer types. An unconfirmed choice at timeout counts as unanswered.
+- Support a Code Challenge type with optional code choices, language selection, safe code display, line numbers, import and export. Apply the same scoring, answer privacy and immutable quiz version rules.
+- Show authoritative streak milestones only after reveal. Persist bilingual achievement descriptions, rule version and supporting metrics with final results. Provide personal results and compact and fullscreen lecturer views. Keep constructive performance insights private.
+- Provide revocable per-group QR shares for the existing cumulative rankings, with Top 5 or full rankings and an explicit owner opt-in. The public projection contains display names, avatar, rank, points and ranked participation only.
+- Offer Off, Monitoring and Strict fair-play modes. Record only browser activity and connection signals, separate them from points, and give owners private live and historical reports. Treat signal durations as approximate and never infer misconduct.
+- Verify 50 participants locally, preserve owner/room scoping and immutable historical scores, and check browser flows on both database adapters where available.

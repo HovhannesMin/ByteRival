@@ -3,27 +3,36 @@ import { createHistogram, monitorEventLoopDelay, performance } from 'node:perf_h
 
 const databaseName = 'quizarena_loadtest'
 
+export function loadDatabaseIdentity() {
+  if (process.env.QA_LOAD_LOCAL_SQLITE === '1') {
+    const path = process.env.DATABASE_PATH ?? ''
+    if (process.env.NODE_ENV !== 'test' || process.env.DATABASE_BACKEND !== 'sqlite' ||
+        process.env.BIND_HOST !== '127.0.0.1' || !/^data\/load\/v11_[a-f0-9]{12}\.sqlite$/.test(path))
+      throw new Error('Local load testing requires a named disposable SQLite file and loopback binding.')
+    return path
+  }
+  const url = process.env.DATABASE_URL_UNPOOLED
+  const schema = process.env.PG_SCHEMA ?? ''
+  if (!url || new URL(url).pathname !== '/' + databaseName || !/^qa_load_[a-f0-9]{12}$/.test(schema) ||
+      (process.env.NODE_ENV !== 'production' && process.env.DATABASE_BACKEND !== 'postgres'))
+    throw new Error('Load staging requires a dedicated load database and a qa_load schema.')
+  return schema
+}
+
 function stagingKey() {
   const key = process.env.QA_LOAD_KEY
   if (!key) {
-    if (process.env.PG_SCHEMA?.startsWith('qa_load_')) throw new Error('Load staging requires QA_LOAD_KEY.')
+    if (process.env.PG_SCHEMA?.startsWith('qa_load_') || process.env.QA_LOAD_LOCAL_SQLITE === '1') throw new Error('Load staging requires QA_LOAD_KEY.')
     return undefined
   }
-  const url = process.env.DATABASE_URL_UNPOOLED
-  if (key.length < 32 || !url || new URL(url).pathname !== '/' + databaseName ||
-      !/^qa_load_[a-f0-9]{12}$/.test(process.env.PG_SCHEMA ?? '') ||
-      (process.env.NODE_ENV !== 'production' && process.env.DATABASE_BACKEND !== 'postgres')) {
-    throw new Error('Load staging requires a long key, a dedicated load database, and a qa_load schema.')
-  }
+  if (key.length < 32) throw new Error('Load staging requires a long key.')
   return Buffer.from(key)
 }
 
 export function setupLoadMetrics() {
   const key = stagingKey()
-  if (!key) {
-    if (process.env.PG_SCHEMA?.startsWith('qa_load_')) throw new Error('Load staging requires QA_LOAD_KEY.')
-    return undefined
-  }
+  if (!key) return undefined
+  const database = loadDatabaseIdentity()
   const db = createHistogram()
   const lane = createHistogram()
   const loop = monitorEventLoopDelay({ resolution: 20 })
@@ -63,7 +72,7 @@ export function setupLoadMetrics() {
       const wallMs = performance.now() - started
       const used = process.cpuUsage(cpu)
       return {
-        schema: process.env.PG_SCHEMA,
+        schema: database,
         wallMs,
         cpuMs: (used.user + used.system) / 1000,
         cpuPercentOneCore: (used.user + used.system) / (10 * wallMs),

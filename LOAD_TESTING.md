@@ -34,3 +34,9 @@ The default sequence is 10, 25, 50, 75, and 100 students. Use `QA_LOAD_TIERS=50`
 - The latency gate requires answer acknowledgments at or under 1,000 ms p95 and 2,000 ms p99, all joins within 15 seconds, and reconnects within 5 seconds. The maximum spread of server receipt times for a simultaneous burst must stay within 250 ms. The runner prints a separate data audit flag and returns a nonzero status if any tier fails the full gate.
 - The server measures process CPU time, sampled peak RSS, database round-trip time, time waiting in the database queue, event loop delay, and emitted state packets. Acknowledgment latency includes the client link and transaction commit. Speed scoring uses server ingress time rather than the later commit time. The receipt-spread measurement includes client dispatch and network jitter.
 - Compare the expected score and ranking against saved results and the report, not just the socket acknowledgment. A room can finish with correct results yet miss the responsiveness gate. Report both findings.
+
+## Local V1.1 verification
+
+`npm run test:load:local` starts a guarded loopback app with a disposable SQLite file and no Neon connection, runs 50 clients by default, then shuts the app down. It writes `data/load/v11-50.ndjson`. The trial checks 500 accepted answers, 50 final results, matching saved achievements, duplicate rejections, reconnect state and the cumulative board. The test does not represent Render or remote database latency.
+
+The V1.1 trial passed with no failed requests or unexpected disconnects. Answer acknowledgments were 21 ms p95 and 22 ms p99. All ten intentional reconnects recovered the same player state. The instrumented server peaked at about 149 MiB RSS and averaged 1.4% of one local CPU core over the trial. SQLite statement latency was 0.25 ms p95.

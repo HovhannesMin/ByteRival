@@ -1,3 +1,7 @@
+import { useFocusSignals } from './integrity'
+import { PersonalAwards } from './awards'
+import { ShareLeaderboard } from './leaderboard-share'
+import { arenaThemes } from '../shared/arena-style'
 import { useTranslation } from './i18n'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
@@ -300,7 +304,8 @@ function GameAnswers({
   if (!q) return null
   return (
     <div className="answers game-answers">
-      {q.answers.map((a, i) => {
+      {q.answers.map((a) => {
+        const i = a.canonicalIndex
         const confirmed = state.me?.selected?.includes(a.id)
         const chosen = Boolean(confirmed || selected.includes(a.id))
         const correct = state.reveal?.correct.includes(a.id)
@@ -311,6 +316,7 @@ function GameAnswers({
               {shapes[i]}
             </span>
             <strong>{a.text || t('Option {0}', i + 1)}</strong>
+            {a.code && <QuestionCode code={a.code} language={q.language} inline />}
             {a.image && <img src={a.image} alt={a.text ? '' : t('Answer illustration')} />}
             {correct && (
               <span className="answer-indicator">
@@ -387,7 +393,7 @@ function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
             style={{ '--stagger': `${i * 110}ms` } as CSSProperties}
           >
             <span className="rank-chip">{p.rank}</span>
-            <Avatar value={p.avatar} size={54} animate />
+            <Avatar value={p.avatar} size={54} reaction={p.movement > 0 ? 'rank' : undefined} animate />
             <div className="rank-name">
               <strong>{p.name}</strong>
               <small>
@@ -461,7 +467,7 @@ function Podium({ rankings }: { rankings: Ranking[] }) {
             <span className="podium-medal">
               {p.rank === 1 ? <Crown size={30} /> : <Medal size={25} />}
             </span>
-            <Avatar value={p.avatar} size={103} animate className="victory-avatar" />
+            <Avatar value={p.avatar} size={103} reaction="win" className="victory-avatar" />
             <strong>{p.name}</strong>
             <span>
               {number(p.score)} {t('pts')}
@@ -515,10 +521,20 @@ function QuestionScene({
       {state.question?.image && (
         <img src={state.question.image} className="question-image" alt={t('Question illustration')} />
       )}
-      {state.question?.code && <QuestionCode code={state.question.code} />}
+      {state.question?.code && <QuestionCode code={state.question.code} language={state.question.language} />}
       {!!reveal && state.reveal?.skipped && <div className="game-feedback">{t('Question skipped')}</div>}
+      {reveal && !host && state.me?.correct && (state.me.streak === 3 || state.me.streak === 5 ||
+        state.me.streak === 7 || (state.me.streak >= 10 && state.me.streak % 5 === 0)) && (
+        <aside className={`streak-banner streak-${state.me.streak}`} role="status">
+          <Avatar value={state.me.avatar} size={62} reaction="streak" />
+          <div><strong>{state.me.streak === 3 ? '🔥 ' + t('ON FIRE!') : state.me.streak === 5 ? '💥 ' + t('UNSTOPPABLE!') :
+            state.me.streak === 7 ? '⚡ ' + t('DOMINATING!') : '👑 ' + t('LEGENDARY!')}</strong>
+            <span>{state.me.streak} {t('correct in a row')} · +<CountUp value={state.me.latest ?? 0} /> {t('pts')}</span></div>
+        </aside>
+      )}
       {reveal && !state.reveal?.skipped && !host && (
         <div className={`game-feedback ${state.me?.correct ? 'positive' : ''}`}>
+          {state.me && <Avatar value={state.me.avatar} size={34} reaction={state.me.correct ? 'correct' : 'retry'} />}
           {state.me?.correct ? (
             <>
               <Check size={19} /> {t('Correct! +')}
@@ -660,6 +676,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   const { id = '' } = useParams()
   const { state, connection, error, offset, socket } = useRoom(id, role)
   const host = role === 'host'
+  const { warning, dismiss } = useFocusSignals(socket, host ? 'off' : state?.monitoring ?? 'off', state?.phase === 'QUESTION_ACTIVE', id)
   const [prefs, setPrefs] = useState<Preferences>(
     host ? defaultPreferences : { ...defaultPreferences, effects: 0 },
   )
@@ -670,6 +687,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
     options: [],
   })
   const [pending, setPending] = useState(false)
+  const [acknowledged, setAcknowledged] = useState<{ index: number; options: string[] }>()
   const sound = useSound(prefs, state)
   const [finalBoard, setFinalBoard] = useState(false)
   const [showFull, setShowFull] = useState(false)
@@ -716,7 +734,8 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   const question = state?.question
   const chosen = selected.question === question?.id ? selected.options : []
   function send(options: string[]) {
-    if (!question || pending || connection !== 'live' || !socket.current) return
+    if (!question || !state || state.phase !== 'QUESTION_ACTIVE' || state.me?.selected ||
+        acknowledged?.index === state.index || !options.length || pending || connection !== 'live' || !socket.current) return
     sound.unlock()
     setLocalError('')
     setPending(true)
@@ -732,6 +751,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
               result?.error ?? t('Connection interrupted. Check whether your answer was saved.'),
             )
           else {
+            setAcknowledged({ index: state.index, options })
             sound.submit()
             if (localStorage.getItem('qa.haptics') === 'on') navigator.vibrate?.(30)
           }
@@ -739,13 +759,18 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
       )
   }
   function choose(answer: string) {
-    if (question?.type === 'multiple')
-      setSelected({
-        question: question.id,
-        options: chosen.includes(answer) ? chosen.filter((x) => x !== answer) : [...chosen, answer],
-      })
-    else send([answer])
+    if (!question || pending || state?.me?.selected || acknowledged?.index === state?.index) return
+    setSelected({
+      question: question.id,
+      options: question.type === 'multiple'
+        ? chosen.includes(answer) ? chosen.filter((option) => option !== answer) : [...chosen, answer]
+        : [answer],
+    })
   }
+  const displayState = state?.me && acknowledged && acknowledged.index === state.index && !state.me.selected &&
+    ['QUESTION_ACTIVE', 'QUESTION_CLOSED'].includes(state.phase)
+    ? { ...state, me: { ...state.me, selected: acknowledged.options } } : state
+  const palette = arenaThemes[state?.arenaTheme ?? 'cyberpunk']
   function savePreferences(value: Preferences) {
     sound.unlock()
     setPrefs(value)
@@ -762,6 +787,8 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   return (
     <main
       className={`arena game-page ${host ? 'presenter' : 'student-game'}`}
+      data-arena-theme={state?.arenaTheme ?? 'cyberpunk'}
+      style={{ '--arena-glow': palette.glow, '--arena-edge': palette.edge, '--arena-base': palette.base, '--arena-accent': palette.accent } as React.CSSProperties}
       onPointerDown={sound.unlock}
     >
       <header className="arena-top">
@@ -857,6 +884,16 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
             )}
           </div>
         )}
+        {!host && state?.phase === 'LOBBY' && state.monitoring && state.monitoring !== 'off' &&
+          <aside className="hint-panel">
+            <ShieldCheck size={18} /> {t('Quiz-page focus changes are recorded during questions. They do not change your score.')}
+            {state.monitoring === 'strict' && <button type="button" className="button translucent" onClick={fullscreen}>{t('Toggle fullscreen')}</button>}
+          </aside>}
+        {!host && state?.monitoring === 'strict' && state.phase === 'QUESTION_ACTIVE' && warning &&
+          <div className="game-feedback" role="status"><Avatar value={state.me?.avatar ?? 0} size={42} reaction="retry" />
+            <span>{t('Back to the quiz. This device observed {0} exits, about {1} seconds away this time.', warning.exits, Math.round(warning.ms / 1000))}</span>
+            <button type="button" className="button translucent" onClick={dismiss}>{t('Continue')}</button>
+          </div>}
         {state?.phase === 'LOBBY' && (
           <Lobby
             state={state}
@@ -868,19 +905,19 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         )}
         {state?.phase === 'QUESTION_INTRO' && <Intro state={state} offset={offset} />}
         {state && ['QUESTION_ACTIVE', 'QUESTION_CLOSED', 'ANSWER_REVEAL'].includes(state.phase) && (
-          <QuestionScene state={state} host={host} offset={offset} selected={chosen} choose={choose} />
+          <QuestionScene state={displayState ?? state} host={host} offset={offset} selected={chosen} choose={choose} />
         )}
         {!host &&
           state?.phase === 'QUESTION_ACTIVE' &&
-          question?.type === 'multiple' &&
-          !state.me?.selected && (
-            <div className="arena-controls">
+          !displayState?.me?.selected && (
+            <div className="arena-controls answer-confirm">
+              <span>{t('Once confirmed, your answer cannot be changed.')}</span>
               <button
                 className="button arena-primary"
                 disabled={!chosen.length || pending || connection !== 'live'}
                 onClick={() => send(chosen)}
               >
-                {t('Submit answers')}
+                {t(pending ? 'Confirming…' : 'Confirm answer')}
               </button>
             </div>
           )}
@@ -888,20 +925,11 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         {state && ended && (
           <>
             <Podium rankings={state.rankings ?? []} />
-            {!host && state.me && (
-              <div className="personal-summary">
-                <Avatar value={state.me.avatar} size={58} />
-                <div>
-                  <strong>{state.me.name}</strong>
-                  <p>
-                    {number(state.me.score)} {t('points · Rank')} {state.me.rank ?? '—'}
-                  </p>
-                </div>
-              </div>
-            )}
+            {!host && state.me && <PersonalAwards room={state.id} />}
             <div className="arena-controls">
               {host ? (
                 <>
+                  <ShareLeaderboard group={state.groupId} name={state.group} course={state.course} />
                   <Link className="button arena-primary" to={`/reports/${state.id}`}>
                     {t('View full results')}
                   </Link>
@@ -950,6 +978,8 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         )}
         {host && state && !ended && state.phase !== 'CANCELLED' && (
           <div className="arena-controls presenter-controls">
+            {state.monitoring && state.monitoring !== 'off' && <Link className="button translucent"
+              to={`/integrity/${state.id}`} target="_blank" rel="noopener">{t('Private integrity monitor')}</Link>}
             {state.phase === 'LOBBY' && (
               <>
                 <button

@@ -1,3 +1,6 @@
+import { monitoringModes, type MonitoringMode } from '../shared/integrity'
+import { codeLanguages } from '../shared/model'
+import { arenaThemes, arenaThemeIds, type ArenaTheme } from '../shared/arena-style'
 import { useTranslation } from './i18n'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
@@ -53,7 +56,8 @@ function answerSet(q: Question, type: Question['type']): Question {
   if (type === 'boolean') return { ...q, type, answers: [newAnswer('True', true), newAnswer('False')] }
   if (type === 'multiple') return { ...q, type }
   const correct = q.answers.find((a) => a.correct)?.id ?? q.answers[0].id
-  return { ...q, type, answers: q.answers.map((a) => ({ ...a, correct: a.id === correct })) }
+  return { ...q, type, ...(type === 'code' ? { language: q.language ?? 'JavaScript' as const } : {}),
+    answers: q.answers.map((a) => ({ ...a, correct: a.id === correct })) }
 }
 function rekey(q: Question) {
   return { ...q, id: uid(), answers: q.answers.map((a) => ({ ...a, id: uid() })) }
@@ -321,6 +325,10 @@ export function AssignQuiz({
   )
   const [selection, setSelection] = useState('default')
   const [practice, setPractice] = useState(false)
+  const [monitoring, setMonitoring] = useState<MonitoringMode>('monitoring')
+  const preferences = useResource<{ user: import('../shared/model').Lecturer | null }>(mode === 'host' ? '/auth' : '/health')
+  const [theme, setTheme] = useState<ArenaTheme>()
+  const selectedTheme = theme ?? preferences.data?.user?.preferences.arenaTheme ?? 'cyberpunk'
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const available = assignments.data?.assignments.filter((a) => a.group_id === group) ?? []
@@ -341,6 +349,8 @@ export function AssignQuiz({
         const result = await api<{ id: string }>('/games', 'POST', {
           assignment_id: assignment.id,
           ranked: !practice,
+          arenaTheme: selectedTheme,
+          monitoring,
         })
         navigate(`/host/${result.id}`)
       }
@@ -357,6 +367,18 @@ export function AssignQuiz({
       <p className="subtle">{quiz.title}</p>
       {active.length ? (
         <form className="form-stack" onSubmit={submit}>
+          {mode === 'host' && <fieldset className="arena-theme-choices">
+            <legend>{t('Quiz theme')}</legend>
+            {arenaThemeIds.map((id) => <label key={id} style={{ background: arenaThemes[id].base, borderColor: arenaThemes[id].accent }}>
+              <input type="radio" name="arenaTheme" checked={selectedTheme === id} onChange={() => setTheme(id)} />
+              {t(arenaThemes[id].label)}
+            </label>)}
+          </fieldset>}
+          {mode === 'host' && <label>{t('Fair play monitoring')}
+            <select value={monitoring} onChange={(event) => setMonitoring(event.target.value as MonitoringMode)}>
+              {monitoringModes.map((id) => <option key={id} value={id}>{t(id === 'off' ? 'Off' : id === 'strict' ? 'Strict mode' : 'Monitoring mode')}</option>)}
+            </select>
+          </label>}
           <label>
             {t('Group')}
             <select
@@ -459,12 +481,13 @@ export function Preview({
           </p>
           <h3>{q.text || t('Untitled question')}</h3>
           {q.image && <img className="question-image" src={q.image} alt={t('Question illustration')} />}
-          {q.code && <QuestionCode code={q.code} />}
+          {q.code && <QuestionCode code={q.code} language={q.language} />}
           <div className="answers preview-answers">
             {q.answers.map((a, i) => (
               <div key={a.id} className={`answer-card answer-${i}`}>
                 <span className="answer-symbol">{shapes[i]}</span>
                 <strong>{a.text || t('Image answer')}</strong>
+                {a.code && <QuestionCode code={a.code} language={q.language} inline />}
                 {a.image && <img src={a.image} alt={t('Answer illustration')} />}
                 {a.correct && <Check size={19} />}
               </div>
@@ -739,6 +762,22 @@ function Editor({ quiz }: { quiz: Quiz }) {
         <button className="button secondary" disabled={!editable} onClick={() => setPanel('import')}>
           <FileUp size={16} /> {t('Import questions')}
         </button>
+        <button className="button secondary" type="button" onClick={() =>
+          saveFile('quizarena-questions.json', JSON.stringify(form.questions, null, 2), 'application/json')}>
+          {t('Export JSON')}
+        </button>
+        <button className="button secondary" type="button" onClick={() => {
+          const rows = form.questions.map((question) => ({
+            question: question.text, type: question.type, seconds: question.seconds, points: question.points,
+            mode: question.mode, shuffle: question.shuffle, language: question.language ?? '', code: question.code,
+            ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [[`answer_${i + 1}`, question.answers[i]?.text ?? ''],
+              [`answer_${i + 1}_code`, question.answers[i]?.code ?? '']]).flat()),
+            correct: question.answers.flatMap((answer, index) => answer.correct ? [index + 1] : []).join('|'),
+            explanation: question.explanation,
+          }))
+          saveFile('quizarena-questions.csv', Papa.unparse(rows, { escapeFormulae: true }))
+        }}>{t('Export CSV')}</button>
+
         {!editable && <Badge>{t('Archived')}</Badge>}
       </div>
       <div className="editor-grid">
@@ -900,6 +939,22 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     <Plus size={16} /> {t('Add answer')}
                   </button>
                 )}
+                {q.type === 'code' && <section className="form-stack code-editor-panel">
+                  <label>{t('Programming language')}
+                    <select value={q.language ?? 'JavaScript'} onChange={(event) => update({ ...q, language: event.target.value as Question['language'] })}>
+                      {codeLanguages.map((language) => <option key={language}>{language}</option>)}
+                    </select>
+                  </label>
+                  <label>{t('Programming code')}
+                    <textarea className="monospace" rows={5} maxLength={6000} value={q.code}
+                      onChange={(event) => update({ ...q, code: event.target.value })} />
+                  </label>
+                  {q.code && <QuestionCode code={q.code} language={q.language ?? 'JavaScript'} />}
+                  {q.answers.map((option, i) => <label key={option.id}>{t('Code for answer {0}', i + 1)}
+                    <textarea className="monospace" rows={2} maxLength={4000} value={option.code ?? ''}
+                      onChange={(event) => update({ ...q, answers: q.answers.map((a) => a.id === option.id ? { ...a, code: event.target.value } : a) })} />
+                  </label>)}
+                </section>}
                 <details className="media-options">
                   <summary>{t('Question media and explanation')}</summary>
                   <div className="form-stack">
@@ -918,7 +973,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                         maxLength={6000}
                       />
                     </label>
-                    {q.code && <QuestionCode code={q.code} />}
+                    {q.code && <QuestionCode code={q.code} language={q.language} />}
                     <label>
                       {t('Answer explanation')}
                       <textarea
@@ -954,6 +1009,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     value={q.type}
                     onChange={(e) => update(answerSet(q, e.target.value as Question['type']))}
                   >
+                    <option value="code">{t('Code Challenge')}</option>
                     <option value="single">{t('Single choice')}</option>
                     <option value="boolean">{t('True or false')}</option>
                     <option value="multiple">{t('Multiple correct')}</option>
@@ -1123,9 +1179,13 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
                   seconds: Number(row.seconds || 20),
                   points: Number(row.points || 1000),
                   explanation: row.explanation || '',
+                  mode: row.mode || 'speed',
+                  shuffle: row.shuffle === 'true',
+                  code: row.code || '',
+                  language: row.language || undefined,
                   answers: [1, 2, 3, 4, 5, 6]
-                    .filter((i) => row[`answer_${i}`])
-                    .map((i) => newAnswer(row[`answer_${i}`], correct.has(i))),
+                    .filter((i) => row[`answer_${i}`] || row[`answer_${i}_code`])
+                    .map((i) => ({ ...newAnswer(row[`answer_${i}`] || '', correct.has(i)), code: row[`answer_${i}_code`] || undefined })),
                 }
               })
             }

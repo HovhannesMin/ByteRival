@@ -2,6 +2,15 @@
 
 Updated 2026-11-26.
 
+## V1.1 local preview
+
+- Preserved the staged load-testing work in checkpoint `079adb4` on `feature/visual-gameplay-v1.1`. Added 30 MIT-licensed characters, six saved room themes, per-student shuffling with canonical colors and icons, and explicit answer confirmation.
+- Added localized streak effects, versioned achievement snapshots, personal results, sortable lecturer results and a separate fullscreen classroom view. Historical scores and the existing cumulative board are preserved.
+- Added revocable group QR sharing, Code Challenge authoring and import/export, and optional focus monitoring with private live and historical reports. Browser focus data carries no scoring consequences.
+- The 50-client isolated SQLite load trial passed. All 500 answers, 50 rank and award snapshots, rejections, and cumulative totals matched. Ten planned reconnects recovered and no unexpected disconnects occurred. Acknowledgments were 21 ms p95 and 22 ms p99.
+- Type checking, lint, and the Node 24.22.1 production build passed. All 21 tests and the five-student browser workflow passed on SQLite and an isolated loopback PostgreSQL instance. Reviewed desktop lobby, mobile gameplay and QR leaderboard, tablet results, and fullscreen award navigation.
+- The preview uses `data/quizarena-v1.1-preview.sqlite` and is available at `http://localhost:5373/`. See [V1.1 local walkthrough](V1.1_LOCAL.md). All application and database testing ran locally. No cloud service, deploy config, or production data changed.
+
 ## Neon PostgreSQL and Render
 
 - Ported the game, API, reports, and account tooling to the async storage adapter. Production requires PostgreSQL. SQLite remains the local default. Added a production health endpoint, Render Free Blueprint, and deployment guide.

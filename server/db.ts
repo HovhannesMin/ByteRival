@@ -71,11 +71,14 @@ export async function openDatabase(path?: string, metrics?: LoadMetrics): Promis
     if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 })
     const connection = new DatabaseSync(filename)
     connection.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
-    db = createStore({ beginSql: 'BEGIN IMMEDIATE',
+    db = createStore({ beginSql: 'BEGIN IMMEDIATE', recordQueue: metrics?.recordQueue,
       async query(sql, values) {
-        const statement = connection.prepare(sql)
-        if (/^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql)) return { rows: statement.all(...values), changes: 0 }
-        return { rows: [], changes: Number(statement.run(...values).changes) }
+        const start = metrics ? performance.now() : 0
+        try {
+          const statement = connection.prepare(sql)
+          if (/^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql)) return { rows: statement.all(...values), changes: 0 }
+          return { rows: [], changes: Number(statement.run(...values).changes) }
+        } finally { metrics?.recordDb(performance.now() - start) }
       },
       async exec(sql) { connection.exec(sql) },
       async close() { connection.close() },

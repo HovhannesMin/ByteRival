@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Check, ChevronRight, FileImage, Globe2, Inbox, X } from 'lucide-react'
 import { upload } from './api'
-import type { Course } from '../shared/model'
+import type { CodeLanguage, Course } from '../shared/model'
 
 export const avatarNames = [
   'Ember',
@@ -32,18 +32,21 @@ export function Avatar({
   size = 46,
   animate = false,
   className = '',
+  reaction,
 }: {
   value: number
   size?: number
   animate?: boolean
   className?: string
+  reaction?: 'join' | 'correct' | 'retry' | 'streak' | 'rank' | 'win'
 }) {
   return (
     <img
       aria-hidden="true"
-      className={`avatar ${animate ? 'floating' : ''} ${className}`}
+      className={`avatar ${reaction ? 'avatar-' + reaction : animate ? 'floating' : ''} ${className}`}
       style={{ width: size, height: size }}
-      src={`/assets/avatars/${value}.svg`}
+      src={`/assets/emoji/${value >= 0 && value < 30 ? value : 0}.png`}
+      decoding="async"
       alt=""
     />
   )
@@ -288,30 +291,19 @@ export function Copy({ value, label }: { value: string; label: string }) {
   )
 }
 
-export function QuestionCode({ code }: { code: string }) {
-  const parts = code.split(
-    /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/[^\n]*|\b(?:const|let|var|function|return|class|new|if|else|await|async|import|from|export|true|false|null|def|print|for|in|while)\b|\b\d+(?:\.\d+)?\b)/g,
-  )
-  return (
-    <pre className="code-snippet">
-      <code>
-        {parts.map((part, i) => (
-          <span
-            key={i}
-            className={
-              i % 2
-                ? part.startsWith('//')
-                  ? 'code-comment'
-                  : /^['"]/.test(part)
-                    ? 'code-string'
-                    : 'code-token'
-                : undefined
-            }
-          >
-            {part}
-          </span>
-        ))}
-      </code>
-    </pre>
-  )
+export function QuestionCode({ code, language, inline = false }: { code: string; language?: CodeLanguage; inline?: boolean }) {
+  const Block = inline ? 'span' : 'pre'
+  const pattern = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/[^\n]*|#[^\n]*|--[^\n]*|<!--.*?-->|<\/?[\w:-]+|\b(?:const|let|var|function|return|class|new|if|else|elif|await|async|import|from|export|true|false|null|None|def|print|for|in|while|public|private|static|int|void|using|namespace|echo|fi|then|SELECT|FROM|WHERE|JOIN|INSERT|UPDATE|VALUES|GROUP|ORDER|BY|display|color|position)\b|\b\d+(?:\.\d+)?\b)/gi
+  return <Block className={`code-snippet numbered-code ${inline ? 'inline-code' : ''}`}>
+    {language && <span className="code-language">{language}</span>}
+    <code>
+      {code.split('\n').map((line, index) => <span className="code-line" key={index}>
+        <span className="code-number" aria-hidden="true">{index + 1}</span>
+        <span>{(language === 'Plain text' ? [line] : line.split(pattern)).map((part, i) => <span key={i}
+          className={i % 2 ? /^(?:\/\/|#|--|<!--)/.test(part) ? 'code-comment' : /^['"]/.test(part) ? 'code-string' : 'code-token' : undefined}>
+          {part}
+        </span>)}</span>
+      </span>)}
+    </code>
+  </Block>
 }

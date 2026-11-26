@@ -17,7 +17,7 @@ const source = new DatabaseSync(filename, { readOnly: true })
 const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10000 })
 const files = readdirSync('migrations').filter((file) => file.endsWith('.sql')).sort()
 const tables = ['lecturers', 'auth_sessions', 'courses', 'groups', 'students', 'memberships',
-  'quizzes', 'quiz_versions', 'assignments', 'games', 'participants', 'rounds', 'answers', 'results', 'audit_logs', 'uploads']
+  'quizzes', 'quiz_versions', 'assignments', 'games', 'participants', 'rounds', 'answers', 'results', 'audit_logs', 'uploads', 'leaderboard_shares', 'session_achievements', 'integrity_events', 'integrity_reviews']
 
 // Compare canonical content, not just row counts. PG bigint is returned as a
 // string by default; normalize the corresponding SQLite numbers, and binary data.
@@ -47,7 +47,10 @@ async function main() {
       await client.query('INSERT INTO migrations(name) VALUES($1)', [name])
     }
     const counts: Record<string, number> = {}
+    const sourceTables = new Set(source.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((row) => row.name))
     for (const table of tables) {
+      // The source may be a snapshot from an older release.
+      if (!sourceTables.has(table)) continue
       const columns = source.prepare(`PRAGMA table_info("${table}")`).all() as { name: string; type: string }[]
       const names = columns.map((column) => column.name)
       const numeric = new Set(columns.filter((column) => column.type === 'INTEGER').map((column) => column.name))

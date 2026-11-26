@@ -316,6 +316,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await expect(
       host.getByRole('dialog').getByRole('combobox', { name: 'Group', exact: true }),
     ).toHaveValue(groupId)
+    await host.getByRole('radio', { name: 'Space' }).check()
     await host.getByRole('button', { name: 'Create private room' }).click()
     await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
     await expect(host).toHaveURL(/\/host\/[a-f0-9-]+$/)
@@ -349,6 +350,9 @@ test('one lecturer and five students complete a persistent ranked game', async (
       ),
     )
     await expect(host.getByText('5 connected')).toBeVisible()
+    await expect(pages[0].locator('main')).toHaveAttribute('data-arena-theme', 'space')
+    await expect(pages[0].getByText(/focus changes are recorded/)).toBeVisible()
+
     await expect(host.getByText('LAN Player')).toBeVisible()
     const repeatedNickname = await pages[0].request.post(`${lanOrigin}/api/join`, {
       headers: { Origin: lanOrigin },
@@ -385,7 +389,12 @@ test('one lecturer and five students complete a persistent ranked game', async (
       .emitWithAck('room:answer', { question: finalHostState?.question?.id, selected: ['x'] })
     expect(unauthorized).toMatchObject({ ok: false, error: expect.stringMatching(/verified player/) })
     await pages[0].screenshot({ path: testInfo.outputPath('student-question.png') })
+    await pages[0].getByRole('button', { name: 'A color theme', exact: true }).click()
+    await expect(pages[0].getByRole('button', { name: 'Confirm answer' })).toBeEnabled()
+    expect(finalHostState?.submitted).toBe(0)
+
     await pages[0].getByRole('button', { name: correct, exact: true }).click()
+    await pages[0].getByRole('button', { name: 'Confirm answer' }).click()
     await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
     const duplicate = await observeSocket(students[0], game)
     await new Promise<void>((resolve) => {
@@ -399,9 +408,11 @@ test('one lecturer and five students complete a persistent ranked game', async (
     duplicate.close()
     await pages[0].reload()
     await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
-    await Promise.all([correct, 'A color theme', correct, correct].map((name, index) =>
-      pages[index + 1].getByRole('button', { name, exact: true }).click(),
-    ))
+    await Promise.all([correct, 'A color theme', correct, correct].map(async (name, index) => {
+      const player = pages[index + 1]
+      await player.getByRole('button', { name, exact: true }).click()
+      await player.getByRole('button', { name: /Confirm answer|Հաստատել պատասխանը/ }).click()
+    }))
     await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible()
     await expect(host.getByText('Correct', { exact: true })).toBeVisible()
     await host.getByRole('button', { name: 'Show Top 3' }).click()
@@ -411,6 +422,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await host.getByRole('button', { name: 'Next question' }).click()
     await expect(pages[0].getByRole('heading', { name: 'Արդյո՞ք 2 + 2 = 4։' })).toBeVisible()
     await pages[0].getByRole('button', { name: 'True', exact: true }).click()
+    await pages[0].getByRole('button', { name: 'Confirm answer' }).click()
     await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
     await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible({ timeout: postgresTest ? 25_000 : 7000 })
     await host.getByRole('button', { name: 'Show Top 3' }).click()
@@ -430,6 +442,14 @@ test('one lecturer and five students complete a persistent ranked game', async (
     expect(first.points).toBe(scoreAnswer(model, [option.id], first.elapsed).points)
     expect(second.elapsed).toBeGreaterThan(first.elapsed)
     expect(report.rankings[0].score).toBe(first.points + 1000)
+    expect(report.rankings[0].performance?.achievements.map((a) => a.id)).toContain('champion')
+    await expect(pages[0].getByText('Your final result')).toBeVisible()
+    const anonymousResult = await browser.newContext()
+    try {
+      expect((await anonymousResult.request.get(`${origin}/api/player/${game}/results`)).status()).toBe(403)
+      expect((await anonymousResult.request.get(`${origin}/api/integrity/${game}`)).status()).toBe(401)
+    } finally { await anonymousResult.close() }
+
     expect(report.answers).toHaveLength(6)
     if (postgresTest) {
       const { default: pg } = await import('pg')
@@ -480,6 +500,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await write(teacher.request, `/games/${replay.id}/action`, { action: 'start' })
     await expect(pages[0].getByRole('heading', { name: questionText })).toBeVisible()
     await pages[0].getByRole('button', { name: correct, exact: true }).click()
+    await pages[0].getByRole('button', { name: 'Confirm answer' }).click()
     await write(teacher.request, `/games/${replay.id}/action`, { action: 'finish' })
     expect(await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).toEqual(board)
     await write(
@@ -535,6 +556,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await write(teacher.request, `/games/${nextGame.id}/action`, { action: 'start' })
     await expect(pages[4].getByRole('heading', { name: questionText })).toBeVisible()
     await pages[4].getByRole('button', { name: correct, exact: true }).click()
+    await pages[4].getByRole('button', { name: 'Հաստատել պատասխանը' }).click()
     await expect(pages[4].locator('.game-feedback')).toContainText('Ճիշտ է։')
     await write(teacher.request, `/games/${nextGame.id}/action`, { action: 'finish' })
     const followUpReport = await read<SessionReport>(teacher.request, `/reports/${nextGame.id}`)
@@ -560,6 +582,40 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await association.getByRole('button', { name: 'Remove link' }).click()
     await expect(cell.getByRole('button', { name: 'Link LAN Player to a student' })).toBeVisible()
     expect(await credited()).toMatchObject({ score: followUpNickname.score, played: 1 })
+    await host.getByRole('button', { name: 'Share leaderboard', exact: true }).click()
+    const share = host.getByRole('dialog', { name: 'Share leaderboard' })
+    await share.getByRole('button', { name: 'Enable sharing' }).click()
+    await expect(share.getByRole('img', { name: 'Scan to open the group leaderboard' })).toBeVisible()
+    const handoff = new URL(await share.getByRole('textbox', { name: 'Leaderboard link' }).inputValue())
+    expect(handoff.hostname).not.toBe('localhost')
+    const guest = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    try {
+      const publicPage = await guest.newPage()
+      await publicPage.goto(origin + handoff.pathname)
+      await expect(publicPage.getByRole('heading', { name: 'Classroom Alpha', exact: true })).toBeVisible()
+      await expect(publicPage.getByText('Player One')).toBeVisible()
+      await publicPage.screenshot({ path: testInfo.outputPath('shared-leaderboard-mobile.png') })
+      const publicPath = `${origin}/api/shared-leaderboard/${handoff.pathname.split('/').at(-1)}`
+      const response = await guest.request.get(publicPath)
+      expect(response.headers()['x-robots-tag']).toContain('noindex')
+      expect(Object.keys((await response.json()).rows[0]).sort()).toEqual(['avatar', 'name', 'played', 'rank', 'score'])
+      await share.getByRole('button', { name: 'Revoke link' }).click()
+      await expect(share.getByRole('button', { name: 'Enable sharing' })).toBeVisible()
+      expect((await guest.request.get(publicPath)).status()).toBe(404)
+    } finally { await guest.close() }
+    await host.goto(`${origin}/quizzes/${quizId}/edit`)
+    await host.getByLabel('Question type').selectOption('code')
+    const codeEditor = host.locator('.code-editor-panel')
+    await codeEditor.getByLabel('Programming language').selectOption('HTML')
+    const literal = '<script>window.quizArenaInjected = true</script>\n<main>Quiz text</main>'
+    await codeEditor.getByLabel('Programming code').fill(literal)
+    await expect(codeEditor.locator('.numbered-code')).toContainText('window.quizArenaInjected = true')
+    expect(await host.evaluate(() => 'quizArenaInjected' in window)).toBe(false)
+    await expect.poll(async () => (await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`))
+      .questions[0]?.code).toBe(literal)
+    const exported = host.waitForEvent('download')
+    await host.getByRole('button', { name: 'Export JSON', exact: true }).click()
+    expect((await exported).suggestedFilename()).toBe('quizarena-questions.json')
     expect(errors).toEqual([])
   } finally {
     await Promise.all([teacher, ...students].map((context) => context.close()))

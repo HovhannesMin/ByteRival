@@ -613,6 +613,7 @@ export function Settings() {
             setSaved(false)
             try {
               await preferences({
+                ...user.preferences,
                 theme: data.get('theme') === 'dark' ? 'dark' : 'light',
                 reduceMotion: data.has('reduceMotion'),
                 music: Number(data.get('music')) / 100,

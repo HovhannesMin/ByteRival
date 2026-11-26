@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:load:local": "bash scripts/load-local.sh",
     "test:load": "node --import tsx scripts/load-room.ts",
     "test:e2e": "playwright test",
     "build": "npm run typecheck && vite build && esbuild server/index.ts --bundle --packages=external --platform=node --format=esm --target=node24 --outfile=dist/server.mjs",

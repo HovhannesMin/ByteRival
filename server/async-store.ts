@@ -37,6 +37,7 @@ export function createStore(driver: Driver) {
   return {
     exclusive,
     enqueue,
+    inLane: () => Boolean(context.getStore()?.active),
     async one<T>(sql: string, ...values: Value[]) {
       return exclusive(async () => (await driver.query(sql, values)).rows[0] as T | undefined)
     },

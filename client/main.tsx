@@ -21,9 +21,11 @@ const Leaderboards = lazy(() => import('./academy').then((m) => ({ default: m.Le
 const QuizLibrary = lazy(() => import('./editor').then((m) => ({ default: m.QuizLibrary })))
 const NewQuiz = lazy(() => import('./editor').then((m) => ({ default: m.NewQuiz })))
 const QuizEditor = lazy(() => import('./editor').then((m) => ({ default: m.QuizEditor })))
+const IntegrityPage = lazy(() => import('./integrity').then((m) => ({ default: m.IntegrityPage })))
 const Reports = lazy(() => import('./reports').then((m) => ({ default: m.Reports })))
 const ReportPage = lazy(() => import('./reports').then((m) => ({ default: m.ReportPage })))
 const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
+const SharedLeaderboard = lazy(() => import('./leaderboard-share').then((m) => ({ default: m.SharedLeaderboard })))
 const Join = lazy(() => import('./game').then((m) => ({ default: m.Join })))
 
 function App() {
@@ -38,6 +40,7 @@ function App() {
         }
       >
         <Routes>
+          <Route path="/leaderboard/share/:token" element={<SharedLeaderboard />} />
           <Route path="/join" element={<Join />} />
           <Route path="/play/:id" element={<Arena role="student" />} />
           <Route path="/host/:id" element={<Arena role="host" />} />
@@ -55,6 +58,7 @@ function App() {
             <Route path="/sessions" element={<Reports live />} />
             <Route path="/leaderboards/:id?" element={<Leaderboards />} />
             <Route path="/reports" element={<Reports />} />
+            <Route path="/integrity/:id" element={<IntegrityPage />} />
             <Route path="/reports/:id" element={<ReportPage />} />
             <Route path="/settings" element={<Settings />} />
             <Route

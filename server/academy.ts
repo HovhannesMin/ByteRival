@@ -257,15 +257,19 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
     )),
   )
   const questions = JSON.parse(version.questions) as Question[]
-  const rankings = (await db.all<SessionReport['rankings'][number]>(
+  const resultRows = (await db.all<SessionReport['rankings'][number] & { award_snapshot?: string }>(
     `SELECT p.id,p.display_name AS name,p.avatar,coalesce(p.student_id,p.linked_student_id) AS student,
     linked.display_name AS linkedStudentName,r.rank,r.score,r.correct,r.correct_time AS correctTime,
-    r.answered,0 AS latest,0 AS movement,0 AS streak
+    r.answered,0 AS latest,0 AS movement,0 AS streak,award.snapshot AS award_snapshot
     FROM results r JOIN participants p ON p.id=r.participant_id
     LEFT JOIN students linked ON linked.id=p.linked_student_id
+    LEFT JOIN session_achievements award ON award.game_id=r.game_id AND award.participant_id=r.participant_id
     WHERE r.game_id=? ORDER BY r.rank`,
     game,
   ))
+  const rankings = resultRows.map(({ award_snapshot, ...row }) => ({
+    ...row, performance: award_snapshot ? JSON.parse(award_snapshot) as NonNullable<SessionReport['rankings'][number]['performance']> : undefined,
+  }))
   const answers = (await db.all<{
     name: string
     question_index: number
@@ -291,6 +295,8 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
       return {
         index: round.question_index,
         text: q.text,
+        code: q.code,
+        language: q.language,
         skipped: Boolean(round.skipped),
         accuracy:
           round.skipped || !rankings.length
@@ -299,6 +305,7 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
         options: q.answers.map((a) => ({
           id: a.id,
           text: a.text,
+          code: a.code,
           correct: a.correct,
           count: submitted.filter((x) => (JSON.parse(x.selected) as string[]).includes(a.id)).length,
         })),
@@ -310,7 +317,10 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
         name: a.name,
         question: q.text,
         selected: (JSON.parse(a.selected) as string[]).map(
-          (option) => q.answers.find((x) => x.id === option)?.text ?? '',
+          (option) => {
+            const found = q.answers.find((x) => x.id === option)
+            return found?.text || found?.code || ''
+          },
         ),
         correct: Boolean(a.correct) && !skipped.has(a.question_index),
         skipped: skipped.has(a.question_index),

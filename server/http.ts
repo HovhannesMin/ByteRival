@@ -2,6 +2,9 @@ import express, { type Request, type Response } from 'express'
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import { parseCookie, stringifySetCookie } from 'cookie'
 import { randomBytes, randomInt } from 'node:crypto'
+import { monitoringModes, reviewLabels } from '../shared/integrity'
+import { integrityReport, reviewIntegrity } from './integrity'
+import { arenaThemeIds } from '../shared/arena-style'
 import { z } from 'zod'
 import {
   courses,
@@ -320,7 +323,7 @@ function exportCsv(res: Response, file: string, rows: (string | number | null | 
     .send('\ufeff' + csv(rows))
 }
 
-export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void) {
+export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set()) {
   const api = express.Router()
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -397,6 +400,43 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         you: id === player.student_id,
       })),
     })
+  })
+
+  api.get('/player/:room/results', async (req, res) => {
+    const room = body(gameIdSchema, req.params.room)
+    const raw = roomToken(req.headers.cookie, room)
+    if (!raw) throw new Problem(403, 'This player session is unavailable.')
+    const result = required(await db.one<{
+      name: string; avatar: number; rank: number; score: number; correct: number; questions: number; snapshot?: string
+    }>(`SELECT p.display_name AS name,p.avatar,r.rank,r.score,r.correct,r.questions,a.snapshot
+        FROM participants p JOIN results r ON r.game_id=p.game_id AND r.participant_id=p.id
+        JOIN games g ON g.id=p.game_id
+        LEFT JOIN session_achievements a ON a.game_id=r.game_id AND a.participant_id=r.participant_id
+        WHERE p.game_id=? AND p.token_hash=? AND p.removed=0 AND g.completed IS NOT NULL`, room, hash(raw)),
+      'Your final result is unavailable.')
+    const { snapshot, ...safe } = result
+    res.json({ ...safe, performance: snapshot ? JSON.parse(snapshot) as unknown : undefined })
+  })
+
+  api.get('/shared-leaderboard/:token', limit(150, 60_000, 'Too many requests. Wait a moment.'), async (req, res) => {
+    res.set({ 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Referrer-Policy': 'no-referrer' })
+    const key = req.params.token
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(key)) throw new Problem(404, 'This leaderboard link is unavailable.')
+    const board = await db.transaction(async () => {
+      const share = required(await db.one<{ group_id: string; name: string; course: string; show_all: number; created: number }>(
+        `SELECT s.group_id,s.show_all,s.created,g.name,c.title AS course
+        FROM leaderboard_shares s JOIN groups g ON g.id=s.group_id JOIN courses c ON c.id=g.course_id
+        WHERE s.token=? AND g.archived=0 AND c.archived=0`, key,
+      ), 'This leaderboard link is unavailable.')
+      const rows = await leaderboard(db, share.group_id)
+      return {
+        group: share.name, course: share.course, showAll: Boolean(share.show_all), checkedAt: Date.now(),
+        rows: rows.slice(0, share.show_all ? rows.length : 5).map(({ name, avatar, rank, score, played }) => ({
+          name, avatar, rank, score, played,
+        })),
+      }
+    })
+    res.json(board)
   })
 
   const staff = express.Router()
@@ -522,6 +562,40 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const group = (await getGroup(db, owner(res), req.params.id))
     await db.run('UPDATE groups SET archived=? WHERE id=?', Number(body(archive, req.body).archived), group.id)
     res.json({ ok: true })
+  })
+  const shareLink = (req: express.Request, key: string) =>
+    new URL('/leaderboard/share/' + key, sharedOrigin ?? process.env.PUBLIC_ORIGIN ?? `http://${req.headers.host}`).href
+  const shareState = async (req: express.Request, group: string) => {
+    const share = await db.one<{ token: string; show_all: number }>(
+      'SELECT token,show_all FROM leaderboard_shares WHERE group_id=?', group,
+    )
+    return { url: share ? shareLink(req, share.token) : null, showAll: Boolean(share?.show_all) }
+  }
+  staff.get('/groups/:id/leaderboard-share', async (req, res) => {
+    const group = await getGroup(db, owner(res), req.params.id)
+    res.json(await shareState(req, group.id))
+  })
+  staff.put('/groups/:id/leaderboard-share', async (req, res) => {
+    const input = body(z.object({ enabled: z.boolean(), showAll: z.boolean().default(false), rotate: z.boolean().default(false) }), req.body)
+    const status = await db.transaction(async () => {
+      const group = await getGroup(db, owner(res), req.params.id)
+      if (!input.enabled) await db.run('DELETE FROM leaderboard_shares WHERE group_id=?', group.id)
+      else {
+        if (group.archived || group.closed) throw new Problem(409, 'Restore the group before sharing.')
+        const existing = await db.one<{ token: string }>('SELECT token FROM leaderboard_shares WHERE group_id=?', group.id)
+        if (existing && !input.rotate) {
+          await db.run('UPDATE leaderboard_shares SET show_all=? WHERE group_id=?', Number(input.showAll), group.id)
+        } else {
+          await db.run(
+            `INSERT INTO leaderboard_shares (group_id,token,show_all,created) VALUES (?,?,?,?)
+              ON CONFLICT(group_id) DO UPDATE SET token=excluded.token,show_all=excluded.show_all,created=excluded.created`,
+            group.id, token(), Number(input.showAll), Date.now(),
+          )
+        }
+      }
+      return shareState(req, group.id)
+    })
+    res.json(status)
   })
   staff.get('/groups/:id/leaderboard', async (req, res) => {
     const group = (await getGroup(db, owner(res), req.params.id))
@@ -782,10 +856,33 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         assignment_id: identifiers,
         ranked: z.boolean().default(true),
         guests: z.boolean().default(false),
+        arenaTheme: z.enum(arenaThemeIds).optional(),
+        monitoring: z.enum(monitoringModes).default('monitoring'),
       }),
       req.body,
     )
-    res.status(201).json((await games.create(owner(res), input.assignment_id, input.ranked, input.guests)))
+    const teacher = lecturer(res.locals.user as LecturerRow)
+    const result = await db.transaction(async () => {
+      const room = await games.create(teacher.id, input.assignment_id, input.ranked, input.guests,
+        input.arenaTheme ?? teacher.preferences.arenaTheme, input.monitoring)
+      if (input.arenaTheme && input.arenaTheme !== teacher.preferences.arenaTheme) {
+        await db.run('UPDATE lecturers SET preferences=? WHERE id=?',
+          JSON.stringify({ ...teacher.preferences, arenaTheme: input.arenaTheme }), teacher.id)
+      }
+      return room
+    })
+    res.status(201).json(result)
+  })
+  staff.get('/integrity/:room', async (req, res) => {
+    const room = body(gameIdSchema, req.params.room)
+    res.json(await integrityReport(db, room, owner(res), online(room)))
+  })
+  staff.put('/integrity/:room/:player/review', async (req, res) => {
+    const room = body(gameIdSchema, req.params.room)
+    const player = body(gameIdSchema, req.params.player)
+    const input = body(z.object({ label: z.enum(reviewLabels), note: z.string().trim().max(500).default('') }), req.body)
+    await reviewIntegrity(db, room, owner(res), player, input.label, input.note)
+    res.json({ ok: true })
   })
   staff.post('/games/:room/action', async (req, res) => {
     const game = body(gameIdSchema, req.params.room)

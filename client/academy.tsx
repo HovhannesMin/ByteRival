@@ -1,3 +1,4 @@
+import { ShareLeaderboard } from './leaderboard-share'
 import { useTranslation } from './i18n'
 import { useState, type FormEvent } from 'react'
 import {
@@ -881,6 +882,7 @@ export function GroupPage() {
         actions={
           available && (
             <>
+              <ShareLeaderboard group={group.id} name={group.name} course={group.course} />
               <Link to={createLink} className="button secondary">
                 <Plus size={17} /> {t('Create quiz')}
               </Link>
@@ -1452,6 +1454,7 @@ export function LeaderboardContent({ group }: { group: Group }) {
           </p>
         </div>
         <div className="header-actions">
+          {!group.archived && <ShareLeaderboard group={group.id} name={group.name} course={group.course} />}
           <select
             aria-label={t('Leaderboard period')}
             value={period}

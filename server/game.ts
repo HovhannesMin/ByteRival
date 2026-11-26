@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import {
-  calculateStreak,
+  streakStats,
   compareRank,
   quizIssue,
   scoreAnswer,
@@ -12,9 +12,15 @@ import {
 } from '../shared/model'
 import { hash, id, Problem, required, token, type DB } from './db'
 import { roomBatch, type Outcome } from './room-batch'
+import { avatarCount, type ArenaTheme } from '../shared/arena-style'
+import { publicQuestion, playerQuestion } from './answer-order'
+import { buildAchievements } from './achievements'
+import type { MonitoringMode } from '../shared/integrity'
 
 type Game = {
   id: string
+  arena_theme: ArenaTheme
+  monitoring: MonitoringMode
   assignment_id: string
   title: string
   course: string
@@ -103,7 +109,7 @@ export class GameEngine {
     ))
   }
 
-  async create(owner: string, assignment: string, ranked: boolean, guests: boolean) {
+  async create(owner: string, assignment: string, ranked: boolean, guests: boolean, theme: ArenaTheme = 'cyberpunk', monitoring: MonitoringMode = 'monitoring') {
     return (await this.db.transaction(async () => {
       const quiz = required(
         (await this.db.one<{ id: string; title: string; questions: string; status: string }>(
@@ -158,7 +164,7 @@ export class GameEngine {
       if (!pin) throw new Problem(503, 'No game PINs are available. Try again.')
       const gameId = id()
       await this.db.run(
-        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated) VALUES (?,?,?,?,'LOBBY',?,?,?,?)`,
+        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?)`,
         gameId,
         assignment,
         versionId,
@@ -167,6 +173,8 @@ export class GameEngine {
         Number(guests),
         now,
         now,
+        theme,
+        monitoring,
       )
       return { id: gameId, pin }
     }))
@@ -235,7 +243,7 @@ export class GameEngine {
           } else {
             const player: Participant = {
               id: id(), student_id: student?.id ?? null, display_name: student?.display_name ?? nickname!,
-              avatar: student?.avatar ?? randomInt(20), token_hash: tokenHash, removed: 0,
+              avatar: student?.avatar ?? randomInt(avatarCount), token_hash: tokenHash, removed: 0,
             }
             if (student) byStudent.set(student.id, player)
             byToken.set(tokenHash, player)
@@ -442,6 +450,7 @@ export class GameEngine {
         .map((p) => {
           const eligible = (byPlayer.get(p.id) ?? []).filter((a) => a.question_index <= upto)
           const correct = eligible.filter((a) => a.correct)
+          const streak = streakStats(eligible, upto, skipped)
           return {
             id: p.id,
             student: p.student_id ?? undefined,
@@ -451,7 +460,8 @@ export class GameEngine {
             correct: correct.length,
             correctTime: correct.reduce((sum, a) => sum + a.elapsed, 0),
             answered: eligible.length,
-            streak: calculateStreak(eligible, upto, skipped),
+            streak: streak.current,
+            longestStreak: streak.longest,
             latest: eligible.find((a) => a.question_index === upto)?.points ?? 0,
             rank: 0,
             movement: 0,
@@ -475,6 +485,19 @@ export class GameEngine {
       await this.db.run(
         'INSERT INTO results VALUES ' + batch.map(() => '(?,?,?,?,?,?,?,?)').join(','),
         ...batch.flatMap((rank) => [game.id, rank.id, rank.score, rank.correct, rank.correctTime, rank.answered, questions, rank.rank]),
+      )
+    }
+    const eligible = rounds.filter((r) => !r.skipped).map((r) => r.question_index).sort((a, b) => a - b)
+    const rankAt = (index: number) => new Map(this.rankAnswers(players, rounds, answers, index).map((r) => [r.id, r.rank]))
+    const awards = buildAchievements(rankings, rounds, answers, JSON.parse(game.questions) as Question[],
+      rankAt(eligible[Math.floor(eligible.length / 2) - 1] ?? -1),
+      rankAt(eligible.at(-2) ?? -1),
+    )
+    for (let start = 0; start < rankings.length; start += 100) {
+      const batch = awards.slice(start, start + 100)
+      if (batch.length) await this.db.run(
+        'INSERT INTO session_achievements VALUES ' + batch.map(() => '(?,?,?,?)').join(','),
+        ...batch.flatMap((award, index) => [game.id, rankings[start + index].id, award.version, JSON.stringify(award)]),
       )
     }
     const now = this.clock()
@@ -528,6 +551,8 @@ export class GameEngine {
     }
     const safeRank = ({ student: _student, ...entry }: Ranking) => entry
     const state: GameState = {
+      arenaTheme: game.arena_theme,
+      monitoring: game.monitoring,
       id: game.id,
       title: game.title,
       course: game.course,
@@ -559,13 +584,7 @@ export class GameEngine {
             }
           : undefined,
     }
-    if (q && visible) {
-      const { answers: options, explanation: _explanation, ...publicFields } = q
-      const safe = options.map(({ correct: _correct, ...option }) => option)
-      if (q.shuffle)
-        safe.sort((a, b) => hash(game.id + q.id + a.id).localeCompare(hash(game.id + q.id + b.id)))
-      state.question = { ...publicFields, answers: safe }
-    }
+    if (q && visible) state.question = publicQuestion(q)
     const scores = showRank ? rankings.map(safeRank) : undefined
     const top3 = scores?.slice(0, 3)
     const playersById = new Map(players.map((p) => [p.id, p]))
@@ -579,6 +598,7 @@ export class GameEngine {
       return {
         ...state,
         rankings: top3,
+        question: state.question ? playerQuestion(state.question, game.id, viewer.id) : undefined,
         me: me ? {
           id: me.id,
           name: me.display_name,
@@ -587,6 +607,7 @@ export class GameEngine {
           score: ownRank?.score ?? 0,
           rank: showReveal || game.question_index > 0 ? ownRank?.rank : undefined,
           streak: ownRank?.streak ?? 0,
+          longestStreak: ownRank?.longestStreak ?? 0,
           selected: ownAnswer ? JSON.parse(ownAnswer.selected) as string[] : undefined,
           correct: showReveal && !round?.skipped && ownAnswer ? Boolean(ownAnswer.correct) : undefined,
           latest: showReveal ? ownRank?.latest : undefined,

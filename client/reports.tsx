@@ -1,3 +1,7 @@
+import { shapes } from '../shared/model'
+import { LecturerAwards } from './awards'
+import { QuestionCode } from './ui'
+import { ShareLeaderboard } from './leaderboard-share'
 import { useTranslation } from './i18n'
 import { useState } from 'react'
 import { ChevronRight, Download, Radio, Trophy } from 'lucide-react'
@@ -181,6 +185,8 @@ export function ReportPage() {
         }
         actions={
           <>
+            <ShareLeaderboard group={session.group_id} name={session.group_name} course={session.course} />
+            <Link className="button secondary" to={`/integrity/${session.id}`}>{t('Historical integrity report')}</Link>
             <Link className="button secondary" to={`/host/${session.id}`}>
               <Trophy size={17} /> {t('View podium')}
             </Link>
@@ -190,6 +196,35 @@ export function ReportPage() {
           </>
         }
       />
+      <LecturerAwards report={result.data} />
+      <details className="panel">
+        <summary>{t('Private performance insights')}</summary>
+        <ul>
+          {(() => {
+            const count = questions.filter((q) => !q.skipped).length
+            if (!count || !rankings.length) return null
+            const targets = [
+              ['Most incorrect answers', [...rankings].sort((a, b) => (b.answered - b.correct) - (a.answered - a.correct))[0], (row: typeof rankings[number]) => row.answered - row.correct],
+              ['Most unanswered questions', [...rankings].sort((a, b) => a.answered - b.answered)[0], (row: typeof rankings[number]) => count - row.answered],
+              ['Lowest observed accuracy', [...rankings].sort((a, b) => a.correct - b.correct)[0], (row: typeof rankings[number]) => percent(row.correct / count)],
+            ] as const
+            const valid = answers.filter((a) => !a.skipped)
+            const times = new Map<string, { total: number; count: number }>()
+            for (const a of valid) {
+              const row = times.get(a.name) ?? { total: 0, count: 0 }
+              row.total += a.elapsed
+              row.count++
+              times.set(a.name, row)
+            }
+            const slow = [...times].filter(([,a]) => a.count >= 3).sort(([,a], [,b]) => b.total / b.count - a.total / a.count)[0]
+            return <>
+              {targets.map(([label, row, metric]) => <li key={label}>{t(label)}: {row.name} · {metric(row)}</li>)}
+              {slow && <li>{t('Longest average observed response time')}: {slow[0]} · {(slow[1].total / slow[1].count / 1000).toFixed(1)}s</li>}
+              {difficult.filter((q) => q.accuracy < .65).slice(0, 3).map((q) => <li key={q.index}>{t('Review question {0}', q.index + 1)}: {q.text} · {percent(q.accuracy)}</li>)}
+            </>
+          })()}
+        </ul>
+      </details>
       <section className="panel">
         <div className="stat-line">
           {[
@@ -310,10 +345,12 @@ export function ReportPage() {
                   {q.skipped ? t('Skipped') : percent(q.accuracy)}
                 </Badge>
               </summary>
+              {q.code && <QuestionCode code={q.code} language={q.language} />}
               <ul>
-                {q.options.map((o) => (
-                  <li key={o.id}>
-                    {o.text} {o.correct && <Badge tone="live">{t('Correct')}</Badge>}
+                {q.options.map((o, index) => (
+                  <li key={o.id} className={`answer-${index}`}>
+                    <span className="report-option-symbol" aria-hidden="true">{shapes[index]}</span>
+                    {o.text} {o.code && <QuestionCode code={o.code} language={q.language} inline />} {o.correct && <Badge tone="live">{t('Correct')}</Badge>}
                     <strong>
                       {o.count} {t('votes')}
                     </strong>

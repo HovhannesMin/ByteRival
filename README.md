@@ -78,3 +78,7 @@ See [architecture](ARCHITECTURE.md), [requirements](PROJECT_SPEC.md), [verificat
 ## PostgreSQL and Render
 
 Local `npm run dev` uses SQLite by default. Production requires PostgreSQL and a dedicated `PG_SCHEMA`. See [DEPLOYMENT.md](DEPLOYMENT.md) for the Neon connection, account provisioning, and Render Free settings.
+
+## V1.1 preview
+
+See [the local walkthrough](V1.1_LOCAL.md) for the isolated demo launch, phone testing, rule definitions, and manual review steps.

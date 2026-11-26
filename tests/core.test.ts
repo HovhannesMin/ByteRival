@@ -8,6 +8,7 @@ import { calculateStreak, compareRank, quizIssue, scoreAnswer, type Question } f
 import { leaderboard, report } from '../server/academy'
 import { csv, validOrigin } from '../server/http'
 import { hash, openDatabase, passwordHash, verifyPassword, type DB } from '../server/db'
+import { integrityRecorder, integrityReport, reviewIntegrity } from '../server/integrity'
 import { GameEngine } from '../server/game'
 
 const question: Question = {
@@ -206,6 +207,36 @@ describe('scoring and input protection', () => {
 })
 
 describe('persistent multiplayer', () => {
+  it('deduplicates observed focus changes and scopes integrity reports and private reviews by owner', async () => {
+    const { db, engine, clock } = await fixture()
+    const record = integrityRecorder(db)
+    const game = await engine.create('teacher', 'assignment', true, false, 'space', 'strict')
+    const player = await engine.join({ pin: game.pin, code: 'CODE-1' })
+    const person = (await engine.participants(game.id))[0]
+    await record(game.id, player.raw, 'connected')
+    await engine.action(game.id, 'teacher', 'start')
+    clock.now += 100
+    await engine.advance()
+    await Promise.all([
+      record(game.id, player.raw, 'hidden'), record(game.id, player.raw, 'blur'),
+      record(game.id, 'wrong-token', 'hidden'),
+    ])
+    await record(game.id, player.raw, 'focused')
+    await reviewIntegrity(db, game.id, 'teacher', person.id, 'technical', 'A test interruption')
+    const report = await integrityReport(db, game.id, 'teacher', new Set([person.id]))
+    expect(report.rows[0]).toMatchObject({ status: 'Returned', exits: 1, connected: true, review: { label: 'technical' } })
+    expect(report.rows[0].events.map((event) => event.kind)).toEqual(['connected', 'hidden', 'focused'])
+    expect((await engine.state((await engine.game(game.id))!, { role: 'student', id: person.id }, new Set())))
+      .not.toHaveProperty('events')
+    await expect(integrityReport(db, game.id, 'other-teacher', new Set())).rejects.toThrow('Room not found')
+    await expect(reviewIntegrity(db, game.id, 'other-teacher', person.id, 'reviewed', '')).rejects.toThrow('Room not found')
+
+    const off = await engine.create('teacher', 'assignment', true, false, 'minimal', 'off')
+    const noTelemetry = await engine.join({ pin: off.pin, code: 'CODE-1' })
+    await record(off.id, noTelemetry.raw, 'connected')
+    expect(await db.all('SELECT id FROM integrity_events WHERE game_id=?', off.id)).toEqual([])
+  })
+
   it('uses answer ingress time through a blocked lane and accepts one concurrent submission per player', async () => {
     const { db, engine, clock } = await fixture()
     const game = await engine.create('teacher', 'assignment', true, false)
