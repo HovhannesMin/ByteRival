@@ -15,7 +15,7 @@ export const phases = [
 ] as const
 export type Phase = (typeof phases)[number]
 export const types = ['single', 'boolean', 'multiple', 'code'] as const
-export const codeLanguages = ['JavaScript', 'TypeScript', 'Python', 'HTML', 'CSS', 'SQL', 'Java', 'C++', 'C#', 'JSON', 'Bash', 'Plain text'] as const
+export const codeLanguages = ['JavaScript', 'TypeScript', 'Python', 'HTML', 'CSS', 'SQL', 'Java', 'C', 'C++', 'C#', 'JSON', 'Bash', 'Plain text'] as const
 export type CodeLanguage = (typeof codeLanguages)[number]
 export const times = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 export const pointPresets = [0, 500, 1000, 2000]

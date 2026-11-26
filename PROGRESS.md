@@ -4,6 +4,7 @@ Updated 2026-11-26.
 
 ## V1.1 local preview
 
+- Added C to the Code Challenge language picker and validation, with a JSON round-trip regression test.
 - Preserved the staged load-testing work in checkpoint `079adb4` on `feature/visual-gameplay-v1.1`. Added 30 MIT-licensed characters, six saved room themes, per-student shuffling with canonical colors and icons, and explicit answer confirmation.
 - Added localized streak effects, versioned achievement snapshots, personal results, sortable lecturer results and a separate fullscreen classroom view. Historical scores and the existing cumulative board are preserved.
 - Added revocable group QR sharing, Code Challenge authoring and import/export, and optional focus monitoring with private live and historical reports. Browser focus data carries no scoring consequences.

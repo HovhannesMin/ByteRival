@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildAchievements } from '../server/achievements'
 import { playerQuestion, publicQuestion } from '../server/answer-order'
-import { quizIssue, streakStats, type Question, type Ranking } from '../shared/model'
+import { questionSchema, quizIssue, streakStats, type Question, type Ranking } from '../shared/model'
 
 const question: Question = {
   id: 'code-1', type: 'code', language: 'HTML', text: 'Choose the markup',
@@ -31,6 +31,14 @@ describe('V1.1 answer presentation', () => {
     expect(quizIssue({ questions: [question] })).toBeUndefined()
     const blank = { ...question, code: '', answers: question.answers.map((x) => ({ ...x, code: '' })) }
     expect(quizIssue({ questions: [blank] })).toMatch(/needs a code snippet/)
+  })
+
+  it('preserves C snippets when a Code Challenge is exported and imported as JSON', () => {
+    const source = '#include <stdio.h>\nint main(void) { puts("Hello"); return 0; }'
+    const challenge = questionSchema.parse({ ...question, language: 'C', code: source })
+    const restored = questionSchema.parse(JSON.parse(JSON.stringify(challenge)))
+    expect(restored).toMatchObject({ language: 'C', code: source })
+    expect(publicQuestion(restored)).toMatchObject({ language: 'C', code: source })
   })
 })
 
