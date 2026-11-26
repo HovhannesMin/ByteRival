@@ -21,26 +21,26 @@ if (!input.success) {
 
 const [email, name] = input.data
 const password = randomBytes(18).toString('base64url')
-const db = openDatabase()
+const db = (await openDatabase())
 try {
-  db.transaction(() => {
-    if (db.one('SELECT id FROM lecturers WHERE email=?', email)) {
+  await db.transaction(async () => {
+    if ((await db.one('SELECT id FROM lecturers WHERE email=?', email))) {
       throw new Error('A lecturer account with this email already exists.')
     }
     const owner = id()
-    db.run(
+    await db.run(
       'INSERT INTO lecturers(id,email,name,password) VALUES (?,?,?,?)',
       owner,
       email,
       name,
       passwordHash(password),
     )
-    addOfficialCourses(db, owner)
+    await addOfficialCourses(db, owner)
   })
   console.log(`Email     ${email}\nPassword  ${password}`)
 } catch (error) {
   console.error((error as Error).message)
   process.exitCode = 1
 } finally {
-  db.connection.close()
+  await db.close()
 }

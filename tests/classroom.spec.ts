@@ -3,6 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { randomUUID } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { io, type Socket } from 'socket.io-client'
 import {
@@ -29,6 +30,12 @@ const dbRoot = join(process.cwd(), 'data', 'browser-')
 let dir: string
 let backend: ChildProcess | undefined
 let lecturerPassword: string
+const postgresTest = process.env.QA_TEST_POSTGRES === '1'
+const testSchema = `qa_browser_${randomUUID().replaceAll('-', '')}`
+function databaseEnv() {
+  if (postgresTest && !process.env.DATABASE_URL_UNPOOLED && !process.env.DATABASE_URL) throw new Error('Set a PostgreSQL test URL.')
+  return { DATABASE_BACKEND: postgresTest ? 'postgres' : 'sqlite', PG_SCHEMA: testSchema, DATABASE_PATH: join(dir, 'browser.sqlite') }
+}
 
 async function startBackend() {
   backend = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
@@ -36,13 +43,13 @@ async function startBackend() {
       ...process.env,
       PORT: '54171',
       WEB_PORT: '54173',
-      DATABASE_PATH: join(dir, 'browser.sqlite'),
+      ...databaseEnv(),
       NODE_ENV: 'test',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   await new Promise<void>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('API startup timed out')), 10000)
+    const timeout = setTimeout(() => reject(new Error('API startup timed out')), 30000)
     backend!.stdout!.on('data', (chunk) => {
       if (String(chunk).includes('quiz_arena_ready')) {
         clearTimeout(timeout)
@@ -156,7 +163,7 @@ test.beforeAll(async () => {
   const provisioned = execFileSync(
     process.execPath,
     ['--import', 'tsx', 'server/create-lecturer.ts', 'teacher@test.invalid', 'Casey Teacher'],
-    { env: { ...process.env, DATABASE_PATH: join(dir, 'browser.sqlite') }, encoding: 'utf8' },
+    { env: { ...process.env, ...databaseEnv() }, encoding: 'utf8' },
   )
   lecturerPassword = /^Password +([^\s]+)$/m.exec(provisioned)?.[1] ?? ''
   expect(lecturerPassword).toHaveLength(24)
@@ -164,6 +171,12 @@ test.beforeAll(async () => {
 })
 test.afterAll(async () => {
   await stopBackend()
+  if (postgresTest && (process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL)) {
+    const { default: pg } = await import('pg')
+    const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL })
+    try { await client.connect(); await client.query(`DROP SCHEMA IF EXISTS "${testSchema}" CASCADE`) }
+    finally { await client.end() }
+  }
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 test('one lecturer and five students complete a persistent ranked game', async ({
@@ -197,7 +210,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await host.getByLabel('Email address').fill('teacher@test.invalid')
     await host.getByLabel('Password').fill(lecturerPassword)
     await host.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(host.getByRole('heading', { name: 'Welcome back, Casey' })).toBeVisible()
+    await expect(host.getByRole('heading', { name: 'Welcome back, Casey' })).toBeVisible({ timeout: 30000 })
     const initial = await read<Dashboard>(teacher.request, '/dashboard')
     expect(initial.metrics).toMatchObject({ courses: 6, groups: 0, students: 0, quizzes: 0 })
     await host.screenshot({ path: testInfo.outputPath('dashboard.png') })
@@ -285,7 +298,9 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await host.getByRole('button', { name: 'Add question' }).click()
     await host.getByLabel('Question text').fill('Արդյո՞ք 2 + 2 = 4։')
     await host.getByLabel('Question type').selectOption('boolean')
-    await host.getByLabel('Time limit (seconds)').fill('5')
+    // Keep the automatic timer check while allowing the remote test backend
+    // to deliver the question and receive the answer over its longer link.
+    await host.getByLabel('Time limit (seconds)').fill(postgresTest ? '12' : '5')
     await host.getByLabel('Scoring mode').selectOption('accuracy')
     await expect
       .poll(async () => {
@@ -384,10 +399,9 @@ test('one lecturer and five students complete a persistent ranked game', async (
     duplicate.close()
     await pages[0].reload()
     await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
-    await pages[1].getByRole('button', { name: correct, exact: true }).click()
-    await pages[2].getByRole('button', { name: 'A color theme', exact: true }).click()
-    await pages[3].getByRole('button', { name: correct, exact: true }).click()
-    await pages[4].getByRole('button', { name: correct, exact: true }).click()
+    await Promise.all([correct, 'A color theme', correct, correct].map((name, index) =>
+      pages[index + 1].getByRole('button', { name, exact: true }).click(),
+    ))
     await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible()
     await expect(host.getByText('Correct', { exact: true })).toBeVisible()
     await host.getByRole('button', { name: 'Show Top 3' }).click()
@@ -397,7 +411,8 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await host.getByRole('button', { name: 'Next question' }).click()
     await expect(pages[0].getByRole('heading', { name: 'Արդյո՞ք 2 + 2 = 4։' })).toBeVisible()
     await pages[0].getByRole('button', { name: 'True', exact: true }).click()
-    await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible({ timeout: 7000 })
+    await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
+    await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible({ timeout: postgresTest ? 25_000 : 7000 })
     await host.getByRole('button', { name: 'Show Top 3' }).click()
     await host.getByRole('button', { name: 'Reveal final podium' }).click()
     await expect(host.getByRole('heading', { name: 'Winner podium' })).toBeVisible()
@@ -416,6 +431,17 @@ test('one lecturer and five students complete a persistent ranked game', async (
     expect(second.elapsed).toBeGreaterThan(first.elapsed)
     expect(report.rankings[0].score).toBe(first.points + 1000)
     expect(report.answers).toHaveLength(6)
+    if (postgresTest) {
+      const { default: pg } = await import('pg')
+      const connection = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL })
+      try {
+        await connection.connect()
+        const stored = await connection.query(
+          `SELECT score::int FROM "${testSchema}".results WHERE game_id=$1 ORDER BY rank`, [game],
+        )
+        expect(stored.rows.map(({ score }) => score)).toEqual(report.rankings.map(({ score }) => score))
+      } finally { await connection.end() }
+    }
     const board = await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)
     expect(board).toHaveLength(4)
     expect(report.rankings.some((row) => row.name === 'LAN Player')).toBe(true)
@@ -486,7 +512,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     const association = host.getByRole('dialog', { name: 'Link LAN Player to a student' })
     await association
       .getByRole('combobox', { name: 'Student', exact: true })
-      .selectOption(studentId, { timeout: 5000 })
+      .selectOption(studentId, { timeout: postgresTest ? 20_000 : 5000 })
     await association.getByRole('button', { name: 'Save link' }).click()
     const cell = host.getByRole('row').filter({ has: host.getByText('LAN Player', { exact: true }) })
     await expect(cell.getByRole('link', { name: 'Player Five' })).toBeVisible()

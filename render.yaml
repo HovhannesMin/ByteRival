@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: quizarena
+    runtime: node
+    plan: free
+    region: ohio
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: '24.22.1'
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_BACKEND
+        value: postgres
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: PG_SCHEMA
+        sync: false

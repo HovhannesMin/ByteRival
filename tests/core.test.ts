@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { schemaName } from '../server/postgres-sql'
 import { calculateStreak, compareRank, quizIssue, scoreAnswer, type Question } from '../shared/model'
 import { leaderboard, report } from '../server/academy'
 import { csv, validOrigin } from '../server/http'
@@ -26,28 +28,50 @@ const question: Question = {
 }
 let db: DB | undefined
 let fixtureDirectory: string | undefined
-afterEach(() => {
-  db?.connection.close()
+const pgMode = process.env.QA_TEST_POSTGRES === '1'
+let fixtureSchema: string | undefined
+const initialSchema = process.env.PG_SCHEMA
+const initialBackend = process.env.DATABASE_BACKEND
+async function fixtureDatabase(file: string) {
+  if (!pgMode) return openDatabase(file)
+  if (!process.env.DATABASE_URL_UNPOOLED && !process.env.DATABASE_URL) throw new Error('Set the direct PostgreSQL test URL.')
+  if (!fixtureSchema) fixtureSchema = schemaName(`qa_test_${randomUUID().replaceAll('-', '')}`)
+  process.env.PG_SCHEMA = fixtureSchema
+  process.env.DATABASE_BACKEND = 'postgres'
+  return openDatabase()
+}
+afterEach(async () => {
+  await db?.close()
   db = undefined
+  if (fixtureSchema) {
+    const { default: pg } = await import('pg')
+    const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL })
+    try { await client.connect(); await client.query(`DROP SCHEMA IF EXISTS "${fixtureSchema}" CASCADE`) }
+    finally { await client.end(); fixtureSchema = undefined }
+  }
+  if (initialSchema === undefined) delete process.env.PG_SCHEMA
+  else process.env.PG_SCHEMA = initialSchema
+  if (initialBackend === undefined) delete process.env.DATABASE_BACKEND
+  else process.env.DATABASE_BACKEND = initialBackend
   if (fixtureDirectory) {
     rmSync(fixtureDirectory, { recursive: true, force: true })
     fixtureDirectory = undefined
   }
 })
-function fixture(file = ':memory:') {
-  db = openDatabase(file)
+async function fixture(file = ':memory:') {
+  db = await fixtureDatabase(file)
   for (const [owner, course] of [
     ['teacher', 'course'],
     ['other-teacher', 'other-course'],
   ]) {
-    db.run(
+    await db.run(
       'INSERT INTO lecturers(id,email,name,password) VALUES (?,?,?,?)',
       owner,
       `${owner}@local.test`,
       owner,
       'test',
     )
-    db.run(
+    await db.run(
       'INSERT INTO courses(id,owner,title,color,artwork) VALUES (?,?,?,?,?)',
       course,
       owner,
@@ -56,14 +80,14 @@ function fixture(file = ':memory:') {
       'code',
     )
   }
-  db.run(
+  await db.run(
     'INSERT INTO groups(id,course_id,name,color) VALUES (?,?,?,?)',
     'first',
     'course',
     'First',
     '#6d48ec',
   )
-  db.run(
+  await db.run(
     'INSERT INTO groups(id,course_id,name,color) VALUES (?,?,?,?)',
     'second',
     'course',
@@ -71,7 +95,7 @@ function fixture(file = ':memory:') {
     '#6d48ec',
   )
   for (let i = 1; i <= 5; i++) {
-    db.run(
+    await db.run(
       'INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)',
       `student-${i}`,
       'teacher',
@@ -89,9 +113,9 @@ function fixture(file = ':memory:') {
     ['second', [1, 5]],
   ] as const) {
     for (const i of students)
-      db.run('INSERT INTO memberships VALUES (?,?,?,0)', group, `student-${i}`, 1000)
+      await db.run('INSERT INTO memberships VALUES (?,?,?,0)', group, `student-${i}`, 1000)
   }
-  db.run(
+  await db.run(
     `INSERT INTO quizzes VALUES ('quiz','teacher','course','Original title','',NULL,?,'published',?)`,
     JSON.stringify([question]),
     1000,
@@ -101,16 +125,16 @@ function fixture(file = ':memory:') {
     ['separate', 'first'],
     ['outside', 'second'],
   ]) {
-    db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', assignment, group, 'quiz', assignment, 1000)
+    await db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', assignment, group, 'quiz', assignment, 1000)
   }
   const clock = { now: 1000 }
   const engine = new GameEngine(db, () => clock.now, 100)
   return { db, engine, clock }
 }
-function complete(engine: GameEngine, game: string) {
-  engine.action(game, 'teacher', 'reveal')
-  engine.action(game, 'teacher', 'next')
-  engine.action(game, 'teacher', 'next')
+async function complete(engine: GameEngine, game: string) {
+  await engine.action(game, 'teacher', 'reveal')
+  await engine.action(game, 'teacher', 'next')
+  await engine.action(game, 'teacher', 'next')
 }
 
 describe('scoring and input protection', () => {
@@ -182,166 +206,165 @@ describe('scoring and input protection', () => {
 })
 
 describe('persistent multiplayer', () => {
-  it('verifies memberships, unique PINs, guest rules and participant identity', () => {
-    const { engine } = fixture()
-    const a = engine.create('teacher', 'assignment', true, false)
-    const b = engine.create('teacher', 'outside', true, false)
+  it('verifies memberships, unique PINs, guest rules and participant identity', async () => {
+    const { engine } = (await fixture())
+    const a = (await engine.create('teacher', 'assignment', true, false))
+    const b = (await engine.create('teacher', 'outside', true, false))
     expect(a.pin).toMatch(/^\d{6}$/)
     expect(a.pin).not.toBe(b.pin)
-    expect(() => engine.join({ pin: a.pin, code: 'CODE-5' })).toThrow('invalid')
-    expect(() => engine.join({ pin: b.pin, code: 'CODE-2' })).toThrow('invalid')
-    expect(() => engine.join({ pin: a.pin, guest: 'Guest' })).toThrow('invalid')
-    expect(() => engine.create('other-teacher', 'assignment', true, false)).toThrow()
-    const p = engine.join({ pin: a.pin, code: 'CODE-1' })
-    const p2 = engine.join({ pin: a.pin, code: 'CODE-1' }, () => p.raw)
+    await expect(engine.join({ pin: a.pin, code: 'CODE-5' })).rejects.toThrow('invalid')
+    await expect(engine.join({ pin: b.pin, code: 'CODE-2' })).rejects.toThrow('invalid')
+    await expect(engine.join({ pin: a.pin, guest: 'Guest' })).rejects.toThrow('invalid')
+    await expect(engine.create('other-teacher', 'assignment', true, false)).rejects.toThrow()
+    const p = (await engine.join({ pin: a.pin, code: 'CODE-1' }))
+    const p2 = (await engine.join({ pin: a.pin, code: 'CODE-1' }, () => p.raw))
     expect(p2.raw).toBe(p.raw)
-    const p3 = engine.join({ pin: a.pin, code: 'CODE-1' })
-    expect(engine.player(a.id, p.raw)).toBeUndefined()
-    expect(engine.player(a.id, p3.raw)?.student_id).toBe('student-1')
-    expect(engine.participants(a.id)).toHaveLength(1)
-    expect(engine.player(b.id, p3.raw)).toBeUndefined()
-    expect(() => engine.action(a.id, 'other-teacher', 'start')).toThrow('not found')
-    engine.action(a.id, 'teacher', 'lock')
-    expect(() => engine.join({ pin: a.pin, code: 'CODE-2' })).toThrow('no longer accepting')
-    engine.action(a.id, 'teacher', 'remove', engine.participants(a.id)[0].id)
-    expect(() => engine.join({ pin: a.pin, code: 'CODE-1' })).toThrow('removed')
-    const guest = engine.create('teacher', 'assignment', false, true)
-    expect(engine.join({ pin: guest.pin, guest: 'Guest' }).gameId).toBe(guest.id)
+    const p3 = (await engine.join({ pin: a.pin, code: 'CODE-1' }))
+    expect((await engine.player(a.id, p.raw))).toBeUndefined()
+    expect((await engine.player(a.id, p3.raw))?.student_id).toBe('student-1')
+    expect((await engine.participants(a.id))).toHaveLength(1)
+    expect((await engine.player(b.id, p3.raw))).toBeUndefined()
+    await expect(engine.action(a.id, 'other-teacher', 'start')).rejects.toThrow('not found')
+    await engine.action(a.id, 'teacher', 'lock')
+    await expect(engine.join({ pin: a.pin, code: 'CODE-2' })).rejects.toThrow('no longer accepting')
+    await engine.action(a.id, 'teacher', 'remove', (await engine.participants(a.id))[0].id)
+    await expect(engine.join({ pin: a.pin, code: 'CODE-1' })).rejects.toThrow('removed')
+    const guest = (await engine.create('teacher', 'assignment', false, true))
+    expect((await engine.join({ pin: guest.pin, guest: 'Guest' })).gameId).toBe(guest.id)
   })
-  it('protects answers, rejects duplicate and late submissions, closes and ranks', () => {
-    const { engine, clock } = fixture()
-    const game = engine.create('teacher', 'assignment', true, false)
-    const p = engine.join({ pin: game.pin, code: 'CODE-1' })
-    const p2 = engine.join({ pin: game.pin, code: 'CODE-2' })
-    engine.join({ pin: game.pin, code: 'CODE-3' })
-    engine.action(game.id, 'teacher', 'start')
+  it('protects answers, rejects duplicate and late submissions, closes and ranks', async () => {
+    const { engine, clock } = (await fixture())
+    const game = (await engine.create('teacher', 'assignment', true, false))
+    const p = (await engine.join({ pin: game.pin, code: 'CODE-1' }))
+    const p2 = (await engine.join({ pin: game.pin, code: 'CODE-2' }))
+    await engine.join({ pin: game.pin, code: 'CODE-3' })
+    await engine.action(game.id, 'teacher', 'start')
     expect(
-      engine.state(engine.game(game.id)!, { role: 'host', id: 'teacher' }, new Set()).question,
+      (await engine.state((await engine.game(game.id))!, { role: 'host', id: 'teacher' }, new Set())).question,
     ).toBeUndefined()
     clock.now += 100
-    engine.advance()
-    const first = engine.state(engine.game(game.id)!, { role: 'host', id: 'teacher' }, new Set())
+    await engine.advance()
+    const first = (await engine.state((await engine.game(game.id))!, { role: 'host', id: 'teacher' }, new Set()))
     expect(first.question?.answers).toHaveLength(3)
     expect(first.reveal).toBeUndefined()
     expect(first.question?.answers[0]).not.toHaveProperty('correct')
     expect(first.question).not.toHaveProperty('explanation')
-    expect(() => engine.answer(game.id, 'unauthorized', 'question-1', ['one'])).toThrow('unavailable')
-    expect(() => engine.answer(game.id, p.raw, 'stale', ['one'])).toThrow('changed')
+    await expect(engine.answer(game.id, 'unauthorized', 'question-1', ['one'])).rejects.toThrow('unavailable')
+    await expect(engine.answer(game.id, p.raw, 'stale', ['one'])).rejects.toThrow('changed')
     clock.now += 5000
-    engine.answer(game.id, p.raw, 'question-1', ['one'])
-    expect(() => engine.answer(game.id, p.raw, 'question-1', ['one'])).toThrow('already locked')
+    await engine.answer(game.id, p.raw, 'question-1', ['one'])
+    await expect(engine.answer(game.id, p.raw, 'question-1', ['one'])).rejects.toThrow('already locked')
     clock.now += 5000
-    engine.answer(game.id, p2.raw, 'question-1', ['one'])
-    const me = engine.state(
-      engine.game(game.id)!,
-      { role: 'student', id: engine.player(game.id, p.raw)!.id },
+    await engine.answer(game.id, p2.raw, 'question-1', ['one'])
+    const me = (await engine.state(
+      (await engine.game(game.id))!,
+      { role: 'student', id: (await engine.player(game.id, p.raw))!.id },
       new Set(),
-    ).me
+    )).me
     expect(me?.selected).toEqual(['one'])
     expect(me?.correct).toBeUndefined()
     expect(me?.score).toBe(0)
     clock.now += 10000
-    expect(() => engine.answer(game.id, p2.raw, 'question-1', ['one'])).toThrow('closed')
-    engine.advance()
-    expect(engine.game(game.id)?.phase).toBe('QUESTION_CLOSED')
+    await expect(engine.answer(game.id, p2.raw, 'question-1', ['one'])).rejects.toThrow('closed')
+    await engine.advance()
+    expect((await engine.game(game.id))?.phase).toBe('QUESTION_CLOSED')
     clock.now += 350
-    engine.advance()
-    const reveal = engine.state(engine.game(game.id)!, { role: 'host', id: 'teacher' }, new Set()).reveal
+    await engine.advance()
+    const reveal = (await engine.state((await engine.game(game.id))!, { role: 'host', id: 'teacher' }, new Set())).reveal
     expect(reveal?.correct).toEqual(['one'])
     expect(reveal?.counts.one).toBe(2)
-    engine.action(game.id, 'teacher', 'next')
-    let state = engine.state(engine.game(game.id)!, { role: 'host', id: 'teacher' }, new Set())
+    await engine.action(game.id, 'teacher', 'next')
+    let state = (await engine.state((await engine.game(game.id))!, { role: 'host', id: 'teacher' }, new Set()))
     expect(state.rankings?.map((r) => r.score)).toEqual([875, 750, 0])
     expect(state.rankings?.[0]).not.toHaveProperty('student')
-    engine.action(game.id, 'teacher', 'next')
-    state = engine.state(engine.game(game.id)!, { role: 'host', id: 'teacher' }, new Set())
+    await engine.action(game.id, 'teacher', 'next')
+    state = (await engine.state((await engine.game(game.id))!, { role: 'host', id: 'teacher' }, new Set()))
     expect(state.phase).toBe('FINAL_PODIUM')
     expect(state.rankings?.map((r) => r.rank)).toEqual([1, 2, 3])
     clock.now += 7000
-    engine.advance()
-    expect(engine.game(game.id)?.phase).toBe('COMPLETED')
+    await engine.advance()
+    expect((await engine.game(game.id))?.phase).toBe('COMPLETED')
   })
-  it('preserves frozen content, excludes practice and replays, and isolates group scores', () => {
+  it('preserves frozen content, excludes practice and replays, and isolates group scores', async () => {
     fixtureDirectory = mkdtempSync(join(tmpdir(), 'qa-unit-'))
     const file = join(fixtureDirectory, 'fixture.sqlite')
-    const { db: connection, engine, clock } = fixture(file)
-    const initial = engine.create('teacher', 'assignment', true, false)
-    connection.run(
+    const { db: connection, engine, clock } = (await fixture(file))
+    const initial = (await engine.create('teacher', 'assignment', true, false))
+    await connection.run(
       'UPDATE quizzes SET title=?,questions=? WHERE id=?',
       'Later title',
       JSON.stringify([{ ...question, text: 'Later prompt' }]),
       'quiz',
     )
-    function play(assignment: string, ranked = true, existing?: { id: string; pin: string }) {
+    async function play(assignment: string, ranked = true, existing?: { id: string; pin: string }) {
       clock.now += 1000
-      const game = existing ?? engine.create('teacher', assignment, ranked, false)
-      const p = engine.join({ pin: game.pin, code: 'CODE-1' })
-      engine.join({ pin: game.pin, code: assignment === 'outside' ? 'CODE-5' : 'CODE-2' })
-      engine.action(game.id, 'teacher', 'start')
+      const game = existing ?? (await engine.create('teacher', assignment, ranked, false))
+      const p = (await engine.join({ pin: game.pin, code: 'CODE-1' }))
+      await engine.join({ pin: game.pin, code: assignment === 'outside' ? 'CODE-5' : 'CODE-2' })
+      await engine.action(game.id, 'teacher', 'start')
       clock.now += 100
-      engine.advance()
+      await engine.advance()
       clock.now += 5000
-      engine.answer(game.id, p.raw, 'question-1', ['one'])
-      complete(engine, game.id)
+      await engine.answer(game.id, p.raw, 'question-1', ['one'])
+      await complete(engine, game.id)
       return game
     }
-    play('assignment', true, initial)
-    expect(report(connection, 'teacher', initial.id).questions[0].text).toBe(question.text)
-    expect(report(connection, 'teacher', initial.id).session.title).toBe('Original title')
-    expect(() => report(connection, 'other-teacher', initial.id)).toThrow()
-    const replay = play('assignment')
-    play('separate', false)
-    expect(leaderboard(connection, 'first')[0].score).toBe(875)
-    expect(leaderboard(connection, 'second')).toEqual([])
-    play('outside')
-    expect(leaderboard(connection, 'second')[0].score).toBe(875)
-    expect(leaderboard(connection, 'first')[0].score).toBe(875)
-    const additional = play('separate')
-    expect(leaderboard(connection, 'first')[0].score).toBe(1750)
-    engine.action(additional.id, 'teacher', 'finish')
+    await play('assignment', true, initial)
+    expect((await report(connection, 'teacher', initial.id)).questions[0].text).toBe(question.text)
+    expect((await report(connection, 'teacher', initial.id)).session.title).toBe('Original title')
+    await expect(report(connection, 'other-teacher', initial.id)).rejects.toThrow()
+    const replay = (await play('assignment'))
+    await play('separate', false)
+    expect((await leaderboard(connection, 'first'))[0].score).toBe(875)
+    expect((await leaderboard(connection, 'second'))).toEqual([])
+    await play('outside')
+    expect((await leaderboard(connection, 'second'))[0].score).toBe(875)
+    expect((await leaderboard(connection, 'first'))[0].score).toBe(875)
+    const additional = (await play('separate'))
+    expect((await leaderboard(connection, 'first'))[0].score).toBe(1750)
+    await engine.action(additional.id, 'teacher', 'finish')
     expect(
-      connection.one<{ count: number }>(
+      (await connection.one<{ count: number }>(
         'SELECT count(*) AS count FROM results WHERE game_id=?',
         additional.id,
-      )?.count,
+      ))?.count,
     ).toBe(2)
-    connection.run('UPDATE games SET invalidated=1 WHERE id=?', initial.id)
-    expect(leaderboard(connection, 'first')[0].score).toBe(1750)
-    expect(report(connection, 'teacher', replay.id).session.title).toBe('Later title')
-    expect(leaderboard(connection, 'first', clock.now + 1)).toEqual([])
-    connection.connection.close()
-    db = openDatabase(file)
-    expect(leaderboard(db, 'first')[0].score).toBe(1750)
-    expect(report(db, 'teacher', initial.id).questions[0].text).toBe(question.text)
+    await connection.run('UPDATE games SET invalidated=1 WHERE id=?', initial.id)
+    expect((await leaderboard(connection, 'first'))[0].score).toBe(1750)
+    expect((await report(connection, 'teacher', replay.id)).session.title).toBe('Later title')
+    expect((await leaderboard(connection, 'first', clock.now + 1))).toEqual([])
+    await connection.close()
+    db = await fixtureDatabase(file)
+    expect((await leaderboard(db, 'first'))[0].score).toBe(1750)
+    expect((await report(db, 'teacher', initial.id)).questions[0].text).toBe(question.text)
   })
-  it('recovers a persisted intro deadline and excludes a zero-round early finish', () => {
-    const { db, engine, clock } = fixture()
-    const game = engine.create('teacher', 'assignment', true, false)
-    engine.join({ pin: game.pin, code: 'CODE-1' })
-    engine.action(game.id, 'teacher', 'start')
+  it('recovers a persisted intro deadline and excludes a zero-round early finish', async () => {
+    const { db, engine, clock } = (await fixture())
+    const game = (await engine.create('teacher', 'assignment', true, false))
+    await engine.join({ pin: game.pin, code: 'CODE-1' })
+    await engine.action(game.id, 'teacher', 'start')
     const recovered = new GameEngine(db, () => clock.now, 100)
     clock.now += 300
-    recovered.advance()
-    expect(recovered.game(game.id)?.started).toBe(1100)
-    expect(recovered.game(game.id)?.deadline).toBe(21100)
-    recovered.action(game.id, 'teacher', 'skip')
-    recovered.action(game.id, 'teacher', 'finish')
-    expect(leaderboard(db, 'first')).toEqual([])
-    expect(report(db, 'teacher', game.id).questions[0].skipped).toBe(true)
+    await recovered.advance()
+    expect((await recovered.game(game.id))?.started).toBe(1100)
+    expect((await recovered.game(game.id))?.deadline).toBe(21100)
+    await recovered.action(game.id, 'teacher', 'skip')
+    await recovered.action(game.id, 'teacher', 'finish')
+    expect((await leaderboard(db, 'first'))).toEqual([])
+    expect((await report(db, 'teacher', game.id)).questions[0].skipped).toBe(true)
   })
 })
 
-it('rolls back both an inner write and its enclosing batch when seeding fails', () => {
-  const { db } = fixture()
-  expect(() =>
-    db.transaction(() => {
-      db.run('UPDATE courses SET title=? WHERE id=?', 'Temporary', 'course')
-      db.transaction(() => db.run('UPDATE groups SET name=? WHERE id=?', 'Temporary', 'first'))
+it('rolls back both an inner write and its enclosing batch when seeding fails', async () => {
+  const { db } = (await fixture())
+  await expect(db.transaction(async () => {
+      await db.run('UPDATE courses SET title=? WHERE id=?', 'Temporary', 'course')
+      await db.transaction(async () => (await db.run('UPDATE groups SET name=? WHERE id=?', 'Temporary', 'first')))
       throw new Error('batch failed')
     }),
-  ).toThrow('batch failed')
-  expect(db.one<{ name: string }>('SELECT name FROM groups WHERE id=?', 'first')?.name).toBe('First')
-  expect(db.one<{ title: string }>('SELECT title FROM courses WHERE id=?', 'course')?.title).toBe(
+  ).rejects.toThrow('batch failed')
+  expect((await db.one<{ name: string }>('SELECT name FROM groups WHERE id=?', 'first'))?.name).toBe('First')
+  expect((await db.one<{ title: string }>('SELECT title FROM courses WHERE id=?', 'course'))?.title).toBe(
     'Course',
   )
 })

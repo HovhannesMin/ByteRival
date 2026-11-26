@@ -49,7 +49,7 @@ After a game, open **View full results** and choose **Link to student** next to 
 | Command | What it does |
 |---|---|
 | `npm ci` | Install the pinned dependencies |
-| `npm run db:migrate` | Apply pending SQLite migrations |
+| `npm run db:migrate` | Apply pending migrations for the selected backend |
 | `npm run db:seed` | Add the optional fictional demo workspace |
 | `npm run dev` | Start the API and Vite together with same-origin API and socket proxying |
 | `npm run typecheck` | Check strict TypeScript |
@@ -74,3 +74,7 @@ sqlite3 data/backups/YOUR_BACKUP.sqlite 'PRAGMA integrity_check;'
 To restore, stop the server, then copy the verified backup to a new filename such as `data/quizarena-restored.sqlite`. Set `DATABASE_PATH=data/quizarena-restored.sqlite` in `.env`, migrate and restart. Keeping a new filename avoids reusing stale WAL sidecars and preserves the old database. Backups contain rosters, historical answers and uploaded images. Store them as private data.
 
 See [architecture](ARCHITECTURE.md), [requirements](PROJECT_SPEC.md), [verification status](PROGRESS.md), and [deployment](DEPLOYMENT.md).
+
+## PostgreSQL and Render
+
+Local `npm run dev` uses SQLite by default. Production requires PostgreSQL and a dedicated `PG_SCHEMA`. See [DEPLOYMENT.md](DEPLOYMENT.md) for the Neon connection, account provisioning, and Render Free settings.

@@ -17,6 +17,8 @@ export default defineConfig(({ mode }) => {
           '*.{crt,pem,key}',
           '**/.git/**',
           '**/data/**',
+          '**/backups/**',
+          '**/.neon',
           '**/*.sqlite*',
           '**/server/**',
           '**/migrations/**',

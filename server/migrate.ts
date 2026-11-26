@@ -1,3 +1,3 @@
 import { openDatabase } from './db'
-openDatabase().connection.close()
+await (await openDatabase()).close()
 console.log('QuizArena database is up to date.')

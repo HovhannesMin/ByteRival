@@ -47,9 +47,9 @@ export const officialCourses = [
   ['AI', 'Learn artificial intelligence fundamentals and prompt engineering.', '#584bd2', 'ai', 'ai'],
 ] as const
 
-export function addOfficialCourses(db: DB, owner: string) {
+export async function addOfficialCourses(db: DB, owner: string) {
   for (const [title, description, color, artwork, slug] of officialCourses) {
-    db.run(
+    await db.run(
       'INSERT INTO courses(id,owner,title,description,color,artwork,url) VALUES (?,?,?,?,?,?,?)',
       `${owner}-${artwork}`,
       owner,
@@ -62,8 +62,8 @@ export function addOfficialCourses(db: DB, owner: string) {
   }
 }
 
-export function courses(db: DB, owner: string) {
-  return db.all<Course>(
+export async function courses(db: DB, owner: string) {
+  return (await db.all<Course>(
     `SELECT c.id,c.title,c.description,c.color,c.artwork,c.cover,c.url,c.archived,
     (SELECT count(*) FROM groups g WHERE g.course_id=c.id AND g.archived=0) AS groups,
     (SELECT count(DISTINCT m.student_id) FROM memberships m JOIN groups g ON g.id=m.group_id
@@ -71,10 +71,10 @@ export function courses(db: DB, owner: string) {
     (SELECT count(*) FROM quizzes q WHERE q.course_id=c.id AND q.status!='archived') AS quizzes
     FROM courses c WHERE c.owner=? ORDER BY c.archived,c.rowid`,
     owner,
-  )
+  ))
 }
-export function groups(db: DB, owner: string) {
-  return db.all<Group>(
+export async function groups(db: DB, owner: string) {
+  return (await db.all<Group>(
     `SELECT g.*,c.title AS course,
     (SELECT count(*) FROM memberships m JOIN students s ON s.id=m.student_id WHERE m.group_id=g.id AND m.archived=0 AND s.archived=0) AS students,
     (SELECT count(*) FROM games x JOIN assignments a ON a.id=x.assignment_id WHERE a.group_id=g.id AND x.completed IS NOT NULL) AS completed,
@@ -82,45 +82,45 @@ export function groups(db: DB, owner: string) {
       JOIN assignments a ON a.id=x.assignment_id WHERE a.group_id=g.id AND x.invalidated=0 AND x.completed IS NOT NULL) AS accuracy
     FROM groups g JOIN courses c ON c.id=g.course_id WHERE c.owner=? ORDER BY g.archived,c.rowid,g.name`,
     owner,
-  )
+  ))
 }
-export function roster(db: DB, owner: string, group?: string) {
+export async function roster(db: DB, owner: string, group?: string) {
   const fields = 's.id,s.first_name,s.last_name,s.display_name,s.avatar,s.archived,s.created'
   if (!group)
-    return db.all<Student>(
+    return (await db.all<Student>(
       `SELECT ${fields} FROM students s WHERE s.owner=? ORDER BY s.archived,s.display_name COLLATE NOCASE`,
       owner,
-    )
-  return db.all<Student>(
+    ))
+  return (await db.all<Student>(
     `SELECT ${fields},m.enrolled,m.archived AS membership_archived
     FROM memberships m JOIN students s ON s.id=m.student_id WHERE m.group_id=? AND s.owner=?
     ORDER BY m.archived,s.archived,s.display_name COLLATE NOCASE`,
     group,
     owner,
-  )
+  ))
 }
-export function quizzes(db: DB, owner: string): Quiz[] {
-  const assignments = db.all<Assignment>(
+export async function quizzes(db: DB, owner: string): Promise<Quiz[]> {
+  const assignments = (await db.all<Assignment>(
     `SELECT a.*,q.title,q.status,g.name AS "group",c.title AS course
     FROM assignments a JOIN quizzes q ON q.id=a.quiz_id JOIN groups g ON g.id=a.group_id
     JOIN courses c ON c.id=g.course_id WHERE q.owner=? ORDER BY a.created`,
     owner,
-  )
-  return db
+  ))
+  return (await db
     .all<Omit<Quiz, 'questions' | 'assignments'> & { questions: string }>(
       `SELECT q.id,q.course_id,q.title,q.description,q.cover,q.questions,q.status,q.updated,
     (SELECT count(*) FROM games x JOIN assignments a ON a.id=x.assignment_id WHERE a.quiz_id=q.id AND x.completed IS NOT NULL) AS completed
     FROM quizzes q WHERE q.owner=? ORDER BY q.updated DESC`,
       owner,
-    )
+    ))
     .map((q) => ({
       ...q,
       questions: JSON.parse(q.questions) as Question[],
       assignments: assignments.filter((a) => a.quiz_id === q.id),
     }))
 }
-export function sessions(db: DB, owner: string, group?: string, game?: string) {
-  return db.all<SessionSummary>(
+export async function sessions(db: DB, owner: string, group?: string, game?: string) {
+  return (await db.all<SessionSummary>(
     `SELECT x.id,v.title,a.group_id,g.name AS group_name,c.title AS course,a.quiz_id,x.created,x.phase,x.completed,x.ranked,x.invalidated,
     (SELECT count(*) FROM participants p WHERE p.game_id=x.id AND p.removed=0) AS players,
     (SELECT COALESCE(1.0*sum(r.correct)/NULLIF(sum(r.questions),0),0) FROM results r WHERE r.game_id=x.id) AS accuracy,
@@ -133,17 +133,17 @@ export function sessions(db: DB, owner: string, group?: string, game?: string) {
     group ?? null,
     game ?? null,
     game ?? null,
-  )
+  ))
 }
 
-export function leaderboard(
+export async function leaderboard(
   db: DB,
   group: string,
   from: number | null = null,
   to: number | null = null,
-): Leader[] {
+): Promise<Leader[]> {
   // Resolve attempt eligibility before applying the view's date range.
-  const rows = db.all<{
+  const rows = (await db.all<{
     id: string
     name: string
     avatar: number
@@ -169,7 +169,7 @@ export function leaderboard(
     from,
     to,
     to,
-  )
+  ))
   const newest = rows[0]?.game_id
   const aggregate = (includeLatest: boolean) => {
     const totals = new Map<string, Leader>()
@@ -205,21 +205,21 @@ export function leaderboard(
   }))
 }
 
-export function dashboard(db: DB, owner: string): Dashboard {
-  const courseList = courses(db, owner)
-  const groupList = groups(db, owner)
-  const quizList = quizzes(db, owner)
-  const sessionList = sessions(db, owner)
+export async function dashboard(db: DB, owner: string): Promise<Dashboard> {
+  const courseList = (await courses(db, owner))
+  const groupList = (await groups(db, owner))
+  const quizList = (await quizzes(db, owner))
+  const sessionList = (await sessions(db, owner))
   const mostActive = groupList
     .filter((g) => !g.archived && courseList.some((c) => c.id === g.course_id && !c.archived))
     .sort((a, b) => b.completed - a.completed || b.students - a.students)[0]
   const accuracy =
-    db.one<{ value: number }>(
+    (await db.one<{ value: number }>(
       `SELECT COALESCE(1.0*sum(r.correct)/NULLIF(sum(r.questions),0),0) AS value
     FROM results r JOIN games x ON x.id=r.game_id JOIN assignments a ON a.id=x.assignment_id
     JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id WHERE c.owner=? AND x.invalidated=0 AND x.completed IS NOT NULL`,
       owner,
-    )?.value ?? 0
+    ))?.value ?? 0
   return {
     courses: courseList,
     groups: groupList,
@@ -231,33 +231,33 @@ export function dashboard(db: DB, owner: string): Dashboard {
         (g) => !g.archived && courseList.some((c) => c.id === g.course_id && !c.archived),
       ).length,
       students:
-        db.one<{ count: number }>(
+        (await db.one<{ count: number }>(
           'SELECT count(*) AS count FROM students WHERE owner=? AND archived=0',
           owner,
-        )?.count ?? 0,
+        ))?.count ?? 0,
       quizzes: quizList.filter((q) => q.status !== 'archived').length,
       completed: sessionList.filter((x) => x.completed).length,
       accuracy,
       mostActive: mostActive?.name,
     },
-    leaders: mostActive ? leaderboard(db, mostActive.id).slice(0, 5) : [],
+    leaders: mostActive ? (await leaderboard(db, mostActive.id)).slice(0, 5) : [],
     leaderGroup: mostActive
       ? { id: mostActive.id, name: mostActive.name, course: mostActive.course }
       : undefined,
   }
 }
 
-export function report(db: DB, owner: string, game: string): SessionReport {
-  const session = required(sessions(db, owner, undefined, game)[0])
+export async function report(db: DB, owner: string, game: string): Promise<SessionReport> {
+  const session = required((await sessions(db, owner, undefined, game))[0])
   if (!session.completed) throw new Error('Reports are available after the game.')
   const version = required(
-    db.one<{ questions: string }>(
+    (await db.one<{ questions: string }>(
       'SELECT v.questions FROM games x JOIN quiz_versions v ON v.id=x.version_id WHERE x.id=?',
       game,
-    ),
+    )),
   )
   const questions = JSON.parse(version.questions) as Question[]
-  const rankings = db.all<SessionReport['rankings'][number]>(
+  const rankings = (await db.all<SessionReport['rankings'][number]>(
     `SELECT p.id,p.display_name AS name,p.avatar,coalesce(p.student_id,p.linked_student_id) AS student,
     linked.display_name AS linkedStudentName,r.rank,r.score,r.correct,r.correct_time AS correctTime,
     r.answered,0 AS latest,0 AS movement,0 AS streak
@@ -265,8 +265,8 @@ export function report(db: DB, owner: string, game: string): SessionReport {
     LEFT JOIN students linked ON linked.id=p.linked_student_id
     WHERE r.game_id=? ORDER BY r.rank`,
     game,
-  )
-  const answers = db.all<{
+  ))
+  const answers = (await db.all<{
     name: string
     question_index: number
     selected: string
@@ -276,11 +276,11 @@ export function report(db: DB, owner: string, game: string): SessionReport {
   }>(
     'SELECT p.display_name AS name,a.* FROM answers a JOIN participants p ON p.id=a.participant_id WHERE a.game_id=? ORDER BY a.question_index,p.display_name',
     game,
-  )
-  const rounds = db.all<{ question_index: number; skipped: number }>(
+  ))
+  const rounds = (await db.all<{ question_index: number; skipped: number }>(
     'SELECT question_index,skipped FROM rounds WHERE game_id=? ORDER BY question_index',
     game,
-  )
+  ))
   const skipped = new Set(rounds.filter((round) => round.skipped).map((round) => round.question_index))
   return {
     session,
@@ -321,41 +321,41 @@ export function report(db: DB, owner: string, game: string): SessionReport {
   }
 }
 
-export function studentProfile(db: DB, owner: string, studentId: string): StudentProfile {
+export async function studentProfile(db: DB, owner: string, studentId: string): Promise<StudentProfile> {
   const student = required(
-    db.one<Student>(
+    (await db.one<Student>(
       'SELECT id,first_name,last_name,display_name,avatar,archived,created FROM students WHERE id=? AND owner=?',
       studentId,
       owner,
-    ),
+    )),
   )
-  const memberships = db.all<{ id: string; name: string; course: string; archived: number }>(
+  const memberships = (await db.all<{ id: string; name: string; course: string; archived: number }>(
     `SELECT g.id,g.name,c.title AS course,
     max(m.archived,g.archived,c.archived) AS archived FROM memberships m JOIN groups g ON g.id=m.group_id
     JOIN courses c ON c.id=g.course_id WHERE m.student_id=? AND c.owner=? ORDER BY c.title,g.name`,
     studentId,
     owner,
-  )
-  const history = db.all<StudentProfile['history'][number] & { participant: string }>(
+  ))
+  const history = (await db.all<StudentProfile['history'][number] & { participant: string }>(
     `SELECT x.id,v.title,a.group_id,g.name AS "group",x.completed,
     r.score,r.rank,r.correct,r.questions,p.id AS participant,0 AS streak FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
     JOIN games x ON x.id=r.game_id JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
     JOIN groups g ON g.id=a.group_id WHERE coalesce(p.student_id,p.linked_student_id)=? AND x.completed IS NOT NULL ORDER BY x.completed DESC`,
     studentId,
-  )
+  ))
   return {
     student,
-    groups: memberships.map((g) => {
-      const entry = leaderboard(db, g.id).find((row) => row.id === studentId)
+    groups: await Promise.all(memberships.map(async (g) => {
+      const entry = (await leaderboard(db, g.id)).find((row) => row.id === studentId)
       return { ...g, rank: entry?.rank, total: entry?.score ?? 0 }
-    }),
-    history: history.map(({ participant, ...entry }) => {
-      const rounds = db.all<{ correct: number | null }>(
+    })),
+    history: await Promise.all(history.map(async ({ participant, ...entry }) => {
+      const rounds = (await db.all<{ correct: number | null }>(
         `SELECT a.correct FROM rounds r LEFT JOIN answers a ON a.game_id=r.game_id
       AND a.question_index=r.question_index AND a.participant_id=? WHERE r.game_id=? AND r.skipped=0 ORDER BY r.question_index`,
         participant,
         entry.id,
-      )
+      ))
       let current = 0
       let best = 0
       for (const round of rounds) {
@@ -363,12 +363,12 @@ export function studentProfile(db: DB, owner: string, studentId: string): Studen
         best = Math.max(best, current)
       }
       return { ...entry, streak: best }
-    }),
+    })),
   }
 }
 
-export function difficultQuestions(db: DB, groupId: string) {
-  const rows = db.all<{ questions: string; indexInQuiz: number; correct: number; players: number }>(
+export async function difficultQuestions(db: DB, groupId: string) {
+  const rows = (await db.all<{ questions: string; indexInQuiz: number; correct: number; players: number }>(
     `SELECT v.questions,
     rd.question_index AS indexInQuiz,COALESCE(sum(a.correct),0) AS correct,
     (SELECT count(*) FROM results r WHERE r.game_id=x.id) AS players
@@ -377,7 +377,7 @@ export function difficultQuestions(db: DB, groupId: string) {
     WHERE qa.group_id=? AND x.completed IS NOT NULL AND x.invalidated=0 AND rd.skipped=0
     GROUP BY x.id,v.questions,rd.question_index`,
     groupId,
-  )
+  ))
   const totals = new Map<string, { correct: number; players: number }>()
   for (const row of rows) {
     const prompt = (JSON.parse(row.questions) as Question[])[row.indexInQuiz]?.text

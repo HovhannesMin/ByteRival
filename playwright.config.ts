@@ -3,7 +3,8 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: 'tests',
   testMatch: '**/*.spec.ts',
-  timeout: 90_000,
+  timeout: process.env.QA_TEST_POSTGRES === '1' ? 480_000 : 90_000,
+  expect: { timeout: process.env.QA_TEST_POSTGRES === '1' ? 20_000 : 5_000 },
   workers: 1,
   reporter: 'list',
   use: {

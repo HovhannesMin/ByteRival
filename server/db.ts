@@ -1,4 +1,8 @@
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
+import type { PoolClient } from 'pg'
+import { createStore, type DB } from './async-store'
+import { postgresMigration, postgresQuery, schemaName } from './postgres-sql'
+export type { DB } from './async-store'
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { randomBytes, randomUUID, createHash, scryptSync, timingSafeEqual } from 'node:crypto'
@@ -15,53 +19,76 @@ export function verifyPassword(password: string, digest: string) {
   return timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(expected, 'hex'))
 }
 
-export function openDatabase(path = process.env.DATABASE_PATH || 'data/quizarena.sqlite') {
-  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  const connection = new DatabaseSync(path)
-  connection.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
-  let depth = 0
-  const db = {
-    connection,
-    one<T>(sql: string, ...values: SQLInputValue[]) {
-      return connection.prepare(sql).get(...values) as T | undefined
-    },
-    all<T>(sql: string, ...values: SQLInputValue[]) {
-      return connection.prepare(sql).all(...values) as T[]
-    },
-    run(sql: string, ...values: SQLInputValue[]) {
-      return connection.prepare(sql).run(...values)
-    },
-    transaction<T>(work: () => T): T {
-      const outer = depth === 0
-      const checkpoint = `qa_savepoint_${depth}`
-      connection.exec(outer ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${checkpoint}`)
-      depth++
-      try {
-        const result = work()
-        connection.exec(outer ? 'COMMIT' : `RELEASE ${checkpoint}`)
-        return result
-      } catch (error) {
-        connection.exec(outer ? 'ROLLBACK' : `ROLLBACK TO ${checkpoint}; RELEASE ${checkpoint}`)
-        throw error
-      } finally {
-        depth--
-      }
-    },
-  }
-  connection.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)')
-  const directory = resolve('migrations')
-  for (const file of readdirSync(directory)
-    .filter((name) => name.endsWith('.sql'))
-    .sort()) {
-    db.transaction(() => {
-      if (db.one('SELECT name FROM migrations WHERE name=?', file)) return
-      connection.exec(readFileSync(resolve(directory, file), 'utf8'))
-      db.run('INSERT INTO migrations VALUES (?)', file)
+export async function openDatabase(path?: string): Promise<DB> {
+  // Explicit paths are SQLite test fixtures. Production never falls back.
+  const usePostgres = path === undefined && (process.env.DATABASE_BACKEND === 'postgres' || process.env.NODE_ENV === 'production')
+  const url = usePostgres ? process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL : undefined
+  if (usePostgres && !url) throw new Error('PostgreSQL requires DATABASE_URL_UNPOOLED or DATABASE_URL.')
+  if (process.env.NODE_ENV === 'production' && !url) throw new Error('Production requires DATABASE_URL (prefer a direct Neon URL).')
+  let db: DB
+  if (url) {
+    const { default: pg } = await import('pg')
+    const schema = schemaName(process.env.PG_SCHEMA || '')
+    if (schema === 'public' || schema.startsWith('pg_') || schema === 'information_schema') throw new Error('Choose a dedicated PG_SCHEMA.')
+    let connection: URL
+    try { connection = new URL(url) } catch { throw new Error('Invalid PostgreSQL connection URL.') }
+    if (connection.hostname.includes('-pooler')) throw new Error('Use the direct (unpooled) PostgreSQL URL.')
+    if (connection.hostname.endsWith('.neon.tech')) connection.searchParams.set('sslmode', 'verify-full')
+    const pool = new pg.Pool({ connectionString: connection.href, max: 1, connectionTimeoutMillis: 10000, statement_timeout: 30000,
+      options: `-c search_path=${schema}`,
+      types: { getTypeParser: (oid, format) => {
+        if (oid === 20 || oid === 1700) return Number
+        return pg.types.getTypeParser(oid, format)
+      } } })
+    pool.on('error', () => console.error('Idle PostgreSQL connection lost. The pool will reconnect on demand.'))
+    let client: PoolClient | undefined
+    let connectionError: Error | undefined
+    const onClientError = (error: Error) => { connectionError = error }
+    db = createStore({ beginSql: 'BEGIN', lockSql: `SELECT pg_advisory_xact_lock(71421025, hashtext('${schema}'))`,
+      async acquire() {
+        client = await pool.connect()
+        client.on('error', onClientError)
+      },
+      release() {
+        client?.off('error', onClientError)
+        client?.release(connectionError)
+        client = undefined
+        connectionError = undefined
+      },
+      async query(sql, values) { const result = await (client ?? pool).query(postgresQuery(sql), values); return { rows: result.rows, changes: result.rowCount ?? 0 } },
+      async exec(sql) { await (client ?? pool).query(sql) },
+      async close() { await pool.end() },
+    })
+  } else {
+    const filename = path || process.env.DATABASE_PATH || 'data/quizarena.sqlite'
+    if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 })
+    const connection = new DatabaseSync(filename)
+    connection.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
+    db = createStore({ beginSql: 'BEGIN IMMEDIATE',
+      async query(sql, values) {
+        const statement = connection.prepare(sql)
+        if (/^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql)) return { rows: statement.all(...values), changes: 0 }
+        return { rows: [], changes: Number(statement.run(...values).changes) }
+      },
+      async exec(sql) { connection.exec(sql) },
+      async close() { connection.close() },
     })
   }
-  return db
+  try {
+    await db.transaction(async () => {
+      if (url) await db.exec(`CREATE SCHEMA IF NOT EXISTS "${schemaName(process.env.PG_SCHEMA || '')}"`)
+      await db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)')
+      const directory = resolve('migrations')
+      for (const file of readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()) {
+        if (await db.one('SELECT name FROM migrations WHERE name=?', file)) continue
+        const sql = readFileSync(resolve(directory, file), 'utf8')
+        await db.exec(url ? postgresMigration(file, sql) : sql)
+        await db.run('INSERT INTO migrations VALUES (?)', file)
+      }
+    })
+    return db
+  } catch (error) { await db.close(); throw error }
 }
-export type DB = ReturnType<typeof openDatabase>
 
 export class Problem extends Error {
   constructor(

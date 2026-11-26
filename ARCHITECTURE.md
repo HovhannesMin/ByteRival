@@ -1,6 +1,6 @@
 # Architecture
 
-QuizArena is a modular Node and Express application. Vite builds a split React client, Socket.IO carries room state, and Node's built-in SQLite driver provides local storage. The development proxy keeps the API, media and sockets on the same browser origin. A production process serves the prebuilt client alongside the API.
+QuizArena is a modular Node and Express application. Vite builds a split React client, Socket.IO carries room state, and the async storage layer supports local SQLite and production PostgreSQL. The development proxy keeps the API, media and sockets on the same browser origin. A production process serves the prebuilt client alongside the API.
 
 ## Authority and identity
 
@@ -11,7 +11,7 @@ QuizArena is a modular Node and Express application. Vite builds a split React c
 
 ## Game state and results
 
-The engine stores phase, timing, frozen quiz content, participants, rounds and answers in SQLite. A six-digit PIN is unique among active games. Snapshots use stable answer IDs and a deterministic room shuffle. The countdown uses the server's recorded start and deadline. The authoritative server clock rejects late submissions. Duplicate answers are constrained by game, participant and round.
+The engine stores phase, timing, frozen quiz content, participants, rounds and answers through the database adapter. A six-digit PIN is unique among active games. Snapshots use stable answer IDs and a deterministic room shuffle. The countdown uses the server's recorded start and deadline. The authoritative server clock rejects late submissions. Duplicate answers are constrained by game, participant and round.
 
 State progresses through the lobby, intro, active and closed question, reveal, round leaderboard, podium and completion. Timed phases resume from persisted deadlines after a restart. If a restart outlasts the current question, the server reveals that question and waits for the lecturer. A lobby or unfinished game expires after twelve idle hours. A cancellation retains records and grants zero ranked credit.
 
@@ -25,7 +25,7 @@ The lecturer can link a nickname result to an active student in the same group a
 
 The schema uses relational tables for the roster, quiz metadata, assignments, sessions, participants, answers, results, files and audit logs. Each quiz draft holds a structured collection of questions and answer options. Its immutable session version preserves the full playable content with stable question and option IDs. Course and group labels are live metadata. Participant display names and characters are copied into the session when joining.
 
-Local development and the shipped production server use SQLite WAL mode and SQL migrations. Both assume one running server process for consistent presence and in-memory rate limits. The demo seed uses fictional records in a separate development-only account. Its insertion is transactional and safe to rerun.
+Local development defaults to SQLite WAL mode. Production requires PostgreSQL in a dedicated schema. A one-connection pool uses a direct Neon URL and applies the schema search path to each new connection. An asynchronous FIFO lane serializes operations within an instance. An outer transaction checks out the connection and takes a PostgreSQL advisory lock. Nested transactions use savepoints. Socket broadcasts share a consistent snapshot and check current participant tokens. The server reuses or replaces idle database connections as needed. Run one server instance to keep Socket.IO presence and rate limits consistent. The demo seed is development only.
 
 The production path, SQLite backup and restore procedures, and the PostgreSQL port are in [deployment](DEPLOYMENT.md) and the [README](README.md).
 

@@ -83,22 +83,22 @@ function lecturer(row: LecturerRow): Lecturer {
     preferences: preferencesSchema.parse(JSON.parse(row.preferences)),
   }
 }
-export function signedIn(db: DB, header?: string) {
+export async function signedIn(db: DB, header?: string) {
   const raw = appCookie(header, authCookie)
   return raw
-    ? db.one<LecturerRow>(
+    ? (await db.one<LecturerRow>(
         `SELECT l.* FROM lecturers l JOIN auth_sessions a ON a.lecturer_id=l.id
     WHERE a.token=? AND a.expires>? AND (?=0 OR l.demo=0)`,
         hash(raw),
         Date.now(),
         Number(production()),
-      )
+      ))
     : undefined
 }
-function makeAuth(db: DB, res: Response, owner: string) {
+async function makeAuth(db: DB, res: Response, owner: string) {
   const raw = token()
-  db.run('DELETE FROM auth_sessions WHERE expires<=?', Date.now())
-  db.run('INSERT INTO auth_sessions VALUES (?,?,?)', hash(raw), owner, Date.now() + signInDuration)
+  await db.run('DELETE FROM auth_sessions WHERE expires<=?', Date.now())
+  await db.run('INSERT INTO auth_sessions VALUES (?,?,?)', hash(raw), owner, Date.now() + signInDuration)
   setCookie(res, authCookie, raw, signInDuration)
 }
 function limit(max: number, windowMs: number, message: string) {
@@ -161,57 +161,57 @@ function brandedCode(value: string) {
   return value.match(/.{4}/g)?.join('-') ?? value
 }
 
-function getCourse(db: DB, owner: string, record: string) {
+async function getCourse(db: DB, owner: string, record: string) {
   return required(
-    db.one<{ id: string; archived: number; cover: string | null; url: string | null }>(
+    (await db.one<{ id: string; archived: number; cover: string | null; url: string | null }>(
       'SELECT id,archived,cover,url FROM courses WHERE id=? AND owner=?',
       record,
       owner,
-    ),
+    )),
   )
 }
-function getGroup(db: DB, owner: string, record: string) {
+async function getGroup(db: DB, owner: string, record: string) {
   return required(
-    db.one<{ id: string; course_id: string; archived: number; closed: number; timezone: string }>(
+    (await db.one<{ id: string; course_id: string; archived: number; closed: number; timezone: string }>(
       `SELECT g.*,c.archived AS closed
     FROM groups g JOIN courses c ON c.id=g.course_id WHERE g.id=? AND c.owner=?`,
       record,
       owner,
-    ),
+    )),
   )
 }
-function getStudent(db: DB, owner: string, record: string) {
+async function getStudent(db: DB, owner: string, record: string) {
   return required(
-    db.one<{ id: string; avatar: number; archived: number }>(
+    (await db.one<{ id: string; avatar: number; archived: number }>(
       'SELECT id,avatar,archived FROM students WHERE id=? AND owner=?',
       record,
       owner,
-    ),
+    )),
   )
 }
-function getQuiz(db: DB, owner: string, record: string) {
-  return required(quizzes(db, owner).find((q) => q.id === record))
+async function getQuiz(db: DB, owner: string, record: string) {
+  return required((await quizzes(db, owner)).find((q) => q.id === record))
 }
-function validAssets(db: DB, owner: string, assets: (string | null | undefined)[]) {
+async function validAssets(db: DB, owner: string, assets: (string | null | undefined)[]) {
   for (const asset of new Set(assets)) {
     if (
       asset &&
-      !db.one('SELECT id FROM uploads WHERE id=? AND owner=?', asset.slice('/media/'.length), owner)
+      !(await db.one('SELECT id FROM uploads WHERE id=? AND owner=?', asset.slice('/media/'.length), owner))
     )
       throw new Problem(422, 'Choose an image uploaded to this workspace.')
   }
 }
-function audit(db: DB, owner: string, action: string, entity: string, detail: string) {
-  db.run('INSERT INTO audit_logs VALUES (?,?,?,?,?,?)', id(), owner, action, entity, detail, Date.now())
+async function audit(db: DB, owner: string, action: string, entity: string, detail: string) {
+  await db.run('INSERT INTO audit_logs VALUES (?,?,?,?,?,?)', id(), owner, action, entity, detail, Date.now())
 }
-function avatar(db: DB, group?: string, previous?: number) {
+async function avatar(db: DB, group?: string, previous?: number) {
   const used = group
-    ? db
+    ? (await db
         .all<{ avatar: number }>(
           `SELECT s.avatar FROM students s JOIN memberships m ON m.student_id=s.id
     WHERE m.group_id=? AND m.archived=0 AND s.archived=0`,
           group,
-        )
+        ))
         .map((s) => s.avatar)
     : []
   const all = Array.from({ length: 20 }, (_, i) => i).filter((i) => i !== previous)
@@ -219,28 +219,28 @@ function avatar(db: DB, group?: string, previous?: number) {
   const choices = free.length ? free : all
   return choices[randomInt(choices.length)]
 }
-function createStudent(db: DB, owner: string, info: z.infer<typeof studentInput>) {
+async function createStudent(db: DB, owner: string, info: z.infer<typeof studentInput>) {
   const student = id()
   const code = newStudentCode()
   if (info.group_id) {
-    const group = getGroup(db, owner, info.group_id)
+    const group = (await getGroup(db, owner, info.group_id))
     if (group.archived || group.closed)
       throw new Problem(409, 'Restore the group and course before enrolling students.')
   }
-  db.run(
+  await db.run(
     'INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)',
     student,
     owner,
     info.first_name,
     info.last_name,
     info.display_name || `${info.first_name} ${info.last_name}`,
-    avatar(db, info.group_id),
+    (await avatar(db, info.group_id)),
     hash(code),
     0,
     Date.now(),
   )
   if (info.group_id)
-    db.run('INSERT INTO memberships VALUES (?,?,?,0)', info.group_id, student, Date.now())
+    await db.run('INSERT INTO memberships VALUES (?,?,?,0)', info.group_id, student, Date.now())
   return {
     id: student,
     display_name: info.display_name || `${info.first_name} ${info.last_name}`,
@@ -332,30 +332,31 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     next()
   })
   api.use(express.json({ limit: '4mb' }))
-  api.get('/health', (_req, res) => {
-    res.json({ ok: true })
+  api.get('/health', async (_req, res) => {
+    try { await db.one('SELECT 1 AS ok'); res.json({ ok: true }) }
+    catch { res.status(503).json({ ok: false }) }
   })
-  api.get('/auth', (req, res) => {
-    const user = signedIn(db, req.headers.cookie)
+  api.get('/auth', async (req, res) => {
+    const user = (await signedIn(db, req.headers.cookie))
     res.json({ user: user ? lecturer(user) : null })
   })
   const access = limit(20, 60_000, 'Too many attempts. Try again in a minute.')
-  api.post('/login', access, (req, res) => {
+  api.post('/login', access, async (req, res) => {
     const input = body(
       z.object({ email: z.email().max(200), password: z.string().min(1).max(128) }),
       req.body,
     )
-    const user = db.one<LecturerRow>(
+    const user = (await db.one<LecturerRow>(
       'SELECT * FROM lecturers WHERE email=? AND (?=0 OR demo=0)',
       input.email.toLowerCase(),
       Number(production()),
-    )
+    ))
     const authorized = verifyPassword(input.password, user?.password ?? dummyPassword)
     if (!user || !authorized) throw new Problem(401, 'Email or password is incorrect.')
-    makeAuth(db, res, user.id)
+    await makeAuth(db, res, user.id)
     res.json({ user: lecturer(user) })
   })
-  api.post('/join', limit(75, 60_000, 'Too many room attempts. Try again in a minute.'), (req, res) => {
+  api.post('/join', limit(75, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
     const input = body(
       z.object({
         pin: z.string().regex(/^\d{6}$/),
@@ -367,30 +368,30 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     if (input.code && !groupCode.test(input.code.replace(/[\s-]/g, '').toUpperCase()))
       throw new Problem(403, 'This access code is invalid for the room.')
-    const { gameId, raw } = games.join(input, (room) => roomToken(req.headers.cookie, room))
+    const { gameId, raw } = (await games.join(input, (room) => roomToken(req.headers.cookie, room)))
     setCookie(res, playerCookie(gameId), raw, playerDuration)
     notify(gameId)
     res.json({ id: gameId })
   })
-  api.get('/player/:room/leaderboard', (req, res) => {
+  api.get('/player/:room/leaderboard', async (req, res) => {
     const gameId = body(gameIdSchema, req.params.room)
-    const game = required(games.game(gameId))
+    const game = required((await games.game(gameId)))
     const raw = roomToken(req.headers.cookie, gameId)
-    const player = raw ? games.player(gameId, raw) : undefined
+    const player = raw ? (await games.player(gameId, raw)) : undefined
     if (
       !player?.student_id ||
-      !db.one(
+      !(await db.one(
         `SELECT 1 FROM memberships m JOIN students s ON s.id=m.student_id
       JOIN groups g ON g.id=m.group_id JOIN courses c ON c.id=g.course_id
       WHERE m.group_id=? AND s.id=? AND m.archived=0 AND s.archived=0 AND g.archived=0 AND c.archived=0`,
         game.group_id,
         player.student_id,
-      )
+      ))
     )
       throw new Problem(403, 'This group leaderboard is private.')
     res.json({
       group: game.group_name,
-      rows: leaderboard(db, game.group_id).map(({ id, ...row }) => ({
+      rows: (await leaderboard(db, game.group_id)).map(({ id, ...row }) => ({
         ...row,
         id: hash(game.group_id + id).slice(0, 20),
         you: id === player.student_id,
@@ -400,32 +401,32 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
 
   const staff = express.Router()
   api.use(staff)
-  staff.use((req, res, next) => {
-    const user = signedIn(db, req.headers.cookie)
+  staff.use(async (req, res, next) => {
+    const user = (await signedIn(db, req.headers.cookie))
     if (!user) throw new Problem(401, 'Sign in to continue.')
     res.locals.user = user
     next()
   })
   const owner = (res: Response) => (res.locals.user as LecturerRow).id
-  staff.post('/logout', (req, res) => {
+  staff.post('/logout', async (req, res) => {
     const raw = appCookie(req.headers.cookie, authCookie)
-    if (raw) db.run('DELETE FROM auth_sessions WHERE token=?', hash(raw))
+    if (raw) await db.run('DELETE FROM auth_sessions WHERE token=?', hash(raw))
     setCookie(res, authCookie, '', 0)
     res.json({ ok: true })
   })
-  staff.put('/preferences', (req, res) => {
+  staff.put('/preferences', async (req, res) => {
     const preferences = body(preferencesSchema, req.body)
-    db.run('UPDATE lecturers SET preferences=? WHERE id=?', JSON.stringify(preferences), owner(res))
+    await db.run('UPDATE lecturers SET preferences=? WHERE id=?', JSON.stringify(preferences), owner(res))
     res.json(preferences)
   })
-  staff.get('/dashboard', (_req, res) => {
-    res.json(dashboard(db, owner(res)))
+  staff.get('/dashboard', async (_req, res) => {
+    res.json((await dashboard(db, owner(res))))
   })
-  staff.post('/courses', (req, res) => {
+  staff.post('/courses', async (req, res) => {
     const input = body(courseInput, req.body)
-    validAssets(db, owner(res), [input.cover])
+    await validAssets(db, owner(res), [input.cover])
     const course = id()
-    db.run(
+    await db.run(
       'INSERT INTO courses(id,owner,title,description,color,artwork,cover) VALUES (?,?,?,?,?,?,?)',
       course,
       owner(res),
@@ -437,11 +438,11 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.status(201).json({ id: course })
   })
-  staff.put('/courses/:id', (req, res) => {
-    const course = getCourse(db, owner(res), req.params.id)
+  staff.put('/courses/:id', async (req, res) => {
+    const course = (await getCourse(db, owner(res), req.params.id))
     const input = body(courseInput, req.body)
-    validAssets(db, owner(res), [input.cover])
-    db.run(
+    await validAssets(db, owner(res), [input.cover])
+    await db.run(
       'UPDATE courses SET title=?,description=?,color=?,artwork=?,cover=? WHERE id=?',
       input.title,
       input.description,
@@ -452,27 +453,27 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.json({ ok: true })
   })
-  staff.patch('/courses/:id/archive', (req, res) => {
-    const course = getCourse(db, owner(res), req.params.id)
-    db.run(
+  staff.patch('/courses/:id/archive', async (req, res) => {
+    const course = (await getCourse(db, owner(res), req.params.id))
+    await db.run(
       'UPDATE courses SET archived=? WHERE id=?',
       Number(body(archive, req.body).archived),
       course.id,
     )
     res.json({ ok: true })
   })
-  staff.get('/courses', (_req, res) => {
-    res.json(courses(db, owner(res)))
+  staff.get('/courses', async (_req, res) => {
+    res.json((await courses(db, owner(res))))
   })
-  staff.get('/groups', (_req, res) => {
-    res.json(groups(db, owner(res)))
+  staff.get('/groups', async (_req, res) => {
+    res.json((await groups(db, owner(res))))
   })
-  staff.post('/groups', (req, res) => {
+  staff.post('/groups', async (req, res) => {
     const input = body(groupInput, req.body)
-    if (getCourse(db, owner(res), input.course_id).archived)
+    if ((await getCourse(db, owner(res), input.course_id)).archived)
       throw new Problem(409, 'Restore the course to add a group.')
     const group = id()
-    db.run(
+    await db.run(
       'INSERT INTO groups(id,course_id,name,description,color,icon,start_date,timezone) VALUES (?,?,?,?,?,?,?,?)',
       group,
       input.course_id,
@@ -485,27 +486,27 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.status(201).json({ id: group })
   })
-  staff.get('/groups/:id', (req, res) => {
-    const owned = getGroup(db, owner(res), req.params.id)
-    const group = required(groups(db, owner(res)).find((g) => g.id === owned.id))
-    const assigned = quizzes(db, owner(res))
+  staff.get('/groups/:id', async (req, res) => {
+    const owned = (await getGroup(db, owner(res), req.params.id))
+    const group = required((await groups(db, owner(res))).find((g) => g.id === owned.id))
+    const assigned = (await quizzes(db, owner(res)))
       .flatMap((q) => q.assignments)
       .filter((a) => a.group_id === group.id)
     res.json({
       group,
-      students: roster(db, owner(res), group.id),
+      students: (await roster(db, owner(res), group.id)),
       assignments: assigned,
-      sessions: sessions(db, owner(res), group.id),
-      leaders: leaderboard(db, group.id),
-      difficulty: difficultQuestions(db, group.id),
+      sessions: (await sessions(db, owner(res), group.id)),
+      leaders: (await leaderboard(db, group.id)),
+      difficulty: (await difficultQuestions(db, group.id)),
     })
   })
-  staff.put('/groups/:id', (req, res) => {
-    const group = getGroup(db, owner(res), req.params.id)
+  staff.put('/groups/:id', async (req, res) => {
+    const group = (await getGroup(db, owner(res), req.params.id))
     const input = body(groupInput, req.body)
     if (group.course_id !== input.course_id)
       throw new Problem(422, 'A group stays in its original course.')
-    db.run(
+    await db.run(
       'UPDATE groups SET name=?,description=?,color=?,icon=?,start_date=?,timezone=? WHERE id=?',
       input.name,
       input.description,
@@ -517,22 +518,22 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.json({ ok: true })
   })
-  staff.patch('/groups/:id/archive', (req, res) => {
-    const group = getGroup(db, owner(res), req.params.id)
-    db.run('UPDATE groups SET archived=? WHERE id=?', Number(body(archive, req.body).archived), group.id)
+  staff.patch('/groups/:id/archive', async (req, res) => {
+    const group = (await getGroup(db, owner(res), req.params.id))
+    await db.run('UPDATE groups SET archived=? WHERE id=?', Number(body(archive, req.body).archived), group.id)
     res.json({ ok: true })
   })
-  staff.get('/groups/:id/leaderboard', (req, res) => {
-    const group = getGroup(db, owner(res), req.params.id)
+  staff.get('/groups/:id/leaderboard', async (req, res) => {
+    const group = (await getGroup(db, owner(res), req.params.id))
     const [from, to] = boardPeriod(req.query, group.timezone)
-    res.json(leaderboard(db, group.id, from, to))
+    res.json((await leaderboard(db, group.id, from, to)))
   })
-  staff.get('/groups/:id/leaderboard.csv', (req, res) => {
-    const group = getGroup(db, owner(res), req.params.id)
+  staff.get('/groups/:id/leaderboard.csv', async (req, res) => {
+    const group = (await getGroup(db, owner(res), req.params.id))
     const [from, to] = boardPeriod(req.query, group.timezone)
     exportCsv(res, 'group-leaderboard.csv', [
       ['Rank', 'Student', 'Points', 'Correct', 'Questions', 'Ranked assignments'],
-      ...leaderboard(db, group.id, from, to).map((r) => [
+      ...(await leaderboard(db, group.id, from, to)).map((r) => [
         r.rank,
         r.name,
         r.score,
@@ -542,11 +543,11 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       ]),
     ])
   })
-  staff.get('/groups/:id/roster.csv', (req, res) => {
-    const group = getGroup(db, owner(res), req.params.id)
+  staff.get('/groups/:id/roster.csv', async (req, res) => {
+    const group = (await getGroup(db, owner(res), req.params.id))
     exportCsv(res, 'group-roster.csv', [
       ['Student ID', 'First name', 'Last name', 'Display name', 'Enrolled', 'Status'],
-      ...roster(db, owner(res), group.id).map((s) => [
+      ...(await roster(db, owner(res), group.id)).map((s) => [
         s.id,
         s.first_name,
         s.last_name,
@@ -556,30 +557,30 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       ]),
     ])
   })
-  staff.get('/students', (_req, res) => {
-    res.json(roster(db, owner(res)))
+  staff.get('/students', async (_req, res) => {
+    res.json((await roster(db, owner(res))))
   })
-  staff.post('/students', (req, res) => {
+  staff.post('/students', async (req, res) => {
     const info = body(studentInput, req.body)
-    res.status(201).json(db.transaction(() => createStudent(db, owner(res), info)))
+    res.status(201).json((await db.transaction(async () => (await createStudent(db, owner(res), info)))))
   })
-  staff.post('/students/import', (req, res) => {
+  staff.post('/students/import', async (req, res) => {
     const info = body(
       z.object({ group_id: identifiers, students: z.array(studentInput).min(1).max(500) }),
       req.body,
     )
-    const added = db.transaction(() =>
-      info.students.map((student) =>
-        createStudent(db, owner(res), { ...student, group_id: info.group_id }),
-      ),
-    )
+    const added = await db.transaction(async () => {
+      const rows = []
+      for (const student of info.students) rows.push(await createStudent(db, owner(res), { ...student, group_id: info.group_id }))
+      return rows
+    })
     res.status(201).json(added)
   })
-  staff.get('/students/:id', (req, res) => {
-    res.json(studentProfile(db, owner(res), req.params.id))
+  staff.get('/students/:id', async (req, res) => {
+    res.json((await studentProfile(db, owner(res), req.params.id)))
   })
-  staff.get('/students/:id/results.csv', (req, res) => {
-    const profile = studentProfile(db, owner(res), req.params.id)
+  staff.get('/students/:id/results.csv', async (req, res) => {
+    const profile = (await studentProfile(db, owner(res), req.params.id))
     exportCsv(res, 'student-results.csv', [
       ['Quiz', 'Group', 'Completed', 'Rank', 'Score', 'Correct', 'Questions'],
       ...profile.history.map((x) => [
@@ -593,10 +594,10 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       ]),
     ])
   })
-  staff.put('/students/:id', (req, res) => {
-    const student = getStudent(db, owner(res), req.params.id)
+  staff.put('/students/:id', async (req, res) => {
+    const student = (await getStudent(db, owner(res), req.params.id))
     const input = body(studentInput, req.body)
-    db.run(
+    await db.run(
       'UPDATE students SET first_name=?,last_name=?,display_name=? WHERE id=?',
       input.first_name,
       input.last_name,
@@ -605,41 +606,41 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.json({ ok: true })
   })
-  staff.patch('/students/:id/archive', (req, res) => {
-    const student = getStudent(db, owner(res), req.params.id)
-    db.run(
+  staff.patch('/students/:id/archive', async (req, res) => {
+    const student = (await getStudent(db, owner(res), req.params.id))
+    await db.run(
       'UPDATE students SET archived=? WHERE id=?',
       Number(body(archive, req.body).archived),
       student.id,
     )
     res.json({ ok: true })
   })
-  staff.post('/students/:id/code', (req, res) => {
-    const student = getStudent(db, owner(res), req.params.id)
+  staff.post('/students/:id/code', async (req, res) => {
+    const student = (await getStudent(db, owner(res), req.params.id))
     const code = newStudentCode()
-    db.run('UPDATE students SET code_hash=? WHERE id=?', hash(code), student.id)
+    await db.run('UPDATE students SET code_hash=? WHERE id=?', hash(code), student.id)
     res.json({ code: brandedCode(code) })
   })
-  staff.post('/students/:id/avatar', (req, res) => {
-    const student = getStudent(db, owner(res), req.params.id)
-    const group = db.one<{ group_id: string }>(
+  staff.post('/students/:id/avatar', async (req, res) => {
+    const student = (await getStudent(db, owner(res), req.params.id))
+    const group = (await db.one<{ group_id: string }>(
       'SELECT group_id FROM memberships WHERE student_id=? AND archived=0 ORDER BY enrolled LIMIT 1',
       student.id,
-    )
-    db.run(
+    ))
+    await db.run(
       'UPDATE students SET avatar=? WHERE id=?',
-      avatar(db, group?.group_id, student.avatar),
+      (await avatar(db, group?.group_id, student.avatar)),
       student.id,
     )
     res.json({ ok: true })
   })
-  staff.put('/groups/:group/members/:student', (req, res) => {
-    const group = getGroup(db, owner(res), req.params.group)
-    const student = getStudent(db, owner(res), req.params.student)
+  staff.put('/groups/:group/members/:student', async (req, res) => {
+    const group = (await getGroup(db, owner(res), req.params.group))
+    const student = (await getStudent(db, owner(res), req.params.student))
     const { archived } = body(archive, req.body)
     if (!archived && (group.archived || group.closed || student.archived))
       throw new Problem(409, 'Restore these records before enrolling the student.')
-    db.run(
+    await db.run(
       `INSERT INTO memberships VALUES (?,?,?,?) ON CONFLICT(group_id,student_id) DO UPDATE SET archived=excluded.archived`,
       group.id,
       student.id,
@@ -648,24 +649,24 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.json({ ok: true })
   })
-  staff.get('/quizzes', (_req, res) => {
-    res.json(quizzes(db, owner(res)))
+  staff.get('/quizzes', async (_req, res) => {
+    res.json((await quizzes(db, owner(res))))
   })
-  staff.post('/quizzes', (req, res) => {
+  staff.post('/quizzes', async (req, res) => {
     const input = body(quizSchema.extend({ group_id: identifiers.optional() }), req.body)
-    if (getCourse(db, owner(res), input.course_id).archived)
+    if ((await getCourse(db, owner(res), input.course_id)).archived)
       throw new Problem(409, 'Choose an active course.')
-    validAssets(db, owner(res), [
+    await validAssets(db, owner(res), [
       input.cover,
       ...input.questions.flatMap((q) => [q.image, ...q.answers.map((a) => a.image)]),
     ])
-    const group = input.group_id ? getGroup(db, owner(res), input.group_id) : undefined
+    const group = input.group_id ? (await getGroup(db, owner(res), input.group_id)) : undefined
     if (group && (group.archived || group.closed))
       throw new Problem(409, 'Choose an active group for the new quiz.')
-    const quiz = db.transaction(() => {
+    const quiz = (await db.transaction(async () => {
       const quiz = id()
       const now = Date.now()
-      db.run(
+      await db.run(
         `INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,'draft',?)`,
         quiz,
         owner(res),
@@ -677,25 +678,25 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         now,
       )
       if (group)
-        db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', id(), group.id, quiz, 'Default', now)
+        await db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', id(), group.id, quiz, 'Default', now)
       return quiz
-    })
+    }))
     res.status(201).json({ id: quiz, status: 'draft' })
   })
-  staff.get('/quizzes/:id', (req, res) => {
-    res.json(getQuiz(db, owner(res), req.params.id))
+  staff.get('/quizzes/:id', async (req, res) => {
+    res.json((await getQuiz(db, owner(res), req.params.id)))
   })
-  staff.put('/quizzes/:id', (req, res) => {
-    const quiz = getQuiz(db, owner(res), req.params.id)
+  staff.put('/quizzes/:id', async (req, res) => {
+    const quiz = (await getQuiz(db, owner(res), req.params.id))
     const input = body(quizSchema, req.body)
-    if (quiz.status === 'archived' || getCourse(db, owner(res), input.course_id).archived)
+    if (quiz.status === 'archived' || (await getCourse(db, owner(res), input.course_id)).archived)
       throw new Problem(409, 'Restore this quiz and choose an active course.')
-    validAssets(db, owner(res), [
+    await validAssets(db, owner(res), [
       input.cover,
       ...input.questions.flatMap((q) => [q.image, ...q.answers.map((a) => a.image)]),
     ])
     const status = quiz.status === 'published' && !quizIssue(input) ? 'published' : 'draft'
-    db.run(
+    await db.run(
       'UPDATE quizzes SET course_id=?,title=?,description=?,cover=?,questions=?,status=?,updated=? WHERE id=?',
       input.course_id,
       input.title,
@@ -708,19 +709,19 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.json({ id: quiz.id, status })
   })
-  staff.patch('/quizzes/:id/publish', (req, res) => {
-    const quiz = getQuiz(db, owner(res), req.params.id)
+  staff.patch('/quizzes/:id/publish', async (req, res) => {
+    const quiz = (await getQuiz(db, owner(res), req.params.id))
     const { published } = body(publishedOrDraft, req.body)
     if (quiz.status === 'archived') throw new Problem(409, 'Restore the quiz first.')
     const issue = published && quizIssue(quiz)
     if (issue) throw new Problem(422, issue)
     const status = published ? 'published' : 'draft'
-    db.run('UPDATE quizzes SET status=?,updated=? WHERE id=?', status, Date.now(), quiz.id)
+    await db.run('UPDATE quizzes SET status=?,updated=? WHERE id=?', status, Date.now(), quiz.id)
     res.json({ status })
   })
-  staff.patch('/quizzes/:id/archive', (req, res) => {
-    const quiz = getQuiz(db, owner(res), req.params.id)
-    db.run(
+  staff.patch('/quizzes/:id/archive', async (req, res) => {
+    const quiz = (await getQuiz(db, owner(res), req.params.id))
+    await db.run(
       'UPDATE quizzes SET status=?,updated=? WHERE id=?',
       body(archive, req.body).archived ? 'archived' : 'draft',
       Date.now(),
@@ -728,10 +729,10 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.json({ ok: true })
   })
-  staff.post('/quizzes/:id/duplicate', (req, res) => {
-    const quiz = getQuiz(db, owner(res), req.params.id)
+  staff.post('/quizzes/:id/duplicate', async (req, res) => {
+    const quiz = (await getQuiz(db, owner(res), req.params.id))
     const copy = id()
-    db.run(
+    await db.run(
       `INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,'draft',?)`,
       copy,
       owner(res),
@@ -744,17 +745,17 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.status(201).json({ id: copy })
   })
-  staff.post('/quizzes/:id/assign', (req, res) => {
-    const quiz = getQuiz(db, owner(res), req.params.id)
+  staff.post('/quizzes/:id/assign', async (req, res) => {
+    const quiz = (await getQuiz(db, owner(res), req.params.id))
     const input = body(
       z.object({ group_id: identifiers, name: textField().default('Default') }),
       req.body,
     )
-    const group = getGroup(db, owner(res), input.group_id)
+    const group = (await getGroup(db, owner(res), input.group_id))
     if (group.archived || group.closed || quiz.status === 'archived')
       throw new Problem(409, 'Choose an active quiz and group.')
     const assignment = id()
-    db.run(
+    await db.run(
       'INSERT INTO assignments VALUES (?,?,?,?,?) ON CONFLICT(group_id,quiz_id,name) DO NOTHING',
       assignment,
       group.id,
@@ -766,16 +767,16 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       .status(201)
       .json(
         required(
-          db.one<{ id: string }>(
+          (await db.one<{ id: string }>(
             'SELECT id FROM assignments WHERE group_id=? AND quiz_id=? AND name=?',
             group.id,
             quiz.id,
             input.name,
-          ),
+          )),
         ),
       )
   })
-  staff.post('/games', (req, res) => {
+  staff.post('/games', async (req, res) => {
     const input = body(
       z.object({
         assignment_id: identifiers,
@@ -784,25 +785,25 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       }),
       req.body,
     )
-    res.status(201).json(games.create(owner(res), input.assignment_id, input.ranked, input.guests))
+    res.status(201).json((await games.create(owner(res), input.assignment_id, input.ranked, input.guests)))
   })
-  staff.post('/games/:room/action', (req, res) => {
+  staff.post('/games/:room/action', async (req, res) => {
     const game = body(gameIdSchema, req.params.room)
     const input = body(
       z.object({ action: z.enum(hostActions), participant: identifiers.optional() }),
       req.body,
     )
-    games.action(game, owner(res), input.action, input.participant)
+    await games.action(game, owner(res), input.action, input.participant)
     notify(game)
     res.json({ ok: true })
   })
-  staff.get('/reports', (_req, res) => {
-    res.json(sessions(db, owner(res)))
+  staff.get('/reports', async (_req, res) => {
+    res.json((await sessions(db, owner(res))))
   })
-  staff.get('/reports/:id.csv', (req, res) => {
-    if (!sessions(db, owner(res), undefined, req.params.id)[0]?.completed)
+  staff.get('/reports/:id.csv', async (req, res) => {
+    if (!(await sessions(db, owner(res), undefined, req.params.id))[0]?.completed)
       throw new Problem(404, 'A completed report could not be found.')
-    const result = report(db, owner(res), req.params.id)
+    const result = (await report(db, owner(res), req.params.id))
     exportCsv(res, 'session-report.csv', [
       ['Quiz', 'Course', 'Group', 'Completed'],
       [
@@ -826,19 +827,19 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       ]),
     ])
   })
-  staff.get('/reports/:id', (req, res) => {
-    if (!sessions(db, owner(res), undefined, req.params.id)[0]?.completed)
+  staff.get('/reports/:id', async (req, res) => {
+    if (!(await sessions(db, owner(res), undefined, req.params.id))[0]?.completed)
       throw new Problem(404, 'A completed report could not be found.')
-    res.json(report(db, owner(res), req.params.id))
+    res.json((await report(db, owner(res), req.params.id)))
   })
-  staff.put('/reports/:id/participants/:participant/student', (req, res) => {
+  staff.put('/reports/:id/participants/:participant/student', async (req, res) => {
     const { studentId } = body(z.object({ studentId: identifiers.nullable() }), req.body)
     const lecturerId = owner(res)
-    db.transaction(() => {
-      const session = sessions(db, lecturerId, undefined, req.params.id)[0]
+    await db.transaction(async () => {
+      const session = (await sessions(db, lecturerId, undefined, req.params.id))[0]
       if (!session?.completed) throw new Problem(404, 'A completed report could not be found.')
       const participant = required(
-        db.one<{
+        (await db.one<{
           id: string
           display_name: string
           student_id: string | null
@@ -851,7 +852,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
           WHERE p.game_id=? AND p.id=? AND p.removed=0`,
           session.id,
           req.params.participant,
-        ),
+        )),
         'Participant not found in this report.',
       )
       if (participant.student_id) throw new Problem(409, 'This result belongs to a verified student.')
@@ -860,27 +861,27 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       let studentName = participant.linked_name
       if (studentId !== null) {
         studentName = required(
-          db.one<{ display_name: string }>(
+          (await db.one<{ display_name: string }>(
             `SELECT s.display_name FROM memberships m JOIN students s ON s.id=m.student_id
             WHERE m.group_id=? AND s.id=? AND s.owner=? AND m.archived=0 AND s.archived=0`,
             session.group_id,
             studentId,
             lecturerId,
-          ),
+          )),
           'Choose an active student from this group.',
         ).display_name
         if (
-          db.one(
+          (await db.one(
             'SELECT id FROM participants WHERE game_id=? AND coalesce(student_id,linked_student_id)=?',
             session.id,
             studentId,
-          )
+          ))
         )
           throw new Problem(409, 'This student already has a result for this game.')
       }
-      db.run('UPDATE participants SET linked_student_id=? WHERE id=?', studentId, participant.id)
+      await db.run('UPDATE participants SET linked_student_id=? WHERE id=?', studentId, participant.id)
       const names = [participant.display_name, participant.linked_name, studentId ? studentName : null]
-      audit(
+      await audit(
         db,
         lecturerId,
         studentId === null ? 'unlink_student_result' : 'link_student_result',
@@ -890,13 +891,13 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     })
     res.json({ ok: true })
   })
-  staff.patch('/reports/:id/eligibility', (req, res) => {
+  staff.patch('/reports/:id/eligibility', async (req, res) => {
     const input = body(z.object({ invalidated: z.boolean(), reason: textField(500) }), req.body)
-    const session = sessions(db, owner(res), undefined, req.params.id)[0]
+    const session = (await sessions(db, owner(res), undefined, req.params.id))[0]
     if (!session?.completed) throw new Problem(404, 'A completed report could not be found.')
-    db.transaction(() => {
-      db.run('UPDATE games SET invalidated=? WHERE id=?', Number(input.invalidated), session.id)
-      audit(
+    await db.transaction(async () => {
+      await db.run('UPDATE games SET invalidated=? WHERE id=?', Number(input.invalidated), session.id)
+      await audit(
         db,
         owner(res),
         input.invalidated ? 'exclude_session' : 'restore_session',
@@ -909,7 +910,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   staff.post(
     '/upload',
     express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '3mb' }),
-    (req, res) => {
+    async (req, res) => {
       const data: unknown = req.body
       const mime = req.header('content-type')
       const signatures = {
@@ -926,16 +927,16 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       )
         throw new Problem(422, 'Choose a PNG, JPEG, or WebP image under 3 MB.')
       const image = id()
-      db.run('INSERT INTO uploads VALUES (?,?,?,?)', image, owner(res), mime!, data)
+      await db.run('INSERT INTO uploads VALUES (?,?,?,?)', image, owner(res), mime!, data)
       res.status(201).json({ url: `/media/${image}` })
     },
   )
-  staff.get('/audit', (_req, res) => {
+  staff.get('/audit', async (_req, res) => {
     res.json(
-      db.all(
+      (await db.all(
         'SELECT action,entity,detail,created FROM audit_logs WHERE owner=? ORDER BY created DESC LIMIT 100',
         owner(res),
-      ),
+      )),
     )
   })
   staff.use((_req, _res, next) => {
@@ -944,29 +945,31 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   return api
 }
 
-export function media(db: DB, games: GameEngine, req: Request, res: Response) {
+export async function media(db: DB, games: GameEngine, req: Request, res: Response) {
   const fileId = body(gameIdSchema, req.params.id)
   const media = required(
-    db.one<{ owner: string; mime: string; data: Uint8Array }>(
+    (await db.one<{ owner: string; mime: string; data: Uint8Array }>(
       'SELECT owner,mime,data FROM uploads WHERE id=?',
       fileId,
-    ),
+    )),
   )
-  const user = signedIn(db, req.headers.cookie)
+  const user = (await signedIn(db, req.headers.cookie))
   if (user?.id !== media.owner) {
     const cookies = parseCookie(req.headers.cookie ?? '')
     const reference = `/media/${fileId}`
-    const allowed = Object.entries(cookies).some(([key, raw]) => {
-      if (!key.startsWith('qa_p_') || !raw) return false
+    let allowed = false
+    for (const [key, raw] of Object.entries(cookies)) {
+      if (!key.startsWith('qa_p_') || !raw) continue
       const gameId = key.slice(5)
-      if (!gameIdSchema.safeParse(gameId).success || !games.player(gameId, raw)) return false
-      const game = games.game(gameId)
-      if (!game || game.owner !== media.owner || game.phase === 'CANCELLED') return false
+      if (!gameIdSchema.safeParse(gameId).success || !(await games.player(gameId, raw))) continue
+      const game = (await games.game(gameId))
+      if (!game || game.owner !== media.owner || game.phase === 'CANCELLED') continue
       const questions = quizSchema.shape.questions.parse(JSON.parse(game.questions))
-      return questions
+      allowed = questions
         .slice(0, game.phase === 'QUESTION_INTRO' ? game.question_index : game.question_index + 1)
         .some((q) => q.image === reference || q.answers.some((option) => option.image === reference))
-    })
+      if (allowed) break
+    }
     if (!allowed) throw new Problem(404, 'Image unavailable.')
   }
   res.set('Cache-Control', 'private, no-store').type(media.mime).send(Buffer.from(media.data))

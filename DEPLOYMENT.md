@@ -1,41 +1,67 @@
-# Deploy QuizArena
+# Deploy QuizArena on Render Free
 
-The shipped server runs on a single Node process with SQLite on a persistent local volume. A single instance keeps Socket.IO room presence and rate limits consistent and serves every classroom over the same HTTPS origin. Use real, private files for classroom data. A deployment using PostgreSQL is a separate engineering step described below.
+QuizArena runs as a single Node web service. It serves the React frontend, REST API, and Socket.IO from one HTTPS origin. Neon stores quiz history, scores, and uploaded images.
 
-## Run the production build
+## Prepare the database and lecturer login
 
-1. Use an approved Node.js 24+ host with WebSocket support and a persistent disk. Put the checkout and database in a working directory accessible to a dedicated service account.
-2. Run `npm ci` and `npm run build`.
-3. Set the environment variables below for the service and the account provisioning command.
-4. Run `npm run db:migrate`, then `npm start` under a process supervisor. The process working directory must contain `migrations/` and `dist/`.
-5. Reverse proxy the app to an HTTPS hostname. The proxy must retain the original `Host` header and pass HTTP/1.1 upgrades. If the reverse proxy is off-host, update the Express trust policy for the topology before relying on per-client IP limits.
-6. On the host, run `npm run lecturer:create -- lecturer@example.edu "Lecturer Name"` against the production database. Give the generated credentials directly to the lecturer so they can sign in at the HTTPS origin. Repeat the command for each lecturer.
-7. Configure encrypted, off-host backups with a restore drill. Persist the SQLite database and private uploads together, since uploads are database records in this version.
+The existing Neon project contains the `quizarena` database and the `quizarena_app` schema. The SQLite snapshot was imported and verified against the source. Use the **direct** Neon connection string for the `quizarena` database. In the Neon dashboard, select the existing project's production branch, choose database `quizarena`, and turn off connection pooling in the Connect dialog. Copy the URL directly to Render's environment settings.
 
-| Variable | Example | Role |
-|---|---|---|
-| `PUBLIC_ORIGIN` | `https://quiz.example.edu` | Exact HTTPS origin used for CSRF, WebSocket validation and join links. Omit the trailing slash. |
-| `BIND_HOST` | `127.0.0.1` | Backend bind address if the reverse proxy is on the same host |
-| `PORT` | `3001` | Backend upstream port |
-| `DATABASE_PATH` | `/var/lib/quizarena/quizarena.sqlite` | Persistent database file |
-| `JOIN_ORIGIN` | `https://quiz.example.edu` | Optional public join origin. Usually use `PUBLIC_ORIGIN`. |
+The snapshot contains a demo lecturer. Create a regular lecturer against the imported schema before using the public site. Run this from your local checkout, which loads the private connection from `.env.local`:
 
-For example, a Caddy reverse proxy can use:
-
-```caddyfile
-quiz.example.edu {
-    reverse_proxy 127.0.0.1:3001
-}
+```sh
+DATABASE_BACKEND=postgres PG_SCHEMA=quizarena_app npm run lecturer:create -- you@example.com "Your Name"
 ```
 
-The app uses Secure cookies in production. The proxy or host needs a valid TLS certificate. The production UI serves prebuilt assets, without the Vite development service.
+Save the generated password privately. The new lecturer gets a separate workspace. Imported demo data remains under the demo owner, and demo login is disabled in production.
 
-## PostgreSQL migration path
+Commit source to a private GitHub repository that you authorize Render to read. Keep `.env.local`, `.neon`, database files, and backups out of Git.
 
-The shipped database module uses SQLite’s synchronous transactions. PostgreSQL support is specified here as a port with behavioral acceptance criteria.
+## Create the web service
 
-1. Implement an asynchronous repository using a PostgreSQL connection pool and numbered bind arguments. Execute each `transaction` on one checked-out connection. Replace `BEGIN IMMEDIATE` with row locks on game records for answer acceptance, timing transitions and finalization. Lock first, then read the game phase and DB-server time before issuing writes.
-2. Port the schema in `migrations/` to PostgreSQL migrations. Use `BIGINT` for epoch milliseconds, `BOOLEAN` for flags, `BYTEA` for uploads, and `TEXT` IDs to retain seeded and existing IDs. Preserve composite participant/round foreign keys, unique result and attempt constraints, and the partial active-PIN index. In PostgreSQL, retry PIN conflicts through a savepoint or a new transaction. Review SQLite-specific scalar `max`, `rowid`, and boolean filters.
-3. Before changing the live system, test migration on a verified backup. Freeze writes, start with a clean PostgreSQL schema, and import records in dependency order from lecturers through answers, results, uploads, and audit records. Preserve exact quiz-version strings and IDs. Revoke previous browser sessions and cancel unfinished rooms at cutover.
-4. Compare source and destination row counts plus reports, question snapshots, group dates, and group leaderboard totals for sampled assignments. Run the same five-player browser workflow and tests for concurrent deadlines, group isolation, idempotent finalization, binary media, and restart recovery. Retain the old SQLite backup until the cutover is verified.
-5. Add a Socket.IO adapter and shared throttling if deploying multiple app instances. Assign game timer ownership through a database claim and carry out load and failover tests before scaling vertically or horizontally. Remote students can already join one HTTPS instance without this multi-instance work.
+Register or sign in at [Render](https://dashboard.render.com/). Select **New → Web Service**, connect GitHub, and select the repository and branch with the verified checkpoint. Use these settings:
+
+| Render field | Value |
+| --- | --- |
+| Name | `quizarena`, or an available variant |
+| Runtime | Node |
+| Region | Ohio, near the existing Neon database |
+| Instance type | Free |
+| Root directory | Leave blank |
+| Build command | `npm ci --include=dev && npm run build` |
+| Start command | `npm start` |
+| Health check path | `/api/health` |
+| Auto deploy | Off, to review each deployment |
+
+Under **Environment Variables**, enter:
+
+| Key | Value |
+| --- | --- |
+| `NODE_VERSION` | `24.22.1` |
+| `NODE_ENV` | `production` |
+| `DATABASE_BACKEND` | `postgres` |
+| `DATABASE_URL_UNPOOLED` | The private **direct** Neon URL for `quizarena` |
+| `PG_SCHEMA` | `quizarena_app` |
+
+As an alternative to the manual form, use **New → Blueprint** and select the repository. The included `render.yaml` prompts for the Neon URL and schema.
+
+Render supplies `PORT` and the HTTPS origin through `RENDER_EXTERNAL_URL`. QuizArena binds to `0.0.0.0`, applies required schema migrations, and starts serving traffic. Set `PUBLIC_ORIGIN` only if using a custom HTTPS domain, with no trailing slash.
+
+## Open and verify the public URL
+
+After you deploy, open the HTTPS address shown at the top of the Render service page. Check `/api/health` for `{"ok":true}`, sign in as the regular lecturer, publish and host a quiz, then open its PIN or QR link on a phone with a separate internet connection. Complete the quiz and confirm that results remain visible after a service restart. Share the service URL with students once these checks pass.
+
+Render Free sleeps after 15 minutes without inbound traffic and can take about a minute to wake. Open the site before class and wait for it to load. Render may also restart the process. Game records and uploaded images live in Neon and survive those restarts. Socket.IO reconnects and fetches the current room state. Keep a single service instance so connected-player presence remains consistent. See [Render Free limits](https://render.com/docs/free) and [Render web services](https://render.com/docs/web-services).
+
+## Local development and recovery
+
+`npm run dev` uses SQLite by default. To use the imported Neon database locally, run `DATABASE_BACKEND=postgres PG_SCHEMA=quizarena_app npm run dev`. End active games before switching which database you use for a real class.
+
+Keep the verified SQLite backup. To import a different verified SQLite snapshot, use a fresh dedicated schema and the imported application's direct database URL in your ignored environment file:
+
+```sh
+DATABASE_PATH=backups/your-verified-snapshot.sqlite \
+PG_SCHEMA=quizarena_new_import \
+CONFIRM_NEON_IMPORT=yes npm run db:transfer-neon
+```
+
+The importer checks SQLite integrity, foreign keys, and canonical contents of every transferred table in one transaction. It refuses differing destination rows. Use a fresh schema when importing a later snapshot. Keep regular encrypted backups of the database used by the live site.
