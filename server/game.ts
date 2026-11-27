@@ -1,3 +1,4 @@
+import { characterIsSelectable, selectableCharacters } from '../shared/characters'
 import { randomInt } from 'node:crypto'
 import {
   streakStats,
@@ -12,7 +13,7 @@ import {
 } from '../shared/model'
 import { hash, id, Problem, required, token, type DB } from './db'
 import { roomBatch, type Outcome } from './room-batch'
-import { avatarCount, type ArenaTheme } from '../shared/arena-style'
+import { type ArenaTheme } from '../shared/arena-style'
 import { publicQuestion, playerQuestion } from './answer-order'
 import { buildAchievements } from './achievements'
 import type { MonitoringMode } from '../shared/integrity'
@@ -54,10 +55,10 @@ type Answer = {
   points: number
   elapsed: number
 }
-type Round = { question_index: number; skipped: number }
+type Round = { question_index: number; skipped: number; is_poll: number }
 type Player = { id: string; role: 'host' | 'student' }
 
-type JoinInput = { pin: string; code?: string; guest?: string; nickname?: string }
+type JoinInput = { pin: string; code?: string; guest?: string; nickname?: string; avatar?: number }
 type JoinRequest = { input: JoinInput; existingToken?: (room: string) => string | undefined }
 type JoinResult = { gameId: string; raw: string }
 type AnswerRequest = { digest: string; question: string; selected: string[]; received: number }
@@ -214,6 +215,7 @@ export class GameEngine {
       const outcomes: Outcome<JoinResult>[] = []
       for (const { input, existingToken } of requests) {
         try {
+          if (input.avatar !== undefined && !characterIsSelectable(input.avatar)) throw new Problem(422, 'Choose a character from the approved collection.')
           const student = input.code ? studentsByCode.get(normalizedCode(input.code)) : undefined
           const nickname = input.nickname ?? (game.guests ? input.guest : undefined)
           if (input.code && !student) throw new Problem(403, 'This access code is invalid for the room.')
@@ -243,7 +245,7 @@ export class GameEngine {
           } else {
             const player: Participant = {
               id: id(), student_id: student?.id ?? null, display_name: student?.display_name ?? nickname!,
-              avatar: student?.avatar ?? randomInt(avatarCount), token_hash: tokenHash, removed: 0,
+              avatar: student?.avatar ?? input.avatar ?? selectableCharacters[randomInt(selectableCharacters.length)], token_hash: tokenHash, removed: 0,
             }
             if (student) byStudent.set(student.id, player)
             byToken.set(tokenHash, player)
@@ -366,8 +368,12 @@ export class GameEngine {
         await this.phase(gameId, 'ANSWER_REVEAL')
       } else if (action === 'reveal' && ['QUESTION_ACTIVE', 'QUESTION_CLOSED'].includes(game.phase))
         await this.phase(gameId, 'ANSWER_REVEAL')
-      else if (action === 'next' && game.phase === 'ANSWER_REVEAL')
-        await this.phase(gameId, 'ROUND_LEADERBOARD')
+      else if (action === 'next' && game.phase === 'ANSWER_REVEAL') {
+        const questions = JSON.parse(game.questions) as Question[]
+        if (questions[game.question_index].type !== 'poll') await this.phase(gameId, 'ROUND_LEADERBOARD')
+        else if (game.question_index + 1 < questions.length) await this.intro(gameId, game.question_index + 1)
+        else await this.finalize(game)
+      }
       else if (action === 'next' && game.phase === 'ROUND_LEADERBOARD') {
         if (game.question_index + 1 < (JSON.parse(game.questions) as Question[]).length)
           await this.intro(gameId, game.question_index + 1)
@@ -377,7 +383,9 @@ export class GameEngine {
   }
 
   private async intro(gameId: string, index: number) {
-    await this.db.run('INSERT INTO rounds(game_id,question_index) VALUES (?,?)', gameId, index)
+    const game = required(await this.game(gameId))
+    const question = (JSON.parse(game.questions) as Question[])[index]
+    await this.db.run('INSERT INTO rounds(game_id,question_index,is_poll) VALUES (?,?,?)', gameId, index, Number(question.type === 'poll'))
     await this.db.run('UPDATE games SET question_index=?,locked=1 WHERE id=?', index, gameId)
     const now = this.clock()
     await this.phase(gameId, 'QUESTION_INTRO', now, now + this.introMs)
@@ -438,7 +446,7 @@ export class GameEngine {
   }
 
   private rankAnswers(players: Participant[], rounds: Round[], history: Answer[], last: number) {
-    const skipped = new Set(rounds.filter((r) => r.skipped).map((r) => r.question_index))
+    const skipped = new Set(rounds.filter((r) => r.skipped || r.is_poll).map((r) => r.question_index))
     const answers = history.filter((a) => a.question_index <= last && !skipped.has(a.question_index))
     const byPlayer = new Map<string, Answer[]>()
     for (const answer of answers) {
@@ -476,10 +484,12 @@ export class GameEngine {
 
   private async finalize(game: Game) {
     const players = await this.participants(game.id)
-    const rounds = await this.db.all<Round>('SELECT question_index,skipped FROM rounds WHERE game_id=?', game.id)
+    const rounds = await this.db.all<Round>('SELECT question_index,skipped,is_poll FROM rounds WHERE game_id=?', game.id)
     const answers = await this.db.all<Answer>('SELECT * FROM answers WHERE game_id=? AND question_index<=?', game.id, game.question_index)
-    const questions = rounds.filter((round) => !round.skipped).length
-    const rankings = this.rankAnswers(players, rounds, answers, game.question_index)
+    const version = JSON.parse(game.questions) as Question[]
+    const competitive = rounds.map((round) => ({ ...round, skipped: round.skipped || round.is_poll }))
+    const questions = competitive.filter((round) => !round.skipped).length
+    const rankings = version.every((question) => question.type === 'poll') ? [] : this.rankAnswers(players, rounds, answers, game.question_index)
     for (let start = 0; start < rankings.length; start += 100) {
       const batch = rankings.slice(start, start + 100)
       await this.db.run(
@@ -487,9 +497,9 @@ export class GameEngine {
         ...batch.flatMap((rank) => [game.id, rank.id, rank.score, rank.correct, rank.correctTime, rank.answered, questions, rank.rank]),
       )
     }
-    const eligible = rounds.filter((r) => !r.skipped).map((r) => r.question_index).sort((a, b) => a - b)
+    const eligible = competitive.filter((r) => !r.skipped).map((r) => r.question_index).sort((a, b) => a - b)
     const rankAt = (index: number) => new Map(this.rankAnswers(players, rounds, answers, index).map((r) => [r.id, r.rank]))
-    const awards = buildAchievements(rankings, rounds, answers, JSON.parse(game.questions) as Question[],
+    const awards = buildAchievements(rankings, competitive, answers, version,
       rankAt(eligible[Math.floor(eligible.length / 2) - 1] ?? -1),
       rankAt(eligible.at(-2) ?? -1),
     )
@@ -526,7 +536,7 @@ export class GameEngine {
     const showRank = ['ROUND_LEADERBOARD', 'FINAL_PODIUM', 'COMPLETED'].includes(game.phase)
     const players = await this.participants(game.id)
     const rounds = q
-      ? await this.db.all<Round>('SELECT question_index,skipped FROM rounds WHERE game_id=?', game.id)
+      ? await this.db.all<Round>('SELECT question_index,skipped,is_poll FROM rounds WHERE game_id=?', game.id)
       : []
     const history = q
       ? await this.db.all<Answer>('SELECT * FROM answers WHERE game_id=? AND question_index<=?', game.id, game.question_index)
@@ -553,6 +563,7 @@ export class GameEngine {
     const state: GameState = {
       arenaTheme: game.arena_theme,
       monitoring: game.monitoring,
+      pollOnly: questions.every((question) => question.type === 'poll'),
       id: game.id,
       title: game.title,
       course: game.course,
@@ -577,7 +588,7 @@ export class GameEngine {
       reveal:
         showReveal && q
           ? {
-              correct: round?.skipped ? [] : q.answers.filter((a) => a.correct).map((a) => a.id),
+              correct: round?.skipped || q.type === 'poll' ? [] : q.answers.filter((a) => a.correct).map((a) => a.id),
               counts,
               explanation: round?.skipped ? '' : q.explanation,
               skipped: Boolean(round?.skipped),
@@ -609,7 +620,7 @@ export class GameEngine {
           streak: ownRank?.streak ?? 0,
           longestStreak: ownRank?.longestStreak ?? 0,
           selected: ownAnswer ? JSON.parse(ownAnswer.selected) as string[] : undefined,
-          correct: showReveal && !round?.skipped && ownAnswer ? Boolean(ownAnswer.correct) : undefined,
+          correct: showReveal && !round?.skipped && q?.type !== 'poll' && ownAnswer ? Boolean(ownAnswer.correct) : undefined,
           latest: showReveal ? ownRank?.latest : undefined,
         } : undefined,
       }

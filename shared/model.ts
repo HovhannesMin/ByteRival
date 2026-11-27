@@ -14,7 +14,7 @@ export const phases = [
   'CANCELLED',
 ] as const
 export type Phase = (typeof phases)[number]
-export const types = ['single', 'boolean', 'multiple', 'code'] as const
+export const types = ['single', 'boolean', 'multiple', 'code', 'poll'] as const
 export const codeLanguages = ['JavaScript', 'TypeScript', 'Python', 'HTML', 'CSS', 'SQL', 'Java', 'C', 'C++', 'C#', 'JSON', 'Bash', 'Plain text'] as const
 export type CodeLanguage = (typeof codeLanguages)[number]
 export const times = [5, 10, 15, 20, 30, 45, 60, 90, 120]
@@ -45,6 +45,8 @@ const answer = z.object({
   code: z.string().max(4000).optional(),
   correct: z.boolean(),
   image: coverField,
+  imageAlt: z.string().trim().max(300).optional(),
+  caption: z.string().trim().max(300).optional(),
 })
 export const questionSchema = z
   .object({
@@ -59,6 +61,8 @@ export const questionSchema = z
     code: z.string().max(6000).default(''),
     language: z.enum(codeLanguages).optional(),
     image: coverField,
+    imageAlt: z.string().trim().max(300).optional(),
+    caption: z.string().trim().max(300).optional(),
     answers: z.array(answer).min(2).max(6),
   })
   .refine(
@@ -228,9 +232,13 @@ export type SessionReport = {
     text: string
     code?: string
     language?: CodeLanguage
+    image?: string | null
+    imageAlt?: string
+    caption?: string
     skipped: boolean
+    poll?: boolean
     accuracy: number
-    options: { id: string; text: string; code?: string; correct: boolean; count: number }[]
+    options: { id: string; text: string; code?: string; image?: string | null; imageAlt?: string; caption?: string; correct: boolean; count: number }[]
   }[]
   answers: {
     name: string
@@ -263,6 +271,7 @@ export type PublicQuestion = Omit<Question, 'answers' | 'explanation'> & {
 }
 export type GameState = {
   arenaTheme?: ArenaTheme
+  pollOnly?: boolean
   monitoring?: MonitoringMode
   id: string
   title: string
@@ -321,6 +330,9 @@ export function quizIssue(quiz: Pick<QuizInput, 'questions'>) {
     if (q.type === 'code' && !q.code.trim() && !q.answers.some((a) => a.code?.trim()))
       return `${prefix} needs a code snippet.`
     if (q.answers.some((a) => !a.text.trim() && !a.image && !a.code?.trim())) return `${prefix} has an empty answer.`
+    if (q.answers.some((a) => a.image && !a.text.trim() && !a.code?.trim() && a.imageAlt === ''))
+      return `${prefix} needs a description for its media-only answer.`
+    if (q.type === 'poll') continue
     if (q.type === 'boolean' && q.answers.length !== 2) return `${prefix} needs exactly two options.`
     if (q.type === 'multiple' ? count < 2 : count !== 1)
       return `${prefix} needs ${q.type === 'multiple' ? 'at least two correct answers' : 'one correct answer'}.`
@@ -337,6 +349,7 @@ export function scoreAnswer(question: Question, selected: string[], elapsed: num
     (question.type !== 'multiple' && selected.length !== 1)
   )
     throw new Error('Choose a valid answer.')
+  if (question.type === 'poll') return { correct: false, points: 0 }
   const correctOptions = question.answers.filter((a) => a.correct)
   const correct = chosen.size === correctOptions.length && correctOptions.every((a) => chosen.has(a.id))
   const ratio = Math.max(0, Math.min(1, elapsed / (question.seconds * 1000)))

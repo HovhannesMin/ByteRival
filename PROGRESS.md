@@ -1,6 +1,14 @@
 # QuizArena progress
 
-Updated 2026-11-26.
+Updated 2026-11-27.
+
+## V1.2 local preview
+
+- Started the isolated `feature/visual-experience-v1.2` branch from approved local checkpoint `32bb30d`, which includes C.
+- Updated the visual system and localized character selection. Bundled 44 MIT-licensed Fluent avatars and preserved legacy character IDs.
+- Added durable GIF and image uploads, guarded URL imports, accessible media options, and aggregate Fun Poll results independent of competitive ranking and awards.
+- Verified both additive migrations with the previous release on SQLite and loopback PostgreSQL. All 20 legacy tables compared equal before and after. The 50-player multimedia load test passed with 500 answers, 200 media requests, and zero unexpected disconnects.
+- The preview uses a separate ignored SQLite file with fictional data. The local walkthrough, test output summary and future release procedure are in [V1.2_LOCAL.md](V1.2_LOCAL.md).
 
 ## V1.1 local preview
 

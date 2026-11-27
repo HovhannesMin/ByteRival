@@ -1,32 +1,12 @@
+import { characterImage, characterNames } from '../shared/characters'
 import { setLanguage, useTranslation, type Language } from './i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Check, ChevronRight, FileImage, Globe2, Inbox, X } from 'lucide-react'
-import { upload } from './api'
+import { api, upload } from './api'
 import type { CodeLanguage, Course } from '../shared/model'
 
-export const avatarNames = [
-  'Ember',
-  'Bamboo',
-  'Byte',
-  'Orbit',
-  'Pixel',
-  'Sprout',
-  'Pip',
-  'Chomp',
-  'Bubbles',
-  'Luna',
-  'Momo',
-  'Merlin',
-  'Boo',
-  'Blaze',
-  'Prism',
-  'Coral',
-  'Wisdom',
-  'Maple',
-  'Clover',
-  'Nova',
-]
+export const avatarNames = characterNames
 export function Avatar({
   value,
   size = 46,
@@ -45,7 +25,12 @@ export function Avatar({
       aria-hidden="true"
       className={`avatar ${reaction ? 'avatar-' + reaction : animate ? 'floating' : ''} ${className}`}
       style={{ width: size, height: size }}
-      src={`/assets/emoji/${value >= 0 && value < 30 ? value : 0}.png`}
+      src={characterImage(value)}
+      onError={(event) => {
+        const image = event.currentTarget
+        const fallback = characterImage(0)
+        if (image.getAttribute('src') !== fallback) image.src = fallback
+      }}
       decoding="async"
       alt=""
     />
@@ -173,11 +158,20 @@ export function Modal({
     </dialog>
   )
 }
-export function UploadInput({
-  label,
-  value,
-  onChange,
-}: {
+export function QuizMedia({ src, alt, caption, className = '' }: {
+  src: string; alt: string; caption?: string; className?: string
+}) {
+  const { t } = useTranslation()
+  const [failed, setFailed] = useState('')
+  return <span className={`quiz-media ${className}`}>
+    {failed === src
+      ? <span className="media-unavailable" role="img" aria-label={alt}>{t('Media unavailable')}</span>
+      : <img src={src} alt={alt} decoding="async" onError={() => setFailed(src)} />}
+    {caption && <span className="media-caption">{caption}</span>}
+  </span>
+}
+
+export function UploadInput({ label, value, onChange }: {
   label: string
   value?: string | null
   onChange: (url: string | null) => void
@@ -185,52 +179,51 @@ export function UploadInput({
   const { t } = useTranslation()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  return (
-    <div className="upload-field">
-      <label>
-        {label}
-        <span className="upload-control">
-          <FileImage size={17} />
-          <span>
-            {busy ? t('Uploading…') : value ? t('Replace image') : t('Choose PNG, JPEG or WebP')}
-          </span>
-          <input
-            disabled={busy}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={async (e) => {
-              const file = e.target.files?.[0]
-              e.target.value = ''
-              if (!file) return
-              setBusy(true)
-              setMessage('')
-              try {
-                onChange(await upload(file))
-              } catch (error) {
-                setMessage((error as Error).message)
-              } finally {
-                setBusy(false)
-              }
-            }}
-          />
-        </span>
-      </label>
-      {value && (
-        <div className="upload-preview">
-          <img src={value} alt={t('Uploaded preview')} />
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t('Remove {0}', label.toLowerCase())}
-            onClick={() => onChange(null)}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-      <Alert>{message}</Alert>
+  const [progress, setProgress] = useState<number>()
+  const [url, setUrl] = useState('')
+  async function send(work: () => Promise<string>) {
+    if (busy) return
+    setBusy(true)
+    setMessage('')
+    setProgress(undefined)
+    try { onChange(await work()); setUrl('') }
+    catch (error) { setMessage((error as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <div className="upload-field">
+    <label onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+      event.preventDefault()
+      const file = event.dataTransfer.files[0]
+      if (file) void send(() => upload(file, setProgress))
+    }}>
+      {label}
+      <span className="upload-control">
+        <FileImage size={17} />
+        <span>{busy ? t('Uploading…') : value ? t('Replace media') : t('Drop or choose PNG, JPEG, WebP or GIF')}</span>
+        <input disabled={busy} type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) void send(() => upload(file, setProgress))
+          }} />
+      </span>
+    </label>
+    {busy && <progress aria-label={t('Uploading…')} max={100} value={progress} />}
+    <div className="media-url">
+      <input type="url" aria-label={t('Public HTTPS image URL')} placeholder="https://" value={url}
+        onChange={(event) => setUrl(event.target.value)} disabled={busy} />
+      <button type="button" className="button secondary" disabled={busy || !url.trim()}
+        onClick={() => void send(async () => (await api<{ url: string }>('/upload-url','POST',{ url: url.trim() })).url)}>
+        {t('Import URL')}
+      </button>
     </div>
-  )
+    {value && <div className="upload-preview">
+      <QuizMedia src={value} alt={t('Uploaded preview')} />
+      <button type="button" className="icon-button" aria-label={t('Remove {0}', label.toLowerCase())}
+        onClick={() => onChange(null)}><X size={16} /></button>
+    </div>}
+    <Alert>{message}</Alert>
+  </div>
 }
 export function CourseArt({ course }: { course: Pick<Course, 'title' | 'cover' | 'artwork'> }) {
   return (

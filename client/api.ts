@@ -11,15 +11,24 @@ export async function api<T>(path: string, method = 'GET', data?: unknown): Prom
   return payload as T
 }
 
-export async function upload(file: File) {
-  const response = await fetch('/api/upload', {
-    method: 'POST',
-    headers: { 'Content-Type': file.type },
-    body: file,
+export function upload(file: File, progress?: (percent: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('POST', '/api/upload')
+    request.timeout = 15_000
+    request.responseType = 'json'
+    request.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) progress?.(Math.round(event.loaded / event.total * 100))
+    }
+    request.onload = () => {
+      const response = request.response as { url?: string; error?: string } | null
+      if (request.status === 201 && response?.url) resolve(response.url)
+      else reject(new Error(response?.error ?? 'Could not upload the image.'))
+    }
+    request.onerror = request.ontimeout = () => reject(new Error('The media request could not complete.'))
+    request.send(file)
   })
-  const result = await response.json()
-  if (!response.ok) throw new Error(result.error || 'Could not upload the image.')
-  return result.url as string
 }
 export const uid = () => {
   const bytes = new Uint8Array(12)

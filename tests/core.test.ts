@@ -10,6 +10,10 @@ import { csv, validOrigin } from '../server/http'
 import { hash, openDatabase, passwordHash, verifyPassword, type DB } from '../server/db'
 import { integrityRecorder, integrityReport, reviewIntegrity } from '../server/integrity'
 import { GameEngine } from '../server/game'
+import sharp from 'sharp'
+import { animatedFixture } from '../scripts/media-fixture'
+import { decodeMedia, importMedia, storeMedia } from '../server/media-import'
+import { characterImage, characterIsSelectable, selectableCharacters } from '../shared/characters'
 
 const question: Question = {
   id: 'question-1',
@@ -137,6 +141,71 @@ async function complete(engine: GameEngine, game: string) {
   await engine.action(game, 'teacher', 'next')
   await engine.action(game, 'teacher', 'next')
 }
+
+describe('V1.2 multimedia and characters', () => {
+  it('preserves animated frames, normalizes stills and deduplicates only within the owning workspace', async () => {
+    const { db } = await fixture()
+    const animated = await decodeMedia(animatedFixture)
+    const metadata = await sharp(animated.data, { animated: true }).metadata()
+    expect(animated).toMatchObject({ mime: 'image/gif', width: 1, height: 1 })
+    expect(metadata.pages).toBe(2)
+    expect(metadata.delay).toEqual([100, 100])
+    const jpeg = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: '#71ffea' } }).jpeg().toBuffer()
+    expect(await decodeMedia(jpeg)).toMatchObject({ mime: 'image/webp', width: 1600, height: 800 })
+    await expect(decodeMedia(Buffer.from('GIF89a'))).rejects.toThrow(/damaged/)
+    await expect(decodeMedia(Buffer.from('not an image'))).rejects.toThrow(/Choose a PNG/)
+    await expect(importMedia('http://example.invalid/image.gif')).rejects.toThrow(/public HTTPS/)
+    await expect(importMedia('https://localhost/image.gif')).rejects.toThrow(/public HTTPS/)
+    const first = await storeMedia(db, 'teacher', animatedFixture)
+    expect(await storeMedia(db, 'teacher', animatedFixture)).toEqual(first)
+    expect(await storeMedia(db, 'other-teacher', animatedFixture)).not.toEqual(first)
+    expect(await db.all('SELECT digest FROM uploads')).toHaveLength(2)
+  })
+
+  it('persists a chosen character and renders legacy or invalid identifiers with a safe fallback', async () => {
+    const { engine } = await fixture()
+    expect(new Set(selectableCharacters).size).toBe(44)
+    expect(characterIsSelectable(12)).toBe(false)
+    expect(characterImage(12)).toBe(characterImage(30))
+    expect(characterImage(-1)).toBe(characterImage(0))
+    const room = await engine.create('teacher', 'assignment', true, false)
+    await expect(engine.join({ pin: room.pin, nickname: 'Invalid', avatar: 99 })).rejects.toThrow()
+    const guest = await engine.join({ pin: room.pin, nickname: 'Animated Guest', avatar: 36 })
+    expect(await engine.player(room.id, guest.raw)).toMatchObject({ avatar: 36 })
+    const rejoined = await engine.join({ pin: room.pin, nickname: 'Animated Guest', avatar: 0 }, () => guest.raw)
+    expect(await engine.player(room.id, rejoined.raw)).toMatchObject({ avatar: 36 })
+  })
+
+  it('keeps Fun Poll votes out of scoring, streaks, awards and cumulative rankings', async () => {
+    const { db, engine, clock } = await fixture()
+    const poll: Question = { ...question, id: 'poll', type: 'poll', answers: question.answers.map((answer) => ({ ...answer, correct: false })) }
+    const scored = { ...question, mode: 'accuracy' } as const
+    for (const quiz of [[scored, poll, { ...scored, id: 'last' }], [poll]]) {
+      expect(quizIssue({ questions: quiz })).toBeUndefined()
+      await db.run('UPDATE quizzes SET questions=? WHERE id=?', JSON.stringify(quiz), 'quiz')
+      const room = await engine.create('teacher', 'assignment', true, false)
+      const guest = await engine.join({ pin: room.pin, code: 'CODE-1' })
+      await engine.action(room.id, 'teacher', 'start')
+      for (const q of quiz) {
+        clock.now += 101
+        await engine.advance()
+        await engine.answer(room.id, guest.raw, q.id, [q.type === 'poll' ? 'two' : 'one'])
+        await engine.action(room.id, 'teacher', 'reveal')
+        if (q.type === 'poll') {
+          const state = await engine.state((await engine.game(room.id))!, { role: 'host', id: 'teacher' }, new Set())
+          expect(state.reveal).toMatchObject({ correct: [], counts: { two: 1 } })
+        }
+        await engine.action(room.id, 'teacher', 'next')
+        if (q.type !== 'poll') await engine.action(room.id, 'teacher', 'next')
+      }
+      const results = await db.all('SELECT score,correct,answered,questions FROM results WHERE game_id=?', room.id)
+      expect(results).toEqual(quiz.length === 1 ? [] : [{ score: 2000, correct: 2, answered: 2, questions: 2 }])
+      const saved = await db.one<{ snapshot: string }>('SELECT snapshot FROM session_achievements WHERE game_id=?', room.id)
+      if (quiz.length > 1) expect(JSON.parse(saved!.snapshot)).toMatchObject({ eligible: 2, longestStreak: 2 })
+      expect((await leaderboard(db, 'first')).find((row) => row.id === 'student-1')).toMatchObject({ score: 2000, played: 1 })
+    }
+  })
+})
 
 describe('scoring and input protection', () => {
   it('applies the configured speed formula and accuracy-only mode', () => {

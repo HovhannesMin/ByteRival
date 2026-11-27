@@ -1853,3 +1853,11 @@ V1.1 is developed and accepted on `feature/visual-gameplay-v1.1`. Verify with di
 - Provide revocable per-group QR shares for the existing cumulative rankings, with Top 5 or full rankings and an explicit owner opt-in. The public projection contains display names, avatar, rank, points and ranked participation only.
 - Offer Off, Monitoring and Strict fair-play modes. Record only browser activity and connection signals, separate them from points, and give owners private live and historical reports. Treat signal durations as approximate and never infer misconduct.
 - Verify 50 participants locally, preserve owner/room scoping and immutable historical scores, and check browser flows on both database adapters where available.
+
+## V1.2 local visual and multimedia preview
+
+- Keep the V1.2 preview and its fictional SQLite database isolated. Carry forward the approved C language option, English and Armenian support, existing themes, private PIN joins and lecturer-only management.
+- Use consistently licensed local artwork across the character picker, live rooms and historical results. Keep the stored identities intact and render safe fallbacks.
+- Support scored text, code, image and animated media with stable answer IDs, canonical colors and geometric symbols. Author media with accessible descriptions and captions. Store media durably with scoped reads and guarded imports.
+- Treat Fun Poll votes as noncompetitive. Show aggregate results and separate poll-only completion. Preserve competitive scoring, achievements and eligibility.
+- Verify the previous release upgrade on isolated SQLite and PostgreSQL, complete the local 50-participant mixed-media trial, and retain screenshots and verification results for owner review. Deployment is a separate manual decision.

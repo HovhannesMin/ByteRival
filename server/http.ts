@@ -1,3 +1,5 @@
+import { characterIsSelectable } from '../shared/characters'
+import { importMedia, maxMediaBytes, mediaTypes, storeMedia } from './media-import'
 import express, { type Request, type Response } from 'express'
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import { parseCookie, stringifySetCookie } from 'cookie'
@@ -366,6 +368,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         code: z.string().max(30).optional(),
         guest: textField(40).optional(),
         nickname: textField(40).optional(),
+        avatar: z.number().int().refine(characterIsSelectable).optional(),
       }),
       req.body,
     )
@@ -1004,30 +1007,15 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     })
     res.json({ ok: true })
   })
-  staff.post(
-    '/upload',
-    express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '3mb' }),
-    async (req, res) => {
-      const data: unknown = req.body
-      const mime = req.header('content-type')
-      const signatures = {
-        'image/png': '89504e470d0a1a0a',
-        'image/jpeg': 'ffd8ff',
-        'image/webp': '52494646',
-      }
-      const marker = mime && signatures[mime as keyof typeof signatures]
-      if (
-        !Buffer.isBuffer(data) ||
-        !marker ||
-        !data.toString('hex', 0, 8).startsWith(marker) ||
-        (mime === 'image/webp' && data.toString('ascii', 8, 12) !== 'WEBP')
-      )
-        throw new Problem(422, 'Choose a PNG, JPEG, or WebP image under 3 MB.')
-      const image = id()
-      await db.run('INSERT INTO uploads VALUES (?,?,?,?)', image, owner(res), mime!, data)
-      res.status(201).json({ url: `/media/${image}` })
-    },
-  )
+  const mediaLimit = limit(24, 60_000, 'Too many media requests. Wait a moment.')
+  staff.post('/upload', mediaLimit, express.raw({ type: mediaTypes, limit: maxMediaBytes }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw new Problem(422, 'Choose a PNG, JPEG, WebP, or GIF image.')
+    res.status(201).json(await storeMedia(db, owner(res), req.body))
+  })
+  staff.post('/upload-url', mediaLimit, async (req, res) => {
+    const input = body(z.object({ url: z.string().url().max(2000) }), req.body)
+    res.status(201).json(await storeMedia(db, owner(res), await importMedia(input.url)))
+  })
   staff.get('/audit', async (_req, res) => {
     res.json(
       (await db.all(
@@ -1045,8 +1033,8 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
 export async function media(db: DB, games: GameEngine, req: Request, res: Response) {
   const fileId = body(gameIdSchema, req.params.id)
   const media = required(
-    (await db.one<{ owner: string; mime: string; data: Uint8Array }>(
-      'SELECT owner,mime,data FROM uploads WHERE id=?',
+    (await db.one<{ owner: string; mime: string }>(
+      'SELECT owner,mime FROM uploads WHERE id=?',
       fileId,
     )),
   )
@@ -1069,5 +1057,6 @@ export async function media(db: DB, games: GameEngine, req: Request, res: Respon
     }
     if (!allowed) throw new Problem(404, 'Image unavailable.')
   }
-  res.set('Cache-Control', 'private, no-store').type(media.mime).send(Buffer.from(media.data))
+  const file = required(await db.one<{ data: Uint8Array }>('SELECT data FROM uploads WHERE id=?', fileId))
+  res.set('Cache-Control', 'private, no-cache').type(media.mime).send(Buffer.from(file.data))
 }

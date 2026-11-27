@@ -1,6 +1,6 @@
 import { shapes } from '../shared/model'
 import { LecturerAwards } from './awards'
-import { QuestionCode } from './ui'
+import { QuestionCode, QuizMedia } from './ui'
 import { ShareLeaderboard } from './leaderboard-share'
 import { useTranslation } from './i18n'
 import { useState } from 'react'
@@ -158,16 +158,17 @@ export function ReportPage() {
       <p role="status">{t('Loading session report…')}</p>
     )
   const { session, rankings, questions, answers } = result.data
+  const pollOnly = questions.length > 0 && questions.every((q) => q.poll)
   const linkingResult = rankings.find((row) => row.id === linking)
   const lowest = rankings.at(-1)?.score ?? 0
   const highest = rankings[0]?.score ?? 0
   const difficult = [...questions]
-    .filter((q) => !q.skipped)
+    .filter((q) => !q.skipped && !q.poll)
     .sort((a, b) => a.accuracy - b.accuracy)
     .slice(0, 5)
   const incorrect = questions
     .flatMap((q) =>
-      q.skipped ? [] : q.options.filter((o) => !o.correct).map((o) => ({ ...o, question: q.text })),
+      q.skipped || q.poll ? [] : q.options.filter((o) => !o.correct).map((o) => ({ ...o, question: q.text })),
     )
     .filter((o) => o.count)
     .sort((a, b) => b.count - a.count)
@@ -188,7 +189,7 @@ export function ReportPage() {
             <ShareLeaderboard group={session.group_id} name={session.group_name} course={session.course} />
             <Link className="button secondary" to={`/integrity/${session.id}`}>{t('Historical integrity report')}</Link>
             <Link className="button secondary" to={`/host/${session.id}`}>
-              <Trophy size={17} /> {t('View podium')}
+              <Trophy size={17} /> {t(rankings.length ? 'View podium' : 'View completion')}
             </Link>
             <a className="button primary" href={`/api/reports/${session.id}.csv`}>
               <Download size={17} /> {t('Export CSV')}
@@ -196,12 +197,18 @@ export function ReportPage() {
           </>
         }
       />
+      {pollOnly ? (
+        <section className="panel">
+          <h2>{t('Poll session complete')}</h2>
+          <p>{t('Participants')} · {session.players}</p>
+        </section>
+      ) : <>
       <LecturerAwards report={result.data} />
       <details className="panel">
         <summary>{t('Private performance insights')}</summary>
         <ul>
           {(() => {
-            const count = questions.filter((q) => !q.skipped).length
+            const count = questions.filter((q) => !q.skipped && !q.poll).length
             if (!count || !rankings.length) return null
             const targets = [
               ['Most incorrect answers', [...rankings].sort((a, b) => (b.answered - b.correct) - (a.answered - a.correct))[0], (row: typeof rankings[number]) => row.answered - row.correct],
@@ -334,34 +341,41 @@ export function ReportPage() {
           }))}
         />
       </section>
+      </>}
       <section className="section panel">
         <h2>{t('Question performance')}</h2>
         <div className="report-questions">
-          {questions.map((q) => (
+          {questions.map((q) => {
+            const votes = q.options.reduce((total, option) => total + option.count, 0)
+            return (
             <details key={q.index}>
               <summary>
                 {q.index + 1}. {q.text}
                 <Badge tone={q.skipped ? 'neutral' : 'purple'}>
-                  {q.skipped ? t('Skipped') : percent(q.accuracy)}
+                  {q.skipped ? t('Skipped') : q.poll ? t('Fun Poll') : percent(q.accuracy)}
                 </Badge>
               </summary>
+              {q.image && <QuizMedia src={q.image} alt={q.imageAlt || t('Question illustration')} caption={q.caption} />}
               {q.code && <QuestionCode code={q.code} language={q.language} />}
               <ul>
                 {q.options.map((o, index) => (
                   <li key={o.id} className={`answer-${index}`}>
                     <span className="report-option-symbol" aria-hidden="true">{shapes[index]}</span>
                     {o.text} {o.code && <QuestionCode code={o.code} language={q.language} inline />} {o.correct && <Badge tone="live">{t('Correct')}</Badge>}
+                    {o.image && <QuizMedia src={o.image} alt={o.imageAlt || t('Answer illustration')} caption={o.caption} />}
                     <strong>
-                      {o.count} {t('votes')}
+                      {o.count} {t(o.count === 1 ? 'vote' : 'votes')}
+                      {q.poll && <> · {percent(votes ? o.count / votes : 0)}</>}
                     </strong>
                   </li>
                 ))}
               </ul>
             </details>
-          ))}
+            )
+          })}
         </div>
       </section>
-      <section className="section panel">
+      {!pollOnly && <section className="section panel">
         <h2>{t('Student answers')}</h2>
         <div className="table-scroll">
           <table>
@@ -392,7 +406,7 @@ export function ReportPage() {
             </tbody>
           </table>
         </div>
-      </section>
+      </section>}
       {linkingResult && (
         <LinkStudentResult
           key={linkingResult.id}

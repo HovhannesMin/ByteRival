@@ -73,19 +73,22 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
         <Brand />
         <div>
           <p className="eyebrow">{t('Live classroom quizzes')}</p>
-          <h1>
-            {t('Bring the whole')}
-            <br />
-            {t('class into play.')}
-          </h1>
-          <p>{t('Host live quizzes and see how each group progresses over time.')}</p>
-          <img src="/assets/hero.svg" alt="" />
+          <h1>{t('Learn.')}<br />{t('Play.')} <em>{t('Win.')}</em></h1>
+          <p>{t('Make every lesson unforgettable.')}</p>
+          <div className="welcome-actions">
+            <a className="button welcome-main" href="#lecturer-login">{t('Lecturer login')}</a>
+            <Link className="button translucent" to="/join"><Zap size={17} /> {t('Join a Quiz')}</Link>
+          </div>
         </div>
-        <Link className="button translucent" to="/join">
-          <Zap size={17} /> {t('Join as a student')}
-        </Link>
+        <div className="launch-art" aria-hidden="true">
+          <div className="launch-orbit" /><span className="launch-spark spark-a">✦</span>
+          <span className="launch-spark spark-b">✷</span>
+          <Avatar value={0} size={196} animate className="launch-fox" />
+          <Avatar value={6} size={120} animate className="launch-penguin" />
+          <Avatar value={31} size={110} className="launch-nerd" />
+        </div>
       </section>
-      <section className="login-form">
+      <section className="login-form" id="lecturer-login">
         <div>
           <LanguageSelector />
           <h2>{t('Welcome back')}</h2>
@@ -327,6 +330,7 @@ function Shell({
 
 export function CourseCard({ course }: { course: Course }) {
   const { t } = useTranslation()
+  const character = { code: 31, hack: 2, design: 37, app: 39, graphic: 25, ai: 36 }[course.artwork] ?? 0
   return (
     <article className="course-card">
       <Link
@@ -335,6 +339,7 @@ export function CourseCard({ course }: { course: Course }) {
         aria-label={t('Open {0}', course.title)}
       >
         <CourseArt course={course} />
+        <Avatar value={character} size={48} className="course-character" />
       </Link>
       <div className="course-card-body">
         <div className="course-card-title">
@@ -376,6 +381,7 @@ const metrics = [
   { label: 'Active groups', key: 'groups', icon: Users, color: 'blue' },
   { label: 'Students', key: 'students', icon: GraduationCap, color: 'teal' },
   { label: 'Quizzes created', key: 'quizzes', icon: ClipboardList, color: 'orange' },
+  { label: 'Completed sessions', key: 'completed', icon: Trophy, color: 'violet' },
 ] as const
 
 export function Overview() {
@@ -396,7 +402,9 @@ export function Overview() {
         }
       />
       <section className="welcome-hero">
-        <img src="/assets/hero.svg" alt="" />
+        <div className="dash-characters" aria-hidden="true">
+          <Avatar value={0} size={130} animate /><Avatar value={2} size={88} /><span>✦</span>
+        </div>
         <div className="hero-content">
           <span className="hero-kicker">
             <Zap size={14} /> {t('LIVE CLASSROOM')}

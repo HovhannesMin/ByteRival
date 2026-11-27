@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export QA_LOAD_LOCAL_SQLITE=1 QA_LOAD_TIERS="${QA_LOAD_TIERS:-50}" NODE_ENV=test DATABASE_BACKEND=sqlite
+export QA_LOAD_LOCAL_SQLITE=1 QA_LOAD_MULTIMEDIA="${QA_LOAD_MULTIMEDIA:-1}" QA_LOAD_TIERS="${QA_LOAD_TIERS:-50}" NODE_ENV=test DATABASE_BACKEND=sqlite
 export DATABASE_URL= DATABASE_URL_UNPOOLED= PG_SCHEMA= BIND_HOST=127.0.0.1 PORT="${QA_LOAD_PORT:-54339}"
 export DATABASE_PATH="data/load/v11_$(openssl rand -hex 6).sqlite" QA_LOAD_KEY="$(openssl rand -hex 32)"
 export QA_LOAD_TARGET="http://127.0.0.1:$PORT" PUBLIC_ORIGIN="http://127.0.0.1:$PORT"
@@ -22,4 +22,4 @@ for (let i = 0; i < 60; i++) {
 console.error('The isolated local load server did not start. See data/load/v11-server.log.')
 process.exit(1)
 JS
-node --import tsx scripts/load-room.ts | tee data/load/v11-50.ndjson
+node --import tsx scripts/load-room.ts | tee data/load/v12-local.ndjson

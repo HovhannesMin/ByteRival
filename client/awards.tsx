@@ -49,7 +49,7 @@ export function LecturerAwards({ report }: { report: SessionReport }) {
   const [sort, setSort] = useState('rank')
   const [present, setPresent] = useState<number>()
   const full = useRef<HTMLElement>(null)
-  const eligible = report.questions.filter((q) => !q.skipped).length
+  const eligible = report.questions.filter((q) => !q.skipped && !q.poll).length
   const value = (row: SessionReport['rankings'][number]) => {
     if (sort === 'score') return -row.score
     if (sort === 'accuracy') return -row.correct

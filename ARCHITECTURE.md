@@ -7,7 +7,7 @@ QuizArena is a modular Node and Express application. Vite builds a split React c
 - Lecturer password digests use individually salted scrypt. The server stores digests of opaque browser and participant tokens. Cookies are HttpOnly and same-site, with Secure enabled in production.
 - The app checks same-origin mutations, limits sign-in and room requests, and verifies lecturer ownership on administrative operations. Student access codes are generated with 60 bits of entropy, hashed and scoped by verified membership. Code reset reveals the replacement once.
 - Each WebSocket connection authenticates for a single room and role. Participant tokens can be rotated by a verified rejoin. A player snapshot exposes the student's own answer lock and score with public presentation data. Correct flags and explanations stay server-side until reveal.
-- Uploads accept authenticated PNG, JPEG and WebP with a size limit and signature check. Private media reads require workspace ownership or a matching player cookie and a publicly shown question in that room. Vite excludes server files, secrets, repository internals and databases from local network serving.
+- Uploads accept authenticated PNG, JPEG, WebP and GIF with signature, decode and resource limits. Private media reads require workspace ownership or a verified player in a room that has reached the question. Vite excludes server files, secrets, repository internals and databases from local network serving.
 
 ## Game state and results
 
@@ -44,3 +44,11 @@ Finalization stores an immutable bilingual achievement snapshot per result in th
 Shared leaderboard capabilities live in a separate per-group table. Existing owner checks protect activation, replacement and revocation. The public response maps the existing cumulative leaderboard into five allowed fields, uses no-store and no-index headers, and never exposes the internal group or student ID. Treat the share URL as a bearer link.
 
 Integrity signals use the existing authorized Socket.IO room membership. The server records a bounded timeline of deduplicated changes using server receipt time and provides a separate staff view. Browser focus is approximate. Connection interruptions, fullscreen exits and observed tab activity are distinct and carry no scoring consequences. No integrity timeline appears in student state, podiums or QR responses.
+
+## V1.2 visual experience and multimedia
+
+The shared character catalog supplies stable IDs and local Fluent artwork for lecturer and room views. A participant can choose a character on nickname join. The server validates the choice and stores the avatar with the participant. Verified students keep their roster avatar. A historical ID maps to safe artwork without changing stored identities.
+
+Migration 008 adds nullable upload fingerprints and dimensions, and a unique index for owner-scoped deduplication. Media imports resolve and validate each HTTPS destination, pin an allowed IP, and revalidate each redirect. Static images are normalized to WebP and animation is retained for GIFs. Files are stored as database bytes. Versioned quiz structure holds media references, captions and accessible descriptions. Socket snapshots carry references for the visible question and never carry binary media.
+
+Migration 009 adds a poll flag to rounds with a default for legacy rows. The engine records poll votes through the normal locking transaction. Poll rounds stay out of competitive rankings, award eligibility and scoring analytics. Poll-only sessions are kept for aggregate reporting and have zero ranked eligibility. Scored rounds retain the previous timing and tie-break rules.

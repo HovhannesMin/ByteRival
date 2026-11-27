@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { io, type Socket } from 'socket.io-client'
+import sharp from 'sharp'
 import { loadDatabaseIdentity } from '../server/load-metrics'
+import { storeMedia } from '../server/media-import'
 import { openDatabase, id, hash, passwordHash, type DB } from '../server/db'
+import { animatedFixture } from './media-fixture'
 import { compareRank, scoreAnswer, type GameState, type HostAction, type Leader, type Question, type SessionReport } from '../shared/model'
 
 const key = process.env.QA_LOAD_KEY
@@ -21,7 +24,9 @@ assert(tiers.length && tiers.length <= 5 && tiers.every((n) => [10, 25, 50, 75, 
 assert(Number.isInteger(seconds) && seconds >= 5 && seconds <= 30)
 
 const headers = { Origin: origin, 'X-Quiz-Load-Key': key }
-const questions: Question[] = Array.from({ length: 10 }, (_, i) => ({
+const multimedia = process.env.QA_LOAD_MULTIMEDIA === '1'
+if (multimedia) assert(process.env.QA_LOAD_LOCAL_SQLITE === '1', 'Multimedia load testing requires isolated local SQLite')
+const baseQuestions: Question[] = Array.from({ length: 10 }, (_, i) => ({
   id: 'q-' + i, text: 'Load test question ' + (i + 1), type: 'single',
   seconds, points: 1000, mode: i % 2 ? 'accuracy' : 'speed', shuffle: true,
   explanation: '', code: '',
@@ -40,7 +45,7 @@ async function waitFor(predicate: () => unknown, description: string) {
     await sleep(20)
   }
 }
-type Client = { socket: Socket; state?: GameState }
+type Client = { socket: Socket; cookie: string; state?: GameState }
 const joinWaves: { at: number; count: number }[] = []
 async function reserveJoinBudget(count: number) {
   // Each trial should exercise the real per-IP limiter. Wait only when the
@@ -54,6 +59,7 @@ async function reserveJoinBudget(count: number) {
 }
 function connect(room: string, cookie: string, role: 'host' | 'student') {
   const client: Client = {
+    cookie,
     socket: io(target.origin, {
       autoConnect: false, reconnection: true, reconnectionAttempts: 2,
       transports: ['websocket'], auth: { room, role },
@@ -68,8 +74,22 @@ async function fixture(db: DB, count: number) {
   const owner = id(), course = id(), group = id(), quiz = id(), assignment = id()
   const email = `load-${randomUUID()}@example.invalid`
   const password = randomBytes(24).toString('hex')
+  const questions = structuredClone(baseQuestions)
   const roster = await db.transaction(async () => {
     await db.run('INSERT INTO lecturers (id,email,name,password) VALUES (?,?,?,?)', owner, email, 'Synthetic host', passwordHash(password))
+    if (multimedia) {
+      const pixelData = randomBytes(480 * 320 * 3)
+      const png = await sharp(pixelData, { raw: { width: 480, height: 320, channels: 3 } }).png().toBuffer()
+      const still = (await storeMedia(db, owner, png)).url
+      const gif = (await storeMedia(db, owner, animatedFixture)).url
+      Object.assign(questions[1], { image: still, imageAlt: 'Synthetic color pattern' })
+      Object.assign(questions[2], { image: gif, imageAlt: 'Two alternating frames' })
+      Object.assign(questions[3].answers[0], { text: '', image: gif, imageAlt: 'Alternating frames' })
+      Object.assign(questions[3].answers[1], { image: still, imageAlt: 'Color pattern' })
+      Object.assign(questions[4], { type: 'code', code: 'int main(void) { return 0; }', language: 'C' })
+      questions[5].type = 'poll'
+      for (const option of questions[5].answers) option.correct = false
+    }
     await db.run('INSERT INTO courses (id,owner,title,color,artwork) VALUES (?,?,?,?,?)', course, owner, 'Load course', '#6d48ec', 'code')
     await db.run('INSERT INTO groups (id,course_id,name,color) VALUES (?,?,?,?)', group, course, 'Load group', '#6d48ec')
     await db.run('INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,\'published\',?)',
@@ -86,15 +106,19 @@ async function fixture(db: DB, count: number) {
       ...roster.flatMap(({ studentId }) => [group, studentId, now]))
     return roster
   })
-  return { email, password, group, assignment, roster }
+  return { email, password, group, assignment, roster, questions }
 }
 
 async function run(db: DB, count: number) {
   const f = await fixture(db, count)
+  const questions = f.questions
+  const competitiveCount = questions.filter((q) => q.type !== 'poll').length
   const clients: Client[] = []
   const joins: number[] = [], acks: number[] = [], requests: number[] = [], reconnects: number[] = []
   const ingressSpread: number[] = [], dispatchSpread: number[] = []
   const answerRounds: number[] = []
+  const mediaTimes: number[] = []
+  let mediaBytes = 0
   const failures: Record<string, number> = {}
   let socketsDropped = 0, plannedDisconnects = 0, duplicateRejections = 0
   let audit = false
@@ -202,6 +226,28 @@ async function run(db: DB, count: number) {
       await waitFor(() => players.every((p) => p.state?.index === index && p.state.phase === 'QUESTION_ACTIVE'), 'question ' + (index + 1))
       assert(!players[0].state?.reveal && players[0].state?.question?.answers.every((a) => !('correct' in a)))
       if (index === 3) await reconnect(sample, false)
+      const assets = [...new Set([q.image, ...q.answers.map((a) => a.image)].filter((value): value is string => Boolean(value)))]
+      const media = Promise.allSettled(players.flatMap((player) => {
+        const current = player.state!.question!
+        assert.deepEqual(current.answers.map((a) => a.id).sort(), q.answers.map((a) => a.id).sort())
+        assert.equal(current.image, q.image)
+        for (const option of current.answers) {
+          const canonical = q.answers.findIndex((a) => a.id === option.id)
+          assert.equal(option.canonicalIndex, canonical)
+          assert.equal(option.image, q.answers[canonical].image)
+        }
+        return assets.map(async (asset) => {
+          const start = performance.now()
+          const res = await fetch(new URL(asset, target), {
+            headers: { ...headers, Cookie: player.cookie }, signal: AbortSignal.timeout(timeLimit), redirect: 'error',
+          })
+          assert(res.ok && /^image\/(gif|webp)$/.test(res.headers.get('content-type') ?? ''), 'Missing authorized media')
+          const bytes = (await res.arrayBuffer()).byteLength
+          assert(bytes > 0)
+          mediaTimes.push(performance.now() - start)
+          mediaBytes += bytes
+        })
+      }))
       const started = performance.now()
       const sent: number[] = []
       const pending = players.map((player, i) => {
@@ -216,19 +262,22 @@ async function run(db: DB, count: number) {
       if (index === 6) await reconnect(sample, true)
       assert.equal(host.state?.submitted, count)
       const reveal = host.state?.reveal
-      assert.deepEqual(reveal?.correct, ['yes'])
+      assert.deepEqual(reveal?.correct, q.type === 'poll' ? [] : ['yes'])
       for (const selected of ['yes', 'no']) {
         assert.equal(reveal?.counts[selected], players.filter((_, i) => selectedFor(index, i) === selected).length)
       }
       await action('next')
-      await waitFor(() => host.state?.phase === 'ROUND_LEADERBOARD', 'round leaderboard')
-      assert.equal(host.state?.rankings?.length, count)
-      const board = host.state!.rankings!.slice(0, 3).map(({ id, rank, score }) => ({ id, rank, score }))
-      await waitFor(() => players.every((p) => p.state?.phase === 'ROUND_LEADERBOARD'), 'student leaderboards')
-      for (const p of players) {
-        assert.deepEqual(p.state!.rankings?.map(({ id, rank, score }) => ({ id, rank, score })), board)
+      if (q.type !== 'poll') {
+        await waitFor(() => host.state?.phase === 'ROUND_LEADERBOARD', 'round leaderboard')
+        assert.equal(host.state?.rankings?.length, count)
+        const board = host.state!.rankings!.slice(0, 3).map(({ id, rank, score }) => ({ id, rank, score }))
+        await waitFor(() => players.every((p) => p.state?.phase === 'ROUND_LEADERBOARD'), 'student leaderboards')
+        for (const p of players) {
+          assert.deepEqual(p.state!.rankings?.map(({ id, rank, score }) => ({ id, rank, score })), board)
+        }
+        await action('next')
       }
-      await action('next')
+      for (const result of await media) if (result.status === 'rejected') failed('media')
       console.log(JSON.stringify({ players: count, question: index + 1, answerBurstMs: Math.round(answerRounds.at(-1)!) }))
     }
     await waitFor(() => host.state?.phase === 'FINAL_PODIUM' || host.state?.phase === 'COMPLETED', 'final podium')
@@ -264,13 +313,13 @@ async function run(db: DB, count: number) {
     assert.equal(report.rankings.length, count)
     for (const row of report.rankings) {
       assert.equal(row.performance?.version, 1)
-      assert.equal(row.performance?.eligible, questions.length)
+      assert.equal(row.performance?.eligible, competitiveCount)
       assert(row.performance?.achievements.some((award) => award.id === 'finisher'))
     }
     assert.equal(board.length, count)
     const saved = await db.all<{ participant_id: string; rank: number; score: number; answered: number }>(
       'SELECT participant_id,rank,score,answered FROM results WHERE game_id=? ORDER BY rank', room)
-    assert.deepEqual(saved.map((row) => ({ ...row })), order.map((a, i) => ({ participant_id: a.id, rank: i + 1, score: a.score, answered: 10 })))
+    assert.deepEqual(saved.map((row) => ({ ...row })), order.map((a, i) => ({ participant_id: a.id, rank: i + 1, score: a.score, answered: competitiveCount })))
     for (const [i, a] of order.entries()) {
       assert.equal(report.rankings[i].id, a.id)
       assert.equal(report.rankings[i].score, a.score)
@@ -296,7 +345,7 @@ async function run(db: DB, count: number) {
   const pass = functionalPass && latencyPass
   return { count, pass, audit, functionalPass, latencyPass, failure, failures, socketsDropped, plannedDisconnects, duplicateRejections, joins: summary(joins),
     acks: summary(acks), reconnects: summary(reconnects), requests: summary(requests), dispatchSpread: summary(dispatchSpread),
-    ingressSpread: summary(ingressSpread), answerRounds: summary(answerRounds), server }
+    ingressSpread: summary(ingressSpread), answerRounds: summary(answerRounds), media: summary(mediaTimes), mediaBytes, server }
 }
 
 // The guarded endpoint must prove the destination is the same isolated schema

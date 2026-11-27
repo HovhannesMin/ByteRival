@@ -1,6 +1,6 @@
 import { ShareLeaderboard } from './leaderboard-share'
 import { useTranslation } from './i18n'
-import { useState, type FormEvent } from 'react'
+import { useState, type CSSProperties, type FormEvent } from 'react'
 import {
   BookOpen,
   CalendarDays,
@@ -258,7 +258,7 @@ export function GroupCard({ group }: { group: Group }) {
   const { t } = useTranslation()
   const Icon = groupIcons[group.icon as keyof typeof groupIcons] ?? Users
   return (
-    <Link className="group-card panel" to={`/groups/${group.id}`}>
+    <Link className="group-card panel" to={`/groups/${group.id}`} style={{ '--group-accent': group.color } as CSSProperties}>
       <div className="group-card-top">
         <span
           className="metric-icon"

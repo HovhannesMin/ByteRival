@@ -34,7 +34,7 @@ import {
 } from '../shared/model'
 import { api, date, saveFile, uid } from './api'
 import { useResource, useWorkspace } from './state'
-import { Alert, Badge, CourseArt, Empty, Header, Modal, QuestionCode, UploadInput } from './ui'
+import { Alert, Badge, CourseArt, Empty, Header, Modal, QuestionCode, QuizMedia, UploadInput } from './ui'
 
 const newAnswer = (text = '', correct = false) => ({ id: uid(), text, correct })
 const newQuestion = (): Question => ({
@@ -55,6 +55,7 @@ function chooseDefault(groups: Group[], groupId?: string | null) {
 function answerSet(q: Question, type: Question['type']): Question {
   if (type === 'boolean') return { ...q, type, answers: [newAnswer('True', true), newAnswer('False')] }
   if (type === 'multiple') return { ...q, type }
+  if (type === 'poll') return { ...q, type, answers: q.answers.map((a) => ({ ...a, correct: false })) }
   const correct = q.answers.find((a) => a.correct)?.id ?? q.answers[0].id
   return { ...q, type, ...(type === 'code' ? { language: q.language ?? 'JavaScript' as const } : {}),
     answers: q.answers.map((a) => ({ ...a, correct: a.id === correct })) }
@@ -480,7 +481,7 @@ export function Preview({
             {t('s ·')} {q.points} {t('points')}
           </p>
           <h3>{q.text || t('Untitled question')}</h3>
-          {q.image && <img className="question-image" src={q.image} alt={t('Question illustration')} />}
+          {q.image && <QuizMedia className="question-image" src={q.image} alt={q.imageAlt || t('Question illustration')} caption={q.caption} />}
           {q.code && <QuestionCode code={q.code} language={q.language} />}
           <div className="answers preview-answers">
             {q.answers.map((a, i) => (
@@ -488,8 +489,8 @@ export function Preview({
                 <span className="answer-symbol">{shapes[i]}</span>
                 <strong>{a.text || t('Image answer')}</strong>
                 {a.code && <QuestionCode code={a.code} language={q.language} inline />}
-                {a.image && <img src={a.image} alt={t('Answer illustration')} />}
-                {a.correct && <Check size={19} />}
+                {a.image && <QuizMedia src={a.image} alt={a.imageAlt || t('Answer illustration')} caption={a.caption} />}
+                {q.type !== 'poll' && a.correct && <Check size={19} />}
               </div>
             ))}
           </div>
@@ -518,6 +519,17 @@ export function Preview({
   )
 }
 
+function MediaFields({ alt, caption, update }: {
+  alt?: string; caption?: string; update: (value: { imageAlt?: string; caption?: string }) => void
+}) {
+  const { t } = useTranslation()
+  return <div className="form-stack">
+    <label>{t('Accessible description')}<input value={alt ?? ''} maxLength={300}
+      onChange={(event) => update({ imageAlt: event.target.value })} /></label>
+    <label>{t('Media caption')}<input value={caption ?? ''} maxLength={300}
+      onChange={(event) => update({ caption: event.target.value })} /></label>
+  </div>
+}
 export function NewQuiz() {
   const { t } = useTranslation()
   const { data, refresh } = useWorkspace()
@@ -768,10 +780,15 @@ function Editor({ quiz }: { quiz: Quiz }) {
         </button>
         <button className="button secondary" type="button" onClick={() => {
           const rows = form.questions.map((question) => ({
-            question: question.text, type: question.type, seconds: question.seconds, points: question.points,
+            question_id: question.id, question: question.text, type: question.type, seconds: question.seconds, points: question.points,
             mode: question.mode, shuffle: question.shuffle, language: question.language ?? '', code: question.code,
+            image: question.image ?? '', image_alt: question.imageAlt ?? '', caption: question.caption ?? '',
             ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [[`answer_${i + 1}`, question.answers[i]?.text ?? ''],
-              [`answer_${i + 1}_code`, question.answers[i]?.code ?? '']]).flat()),
+              [`answer_${i + 1}_id`, question.answers[i]?.id ?? ''],
+              [`answer_${i + 1}_code`, question.answers[i]?.code ?? ''],
+              [`answer_${i + 1}_image`, question.answers[i]?.image ?? ''],
+              [`answer_${i + 1}_alt`, question.answers[i]?.imageAlt ?? ''],
+              [`answer_${i + 1}_caption`, question.answers[i]?.caption ?? '']]).flat()),
             correct: question.answers.flatMap((answer, index) => answer.correct ? [index + 1] : []).join('|'),
             explanation: question.explanation,
           }))
@@ -896,7 +913,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                         }
                         maxLength={500}
                       />
-                      <label className="correct-toggle">
+                      {q.type !== 'poll' && <label className="correct-toggle">
                         <input
                           type={q.type === 'multiple' ? 'checkbox' : 'radio'}
                           name={`correct-${q.id}`}
@@ -914,7 +931,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                           }
                         />
                         <Check size={17} />
-                      </label>
+                      </label>}
                       {q.answers.length > 2 && q.type !== 'boolean' && (
                         <button
                           type="button"
@@ -963,6 +980,8 @@ function Editor({ quiz }: { quiz: Quiz }) {
                       value={q.image}
                       onChange={(image) => update({ ...q, image })}
                     />
+                    {q.image && <MediaFields alt={q.imageAlt} caption={q.caption}
+                      update={(patch) => update({ ...q, ...patch })} />}
                     <label>
                       {t('Programming code')}
                       <textarea
@@ -984,17 +1003,13 @@ function Editor({ quiz }: { quiz: Quiz }) {
                       />
                     </label>
                     {q.answers.map((a, i) => (
-                      <UploadInput
-                        key={a.id}
-                        label={t('Answer {0} image', i + 1)}
-                        value={a.image}
-                        onChange={(image) =>
-                          update({
-                            ...q,
-                            answers: q.answers.map((x) => (x.id === a.id ? { ...x, image } : x)),
-                          })
-                        }
-                      />
+                      <div className="media-answer-editor" key={a.id}>
+                        <UploadInput label={t('Image for answer {0}', i + 1)} value={a.image}
+                          onChange={(image) => update({ ...q, answers: q.answers.map((x) =>
+                            x.id === a.id ? { ...x, image, imageAlt: x.imageAlt ?? '' } : x) })} />
+                        {a.image && <MediaFields alt={a.imageAlt} caption={a.caption}
+                          update={(patch) => update({ ...q, answers: q.answers.map((x) => x.id === a.id ? { ...x, ...patch } : x) })} />}
+                      </div>
                     ))}
                   </div>
                 </details>
@@ -1009,6 +1024,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     value={q.type}
                     onChange={(e) => update(answerSet(q, e.target.value as Question['type']))}
                   >
+                    <option value="poll">{t('Fun Poll')}</option>
                     <option value="code">{t('Code Challenge')}</option>
                     <option value="single">{t('Single choice')}</option>
                     <option value="boolean">{t('True or false')}</option>
@@ -1031,6 +1047,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     <option key={t} value={t} />
                   ))}
                 </datalist>
+                {q.type !== 'poll' && <>
                 <label>
                   {t('Maximum points')}
                   <input
@@ -1057,6 +1074,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     <option value="accuracy">{t('Accuracy only')}</option>
                   </select>
                 </label>
+                </>}
                 <label className="checkbox-label">
                   <input
                     type="checkbox"
@@ -1138,8 +1156,14 @@ function Editor({ quiz }: { quiz: Quiz }) {
         <ImportQuestions
           close={() => setPanel(null)}
           done={(questions) => {
+            const ids = new Set(form.questions.map((question) => question.id))
+            const appended = questions.map((question) => {
+              const id = ids.has(question.id) ? uid() : question.id
+              ids.add(id)
+              return { ...question, id }
+            })
             setSelected(form.questions.length)
-            setForm({ ...form, questions: [...form.questions, ...questions] })
+            setForm({ ...form, questions: [...form.questions, ...appended] })
             setPanel(null)
           }}
         />
@@ -1174,6 +1198,7 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
                 const correct = new Set(row.correct?.split('|').map(Number))
                 return {
                   ...newQuestion(),
+                  ...(row.question_id ? { id: row.question_id } : {}),
                   text: row.question,
                   type: row.type || 'single',
                   seconds: Number(row.seconds || 20),
@@ -1182,10 +1207,14 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
                   mode: row.mode || 'speed',
                   shuffle: row.shuffle === 'true',
                   code: row.code || '',
+                  image: row.image || undefined, imageAlt: row.image_alt || undefined, caption: row.caption || undefined,
                   language: row.language || undefined,
                   answers: [1, 2, 3, 4, 5, 6]
-                    .filter((i) => row[`answer_${i}`] || row[`answer_${i}_code`])
-                    .map((i) => ({ ...newAnswer(row[`answer_${i}`] || '', correct.has(i)), code: row[`answer_${i}_code`] || undefined })),
+                    .filter((i) => row[`answer_${i}`] || row[`answer_${i}_code`] || row[`answer_${i}_image`])
+                    .map((i) => ({ ...newAnswer(row[`answer_${i}`] || '', correct.has(i)), code: row[`answer_${i}_code`] || undefined,
+                      ...(row[`answer_${i}_id`] ? { id: row[`answer_${i}_id`] } : {}),
+                      image: row[`answer_${i}_image`] || undefined, imageAlt: row[`answer_${i}_alt`],
+                      caption: row[`answer_${i}_caption`] || undefined })),
                 }
               })
             }
@@ -1194,7 +1223,8 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
             const questions = rows.map((row, i) => {
               const q = questionSchema.safeParse(row)
               if (!q.success) throw new Error(t('Question {0}: {1}', i + 1, q.error.issues[0].message))
-              return rekey(q.data)
+              return { ...q.data, answers: q.data.answers.map((option) => option.image
+                ? { ...option, imageAlt: option.imageAlt ?? '' } : option) }
             })
             const issue = quizIssue({ questions })
             if (issue) throw new Error(issue)

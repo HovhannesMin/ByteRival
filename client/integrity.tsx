@@ -95,7 +95,7 @@ export function IntegrityPage() {
     <Header title={t(done ? 'Historical integrity report' : 'Live integrity monitor')} description={source.data?.title} actions={
       done ? <Link to={'/reports/' + id} className="button secondary">{t('Session report')}</Link> : undefined
     } />
-    <section className="panel">
+    <section className="panel integrity-session">
       <p><ShieldCheck size={18} /> {t('These events indicate observed browser activity. They do not prove cheating.')}</p>
       <Alert>{error || source.error}</Alert>
       {source.data?.mode === 'off' && <p>{t('Monitoring was turned off for this room.')}</p>}

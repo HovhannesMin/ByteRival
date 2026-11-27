@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { io, type Socket } from 'socket.io-client'
+import { animatedFixture } from '../scripts/media-fixture'
 import {
   scoreAnswer,
   type Dashboard,
@@ -114,7 +115,7 @@ async function joinVerifiedStudent(page: Page, pin: string, code: string) {
   await page.goto(`${origin}/play/${id}`)
   await expect(page.getByRole('heading', { name: 'Waiting for the lecturer' })).toBeVisible()
 }
-async function joinByNicknameInArmenian(page: Page, pin: string, nickname: string) {
+async function joinByNicknameInArmenian(page: Page, pin: string, nickname: string, screenshot?: string) {
   await page.goto(`${lanOrigin}/join`)
   await page.getByRole('combobox', { name: /^(Language|Լեզու)$/ }).selectOption('hy')
   await expect(page.locator('html')).toHaveAttribute('lang', 'hy')
@@ -122,6 +123,9 @@ async function joinByNicknameInArmenian(page: Page, pin: string, nickname: strin
   await expect(page.getByRole('heading', { name: 'Միացեք խաղին' })).toBeVisible()
   await page.getByLabel('Խաղի PIN կոդ').fill(pin)
   await page.getByLabel('Մականուն', { exact: true }).fill(nickname)
+  await page.locator('.character-picker summary').click()
+  await page.locator('.character-options button').filter({ has: page.locator('img[src="/assets/emoji/6.png"]') }).click()
+  if (screenshot) await page.screenshot({ path: screenshot, fullPage: true })
   await page.getByRole('button', { name: 'Միանալ խաղին' }).click()
   await expect(page.getByRole('heading', { name: 'Սպասում ենք դասախոսին' })).toBeVisible()
   await expectNoOverflow(page)
@@ -214,6 +218,11 @@ test('one lecturer and five students complete a persistent ranked game', async (
     const initial = await read<Dashboard>(teacher.request, '/dashboard')
     expect(initial.metrics).toMatchObject({ courses: 6, groups: 0, students: 0, quizzes: 0 })
     await host.screenshot({ path: testInfo.outputPath('dashboard.png') })
+    await host.getByRole('button', { name: 'Toggle theme' }).click()
+    await expect(host.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await host.screenshot({ path: testInfo.outputPath('dashboard-dark.png') })
+    await host.getByRole('button', { name: 'Toggle theme' }).click()
+    await expect(host.locator('html')).toHaveAttribute('data-theme', 'light')
     await checkResponsiveLayouts(host, testInfo, 'dashboard-scale')
     const rejected = await pages[0].request.get(`${origin}/api/dashboard`)
     expect(rejected.status()).toBe(401)
@@ -241,6 +250,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await write(teacher.request, `/courses/${course.id}/archive`, { archived: false }, 'PATCH')
     const [mainCourse] = initial.courses
     await host.getByRole('link', { name: 'Courses', exact: true }).click()
+    await host.screenshot({ path: testInfo.outputPath('courses.png') })
     await host.getByRole('link', { name: `Open ${mainCourse.title}` }).click()
     await expect(
       host.getByRole('heading', { name: mainCourse.title, exact: true, level: 1 }),
@@ -249,6 +259,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await host.getByLabel('Group name').fill('Classroom Alpha')
     await host.getByRole('dialog').getByRole('button', { name: 'Create group' }).click()
     await expect(host.getByRole('heading', { name: 'Classroom Alpha', exact: true })).toBeVisible()
+    await host.screenshot({ path: testInfo.outputPath('group.png') })
     const groupId = host.url().split('/').at(-1)!
     const outside = await write<{ id: string }>(teacher.request, '/groups', {
       course_id: mainCourse.id,
@@ -293,6 +304,13 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await host.getByRole('button', { name: 'Publish quiz' }).click()
     await expect(host.getByRole('alert')).toContainText('needs a prompt')
     await host.getByLabel('Question text').fill(questionText)
+    await host.getByText('Question media and explanation', { exact: true }).click()
+    await host.getByRole('button', { name: /^Question image/ }).setInputFiles({
+      name: 'two-frames.gif', mimeType: 'image/gif', buffer: animatedFixture,
+    })
+    await host.getByLabel('Accessible description').fill('Alternating black and white pixels')
+    await host.getByLabel('Media caption').fill('Fictional classroom animation')
+    await host.screenshot({ path: testInfo.outputPath('media-editor.png') })
     for (const [i, text] of [correct, 'A color theme', 'A page refresh', 'A network cable'].entries())
       await host.getByRole('textbox', { name: `Answer ${i + 1}`, exact: true }).fill(text)
     await host.getByRole('button', { name: 'Add question' }).click()
@@ -310,6 +328,10 @@ test('one lecturer and five students complete a persistent ranked game', async (
       .toBe('Արդյո՞ք 2 + 2 = 4։')
     await host.getByRole('button', { name: 'Publish quiz' }).click()
     await expect(host.getByText('Published · 2 questions')).toBeVisible()
+    const mediaUrl = (await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`)).questions[0].image!
+    expect(mediaUrl).toMatch(/^\/media\//)
+    expect((await teacher.request.get(origin + mediaUrl)).headers()['content-type']).toBe('image/gif')
+    expect((await pages[0].request.get(origin + mediaUrl)).status()).toBe(404)
     await checkResponsiveLayouts(host, testInfo, 'editor-scale')
     await host.getByRole('button', { name: 'Host live', exact: true }).click()
     await expect(host.getByRole('dialog', { name: 'Host a live quiz' })).toBeVisible()
@@ -345,7 +367,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await Promise.all(
       pages.map((page, i) =>
         i === 4
-          ? joinByNicknameInArmenian(page, pin, 'LAN Player')
+          ? joinByNicknameInArmenian(page, pin, 'LAN Player', testInfo.outputPath('characters-mobile.png'))
           : joinVerifiedStudent(page, pin, codes[i]),
       ),
     )
@@ -360,6 +382,8 @@ test('one lecturer and five students complete a persistent ranked game', async (
     })
     expect(repeatedNickname.status()).toBe(409)
     await expect(host.locator('.player-chip img')).toHaveCount(5)
+    await expect(host.locator('.player-chip').filter({ hasText: 'LAN Player' }).locator('img')).toHaveAttribute('src', '/assets/emoji/6.png')
+    expect((await pages[0].request.get(origin + mediaUrl)).status()).toBe(404)
     await expectNoOverflow(pages[0])
     await host.screenshot({ path: testInfo.outputPath('host-lobby.png') })
     await checkResponsiveLayouts(host, testInfo, 'lobby-scale')
@@ -382,6 +406,10 @@ test('one lecturer and five students complete a persistent ranked game', async (
       pages.map((page) => expect(page.getByRole('heading', { name: questionText })).toBeVisible()),
     )
     await expect.poll(() => finalHostState?.phase).toBe('QUESTION_ACTIVE')
+    await expect(pages[0].getByRole('img', { name: 'Alternating black and white pixels' })).toBeVisible()
+    expect(await pages[0].locator('.question-scene').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+    expect((await pages[0].request.get(origin + mediaUrl)).headers()['content-type']).toBe('image/gif')
+    await host.screenshot({ path: testInfo.outputPath('host-question.png') })
     expect(finalHostState?.question?.answers.every((a) => !('correct' in a))).toBe(true)
     expect(finalHostState?.reveal).toBeUndefined()
     const unauthorized = await watcher
@@ -415,8 +443,10 @@ test('one lecturer and five students complete a persistent ranked game', async (
     }))
     await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible()
     await expect(host.getByText('Correct', { exact: true })).toBeVisible()
+    await host.screenshot({ path: testInfo.outputPath('reveal.png') })
     await host.getByRole('button', { name: 'Show Top 3' }).click()
     await expect(host.getByRole('heading', { name: 'Live Top 3' })).toBeVisible()
+    await host.screenshot({ path: testInfo.outputPath('live-top-3.png') })
     await expect(host.locator('.round-row')).toHaveCount(3)
     await expect(host.locator('.round-row').first()).toContainText('Player One')
     await host.getByRole('button', { name: 'Next question' }).click()
@@ -486,6 +516,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     watcher.close()
     await stopBackend()
     await startBackend()
+    expect((await teacher.request.get(origin + mediaUrl)).headers()['content-type']).toBe('image/gif')
     await host.reload()
     await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
     expect(await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).toEqual(board)
@@ -581,6 +612,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await cell.getByRole('button', { name: 'Change student for LAN Player' }).click()
     await association.getByRole('button', { name: 'Remove link' }).click()
     await expect(cell.getByRole('button', { name: 'Link LAN Player to a student' })).toBeVisible()
+    await host.screenshot({ path: testInfo.outputPath('session-report.png') })
     expect(await credited()).toMatchObject({ score: followUpNickname.score, played: 1 })
     await host.getByRole('button', { name: 'Share leaderboard', exact: true }).click()
     const share = host.getByRole('dialog', { name: 'Share leaderboard' })
@@ -613,9 +645,57 @@ test('one lecturer and five students complete a persistent ranked game', async (
     expect(await host.evaluate(() => 'quizArenaInjected' in window)).toBe(false)
     await expect.poll(async () => (await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`))
       .questions[0]?.code).toBe(literal)
-    const exported = host.waitForEvent('download')
-    await host.getByRole('button', { name: 'Export JSON', exact: true }).click()
-    expect((await exported).suggestedFilename()).toBe('quizarena-questions.json')
+    const saved = await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`)
+    const [template] = saved.questions
+    const poll: Question = { ...template, id: 'classroom-poll', type: 'poll', text: 'Which study format do you prefer?',
+      code: '', image: null, caption: '', answers: [
+        { id: 'pairs', text: 'Study in pairs', correct: false },
+        { id: 'alone', text: 'Study alone', correct: false },
+      ] }
+    const sample = { ...saved, course_id: mainCourse.id, title: 'Multimedia export source', questions: [poll, ...saved.questions] }
+    const exportSource = await write<{ id: string }>(teacher.request, '/quizzes', sample)
+    for (const format of ['JSON', 'CSV']) {
+      await host.goto(`${origin}/quizzes/${exportSource.id}/edit`)
+      const started = host.waitForEvent('download')
+      await host.getByRole('button', { name: 'Export ' + format, exact: true }).click()
+      const exported = await started
+      expect(exported.suggestedFilename()).toBe('quizarena-questions.' + format.toLowerCase())
+      const target = await write<{ id: string }>(teacher.request, '/quizzes', { ...sample, title: format + ' import', questions: [] })
+      await host.goto(`${origin}/quizzes/${target.id}/edit`)
+      await host.getByRole('button', { name: 'Import questions', exact: true }).click()
+      const importer = host.getByRole('dialog', { name: 'Import questions' })
+      const { readFile } = await import('node:fs/promises')
+      await importer.getByLabel('Questions file').setInputFiles({
+        name: exported.suggestedFilename(), mimeType: format === 'JSON' ? 'application/json' : 'text/csv',
+        buffer: await readFile(await exported.path()),
+      })
+      await importer.getByRole('button', { name: 'Import questions', exact: true }).click()
+      await expect.poll(async () => {
+        const imported = (await read<{ questions: Question[] }>(teacher.request, `/quizzes/${target.id}`)).questions
+        return imported.map((q) => ({
+          id: q.id, answers: q.answers.map((a) => a.id), type: q.type, image: q.image ?? null, code: q.code,
+          alt: q.imageAlt ?? '', caption: q.caption ?? '',
+        }))
+      }).toEqual(sample.questions.map((q) => ({
+        id: q.id, answers: q.answers.map((a) => a.id), type: q.type, image: q.image ?? null, code: q.code,
+        alt: q.imageAlt ?? '', caption: q.caption ?? '',
+      })))
+    }
+    await write(teacher.request, `/quizzes/${quizId}`, { ...saved, questions: [poll] }, 'PUT')
+    const rankingsBeforePoll = await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)
+    const pollRoom = await write<{ id: string; pin: string }>(teacher.request, '/games', { assignment_id: replayAssignment.id })
+    await host.goto(`${origin}/host/${pollRoom.id}`)
+    await joinVerifiedStudent(pages[0], pollRoom.pin, codes[0])
+    await host.getByRole('button', { name: 'Start game' }).click()
+    await pages[0].getByRole('button', { name: 'Study in pairs', exact: true }).click()
+    await pages[0].getByRole('button', { name: 'Confirm answer' }).click()
+    await expect(host.getByText(/100%.*Most popular/)).toBeVisible()
+    await expect(pages[0].getByText('1 vote submitted')).toBeVisible()
+    await host.screenshot({ path: testInfo.outputPath('fun-poll-results.png') })
+    await host.getByRole('button', { name: 'Finish quiz' }).click()
+    await expect(host.getByRole('heading', { name: 'Winner podium' })).toHaveCount(0)
+    expect((await read<SessionReport>(teacher.request, `/reports/${pollRoom.id}`)).rankings).toEqual([])
+    expect(await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).toEqual(rankingsBeforePoll)
     expect(errors).toEqual([])
   } finally {
     await Promise.all([teacher, ...students].map((context) => context.close()))

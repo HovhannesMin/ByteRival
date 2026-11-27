@@ -6,6 +6,7 @@ import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/space-grotesk'
 import './styles.css'
 import './arena.css'
+import './experience.css'
 import { Empty } from './ui'
 
 const Admin = lazy(() => import('./admin').then((m) => ({ default: m.Admin })))

@@ -1,0 +1,1 @@
+ALTER TABLE rounds ADD COLUMN is_poll INTEGER NOT NULL DEFAULT 0 CHECK (is_poll IN (0,1));

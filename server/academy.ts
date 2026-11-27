@@ -296,6 +296,10 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
         index: round.question_index,
         text: q.text,
         code: q.code,
+        image: q.image,
+        imageAlt: q.imageAlt,
+        caption: q.caption,
+        poll: q.type === 'poll',
         language: q.language,
         skipped: Boolean(round.skipped),
         accuracy:
@@ -306,12 +310,15 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
           id: a.id,
           text: a.text,
           code: a.code,
-          correct: a.correct,
+          image: a.image,
+          imageAlt: a.imageAlt,
+          caption: a.caption,
+          correct: q.type !== 'poll' && a.correct,
           count: submitted.filter((x) => (JSON.parse(x.selected) as string[]).includes(a.id)).length,
         })),
       }
     }),
-    answers: answers.map((a) => {
+    answers: answers.filter((a) => questions[a.question_index]?.type !== 'poll').map((a) => {
       const q = questions[a.question_index]
       return {
         name: a.name,
@@ -362,7 +369,7 @@ export async function studentProfile(db: DB, owner: string, studentId: string): 
     history: await Promise.all(history.map(async ({ participant, ...entry }) => {
       const rounds = (await db.all<{ correct: number | null }>(
         `SELECT a.correct FROM rounds r LEFT JOIN answers a ON a.game_id=r.game_id
-      AND a.question_index=r.question_index AND a.participant_id=? WHERE r.game_id=? AND r.skipped=0 ORDER BY r.question_index`,
+      AND a.question_index=r.question_index AND a.participant_id=? WHERE r.game_id=? AND r.skipped=0 AND r.is_poll=0 ORDER BY r.question_index`,
         participant,
         entry.id,
       ))
@@ -384,7 +391,7 @@ export async function difficultQuestions(db: DB, groupId: string) {
     (SELECT count(*) FROM results r WHERE r.game_id=x.id) AS players
     FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments qa ON qa.id=x.assignment_id
     JOIN rounds rd ON rd.game_id=x.id LEFT JOIN answers a ON a.game_id=x.id AND a.question_index=rd.question_index
-    WHERE qa.group_id=? AND x.completed IS NOT NULL AND x.invalidated=0 AND rd.skipped=0
+    WHERE qa.group_id=? AND x.completed IS NOT NULL AND x.invalidated=0 AND rd.skipped=0 AND rd.is_poll=0
     GROUP BY x.id,v.questions,rd.question_index`,
     groupId,
   ))

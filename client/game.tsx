@@ -1,3 +1,4 @@
+import { characterGroups, characterNames } from '../shared/characters'
 import { useFocusSignals } from './integrity'
 import { PersonalAwards } from './awards'
 import { ShareLeaderboard } from './leaderboard-share'
@@ -30,7 +31,7 @@ import {
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { io, type Socket } from 'socket.io-client'
 import { api, number, percent } from './api'
-import { Alert, Avatar, Badge, Brand, Copy, LanguageSelector, QuestionCode } from './ui'
+import { Alert, Avatar, Badge, Brand, Copy, LanguageSelector, QuestionCode, QuizMedia } from './ui'
 import { useResource } from './state'
 import {
   defaultPreferences,
@@ -83,6 +84,8 @@ export function Join() {
   const [pin, setPin] = useState(/^\d{6}$/.test(supplied) ? supplied : '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [avatar, setAvatar] = useState<number>()
+  const [category, setCategory] = useState(0)
   const resume = localStorage.getItem('qa.lastRoom')
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -93,6 +96,7 @@ export function Join() {
       const result = await api<{ id: string }>('/join', 'POST', {
         pin,
         nickname: fields.get('nickname'),
+        avatar,
       })
       localStorage.setItem('qa.lastRoom', result.id)
       navigate(`/play/${result.id}`)
@@ -150,6 +154,22 @@ export function Join() {
               placeholder={t('Enter your nickname')}
             />
           </label>
+          <details className="character-picker">
+            <summary><Avatar value={avatar ?? 0} size={32} /> {t('Choose your character')}</summary>
+            <div className="character-categories" role="group" aria-label={t('Character categories')}>
+              {characterGroups.map((group, index) => <button type="button" key={group.label} aria-pressed={index === category}
+                onClick={() => setCategory(index)}>{t(group.label)}</button>)}
+            </div>
+            <div className="character-options" role="group" aria-label={t('Characters')}>
+              {characterGroups[category].ids.map((id) => (
+                <button type="button" key={id} aria-label={t(characterNames[id])} aria-pressed={id === avatar}
+                  title={t(characterNames[id])} onClick={() => setAvatar(id)}>
+                  <Avatar key={id === avatar ? 'selected' : 'rest'} value={id} size={42} reaction={id === avatar ? 'join' : undefined} />
+                </button>
+              ))}
+            </div>
+            {avatar !== undefined && <p role="status">{t('Selected')}: {t(characterNames[avatar])}</p>}
+          </details>
           <Alert>{error}</Alert>
           <button className="button arena-primary" disabled={busy}>
             {busy ? t('Joining…') : t('Join game')}
@@ -310,6 +330,9 @@ function GameAnswers({
         const chosen = Boolean(confirmed || selected.includes(a.id))
         const correct = state.reveal?.correct.includes(a.id)
         const count = state.reveal?.counts[a.id]
+        const totalVotes = state.submitted
+        const fraction = totalVotes ? (count ?? 0) / totalVotes : 0
+        const leading = q.type === 'poll' && Boolean(count) && count === Math.max(...Object.values(state.reveal?.counts ?? {}))
         const content = (
           <>
             <span className="answer-symbol" aria-hidden="true">
@@ -317,7 +340,7 @@ function GameAnswers({
             </span>
             <strong>{a.text || t('Option {0}', i + 1)}</strong>
             {a.code && <QuestionCode code={a.code} language={q.language} inline />}
-            {a.image && <img src={a.image} alt={a.text ? '' : t('Answer illustration')} />}
+            {a.image && <QuizMedia src={a.image} alt={a.imageAlt || (a.text ? '' : t('Answer illustration'))} caption={a.caption} />}
             {correct && (
               <span className="answer-indicator">
                 <Check size={19} /> {t('Correct')}
@@ -331,11 +354,13 @@ function GameAnswers({
             {count !== undefined && !state.reveal?.skipped && (
               <small className="answer-count">
                 {count} {t(count === 1 ? 'vote' : 'votes')}
+                {q.type === 'poll' && <> · {percent(fraction)}{leading && <> · {t('Most popular')}</>}</>}
+                {q.type === 'poll' && <span role="presentation" className="poll-vote-track"><span style={{ '--vote': fraction } as CSSProperties} /></span>}
               </small>
             )}
           </>
         )
-        const theme = `answer-card answer-${i} ${correct ? 'answer-correct' : ''} ${chosen ? 'answer-selected' : ''} ${state.reveal && !correct && !state.reveal.skipped ? 'answer-dim' : ''}`
+        const theme = `answer-card answer-${i} ${correct ? 'answer-correct' : ''} ${chosen ? 'answer-selected' : ''} ${state.reveal && q.type !== 'poll' && !correct && !state.reveal.skipped ? 'answer-dim' : ''}`
         return host || state.phase !== 'QUESTION_ACTIVE' || state.me?.selected ? (
           <div className={theme} key={a.id}>
             {content}
@@ -496,12 +521,14 @@ function QuestionScene({
   const { t } = useTranslation()
   const reveal = state.phase === 'ANSWER_REVEAL'
   const closed = state.phase === 'QUESTION_CLOSED'
+  const poll = state.question?.type === 'poll'
   return (
     <section className="question-scene" key={state.question?.id}>
       <div className="question-meta">
         <span>
           {t('Question')} {state.index + 1} {t('of')} {state.total}
         </span>
+        {poll && <span className="fun-poll-label">{t('Fun Poll')}</span>}
         {host && (
           <span>
             <Users size={17} /> {state.submitted} / {state.players.length} {t('submitted')}
@@ -519,7 +546,8 @@ function QuestionScene({
         {state.phase === 'QUESTION_ACTIVE' && <Timer state={state} offset={offset} />}
       </div>
       {state.question?.image && (
-        <img src={state.question.image} className="question-image" alt={t('Question illustration')} />
+        <QuizMedia src={state.question.image} className="question-image"
+          alt={state.question.imageAlt || t('Question illustration')} caption={state.question.caption} />
       )}
       {state.question?.code && <QuestionCode code={state.question.code} language={state.question.language} />}
       {!!reveal && state.reveal?.skipped && <div className="game-feedback">{t('Question skipped')}</div>}
@@ -532,7 +560,7 @@ function QuestionScene({
             <span>{state.me.streak} {t('correct in a row')} · +<CountUp value={state.me.latest ?? 0} /> {t('pts')}</span></div>
         </aside>
       )}
-      {reveal && !state.reveal?.skipped && !host && (
+      {reveal && !poll && !state.reveal?.skipped && !host && (
         <div className={`game-feedback ${state.me?.correct ? 'positive' : ''}`}>
           {state.me && <Avatar value={state.me.avatar} size={34} reaction={state.me.correct ? 'correct' : 'retry'} />}
           {state.me?.correct ? (
@@ -561,6 +589,10 @@ function QuestionScene({
       {!host && !reveal && !state.me?.selected && state.question?.type === 'multiple' && (
         <p className="multiple-hint">{t('Select all answers you think are correct.')}</p>
       )}
+      {reveal && poll && !state.reveal?.skipped && <p className="game-feedback poll-reveal" role="status">
+        {state.submitted === 1 ? t('1 vote submitted')
+          : state.submitted ? t('{0} votes submitted', state.submitted) : t('No votes submitted')}
+      </p>}
       <GameAnswers host={host} state={state} selected={selected} choose={choose} />
       {state.reveal?.explanation && <p className="game-explanation">{state.reveal.explanation}</p>}
     </section>
@@ -924,8 +956,11 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         {state?.phase === 'ROUND_LEADERBOARD' && <RoundLeaderboard rankings={state.rankings ?? []} />}
         {state && ended && (
           <>
-            <Podium rankings={state.rankings ?? []} />
-            {!host && state.me && <PersonalAwards room={state.id} />}
+            {state.pollOnly ? <section className="arena-center poll-finish">
+              <span aria-hidden="true">✦</span><h1>{t('Poll session complete')}</h1>
+              <p>{t('Thanks for voting. Polls do not award competitive points.')}</p>
+            </section> : <Podium rankings={state.rankings ?? []} />}
+            {!state.pollOnly && !host && state.me && <PersonalAwards room={state.id} />}
             <div className="arena-controls">
               {host ? (
                 <>
@@ -945,9 +980,9 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                   >
                     {t('Host another quiz')}
                   </Link>
-                  <button className="button translucent" onClick={() => setShowFull(!showFull)}>
+                  {!state.pollOnly && <button className="button translucent" onClick={() => setShowFull(!showFull)}>
                     {showFull ? t('Hide rankings') : t('Show rankings')}
-                  </button>
+                  </button>}
                 </>
               ) : (
                 <>
@@ -1025,7 +1060,9 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 disabled={pending}
                 onClick={() => void action('next')}
               >
-                <Trophy size={18} /> {t('Show Top 3')}
+                {question?.type === 'poll'
+                  ? t(state.index + 1 === state.total ? 'Finish quiz' : 'Next question')
+                  : <><Trophy size={18} /> {t('Show Top 3')}</>}
               </button>
             )}
             {state.phase === 'ROUND_LEADERBOARD' && (
