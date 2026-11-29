@@ -41,10 +41,12 @@ const pages = [
   { title: 'Courses', to: '/courses', icon: BookOpen },
   { title: 'My Groups', to: '/groups', icon: Users },
   { title: 'Students', to: '/students', icon: GraduationCap },
+  { title: 'Question Bank', to: '/question-bank', icon: ClipboardList },
   { title: 'Quiz Library', to: '/quizzes', icon: ClipboardList },
   { title: 'Create Quiz', to: '/quizzes/new', icon: FilePlus2 },
   { title: 'Live Sessions', to: '/sessions', icon: Radio },
   { title: 'Leaderboards', to: '/leaderboards', icon: Trophy },
+  { title: 'Question Analytics', to: '/question-analytics', icon: ChartNoAxesCombined },
   { title: 'Reports & Analytics', to: '/reports', icon: ChartNoAxesCombined },
   { title: 'Settings', to: '/settings', icon: Settings2 },
 ]

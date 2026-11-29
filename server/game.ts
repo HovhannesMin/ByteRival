@@ -22,6 +22,7 @@ type Game = {
   id: string
   arena_theme: ArenaTheme
   monitoring: MonitoringMode
+  fullscreen_monitoring: number
   assignment_id: string
   title: string
   course: string
@@ -61,7 +62,7 @@ type Player = { id: string; role: 'host' | 'student' }
 type JoinInput = { pin: string; code?: string; guest?: string; nickname?: string; avatar?: number }
 type JoinRequest = { input: JoinInput; existingToken?: (room: string) => string | undefined }
 type JoinResult = { gameId: string; raw: string }
-type AnswerRequest = { digest: string; question: string; selected: string[]; received: number }
+type AnswerRequest = { digest: string; question: string; selected: string[]; received: number; retry: boolean }
 const normalizedCode = (code: string) => hash(code.replace(/[\s-]/g, '').toUpperCase())
 const normalizeName = (name: string) => name.normalize('NFKC').toLowerCase()
 
@@ -110,7 +111,7 @@ export class GameEngine {
     ))
   }
 
-  async create(owner: string, assignment: string, ranked: boolean, guests: boolean, theme: ArenaTheme = 'cyberpunk', monitoring: MonitoringMode = 'monitoring') {
+  async create(owner: string, assignment: string, ranked: boolean, guests: boolean, theme: ArenaTheme = 'cyberpunk', monitoring: MonitoringMode = 'monitoring', fullscreenMonitoring = false) {
     return (await this.db.transaction(async () => {
       const quiz = required(
         (await this.db.one<{ id: string; title: string; questions: string; status: string }>(
@@ -165,7 +166,7 @@ export class GameEngine {
       if (!pin) throw new Problem(503, 'No game PINs are available. Try again.')
       const gameId = id()
       await this.db.run(
-        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?)`,
+        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?)`,
         gameId,
         assignment,
         versionId,
@@ -176,6 +177,7 @@ export class GameEngine {
         now,
         theme,
         monitoring,
+        Number(fullscreenMonitoring && monitoring !== 'off'),
       )
       return { id: gameId, pin }
     }))
@@ -391,8 +393,8 @@ export class GameEngine {
     await this.phase(gameId, 'QUESTION_INTRO', now, now + this.introMs)
   }
 
-  async answer(gameId: string, raw: string, question: string, selected: string[]) {
-    return this.answerBatch(gameId, { digest: hash(raw), question, selected, received: this.clock() })
+  async answer(gameId: string, raw: string, question: string, selected: string[], retry = false) {
+    return this.answerBatch(gameId, { digest: hash(raw), question, selected, received: this.clock(), retry })
   }
 
   private async answerMany(gameId: string, requests: AnswerRequest[]) {
@@ -400,12 +402,12 @@ export class GameEngine {
       const game = required(await this.game(gameId))
       const players = await this.participants(gameId)
       const byToken = new Map(players.map((p) => [p.token_hash, p.id]))
-      const recorded = game.phase === 'QUESTION_ACTIVE'
-        ? await this.db.all<{ participant_id: string }>(
-            'SELECT participant_id FROM answers WHERE game_id=? AND question_index=?', gameId, game.question_index,
+      const recorded = game.phase === 'QUESTION_ACTIVE' || requests.some((request) => request.retry)
+        ? await this.db.all<{ participant_id: string; selected: string }>(
+            'SELECT participant_id,selected FROM answers WHERE game_id=? AND question_index=?', gameId, game.question_index,
           )
         : []
-      const answered = new Set(recorded.map((a) => a.participant_id))
+      const answered = new Map(recorded.map((a) => [a.participant_id, a.selected]))
       const question = (JSON.parse(game.questions) as Question[])[game.question_index]
       const added: Answer[] = []
       const outcomes: Outcome<void>[] = []
@@ -413,6 +415,11 @@ export class GameEngine {
         try {
           const player = byToken.get(request.digest)
           if (!player) throw new Problem(403, 'Your player session is unavailable.')
+          const selected = JSON.stringify(request.selected)
+          if (request.retry && question?.id === request.question && answered.get(player) === selected) {
+            outcomes.push({ value: undefined })
+            continue
+          }
           if (game.phase !== 'QUESTION_ACTIVE' || game.started === null || game.deadline === null || request.received >= game.deadline)
             throw new Problem(409, 'This question is closed.')
           if (question.id !== request.question) throw new Problem(409, 'This question has changed.')
@@ -424,9 +431,9 @@ export class GameEngine {
           catch (error) { throw new Problem(422, (error as Error).message) }
           added.push({
             participant_id: player, question_index: game.question_index,
-            selected: JSON.stringify(request.selected), correct: Number(result.correct), points: result.points, elapsed,
+            selected, correct: Number(result.correct), points: result.points, elapsed,
           })
-          answered.add(player)
+          answered.set(player, selected)
           outcomes.push({ value: undefined })
         } catch (error) {
           if (!(error instanceof Problem)) throw error
@@ -555,7 +562,7 @@ export class GameEngine {
   roomViews(game: Game, connected: Set<string>, snapshot: Awaited<ReturnType<GameEngine['snapshot']>>) {
     const { questions, q, visible, showReveal, showRank, players, round, answers, rankings } = snapshot
     const counts = Object.fromEntries(q?.answers.map((a) => [a.id, 0]) ?? [])
-    if (showReveal && !round?.skipped) {
+    if (showReveal && !round?.skipped && !q?.interaction) {
       for (const a of answers)
         for (const selected of JSON.parse(a.selected) as string[]) counts[selected]++
     }
@@ -563,6 +570,7 @@ export class GameEngine {
     const state: GameState = {
       arenaTheme: game.arena_theme,
       monitoring: game.monitoring,
+      fullscreenMonitoring: Boolean(game.fullscreen_monitoring),
       pollOnly: questions.every((question) => question.type === 'poll'),
       id: game.id,
       title: game.title,
@@ -591,6 +599,7 @@ export class GameEngine {
               correct: round?.skipped || q.type === 'poll' ? [] : q.answers.filter((a) => a.correct).map((a) => a.id),
               counts,
               explanation: round?.skipped ? '' : q.explanation,
+              interaction: round?.skipped ? undefined : q.interaction,
               skipped: Boolean(round?.skipped),
             }
           : undefined,

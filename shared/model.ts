@@ -14,7 +14,8 @@ export const phases = [
   'CANCELLED',
 ] as const
 export type Phase = (typeof phases)[number]
-export const types = ['single', 'boolean', 'multiple', 'code', 'poll'] as const
+export const types = ['single', 'boolean', 'multiple', 'code', 'poll', 'puzzle', 'typed', 'match'] as const
+export const difficulties = ['unspecified', 'easy', 'medium', 'hard'] as const
 export const codeLanguages = ['JavaScript', 'TypeScript', 'Python', 'HTML', 'CSS', 'SQL', 'Java', 'C', 'C++', 'C#', 'JSON', 'Bash', 'Plain text'] as const
 export type CodeLanguage = (typeof codeLanguages)[number]
 export const times = [5, 10, 15, 20, 30, 45, 60, 90, 120]
@@ -48,6 +49,28 @@ const answer = z.object({
   imageAlt: z.string().trim().max(300).optional(),
   caption: z.string().trim().max(300).optional(),
 })
+const item = z.object({ id: identifiers, text: z.string().max(500), image: coverField, imageAlt: z.string().max(300).optional() })
+const items = z.array(item).min(2).max(8).refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length)
+const sequence = z.array(identifiers).min(2).max(8)
+const interaction = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('puzzle'), items, sequences: z.array(sequence).min(1).max(8) }),
+  z.object({ kind: z.literal('typed'), accepted: z.array(z.string().max(500)).min(1).max(12),
+    caseSensitive: z.boolean().default(true), collapseSpaces: z.boolean().default(false) }),
+  z.object({ kind: z.literal('match'), left: items, right: items, pairs: z.array(z.tuple([identifiers, identifiers])).min(2).max(8) }),
+])
+const matchesIds = (ids: string[], expected: string[]) =>
+  ids.length === expected.length && new Set(ids).size === ids.length && ids.every((id) => expected.includes(id))
+export type Interaction = z.infer<typeof interaction>
+export type PublicInteraction =
+  | { kind: 'puzzle'; items: z.infer<typeof items> }
+  | { kind: 'typed' }
+  | { kind: 'match'; left: z.infer<typeof items>; right: z.infer<typeof items> }
+export const isInteractive = (type: string) => type === 'puzzle' || type === 'typed' || type === 'match'
+export const bankMetadata = z.object({
+  topic: z.string().trim().max(100).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+  difficulty: z.enum(difficulties).optional(),
+})
 export const questionSchema = z
   .object({
     id: identifiers,
@@ -63,12 +86,24 @@ export const questionSchema = z
     image: coverField,
     imageAlt: z.string().trim().max(300).optional(),
     caption: z.string().trim().max(300).optional(),
-    answers: z.array(answer).min(2).max(6),
+    answers: z.array(answer).max(6),
+    interaction: interaction.optional(),
+    source: z.object({ id: identifiers, revision: z.number().int().positive() }).optional(),
   })
+  .extend(bankMetadata.shape)
   .refine(
     (q) => new Set(q.answers.map((option) => option.id)).size === q.answers.length,
     'Answer IDs must be unique',
   )
+  .refine((q) => isInteractive(q.type) ? q.interaction?.kind === q.type && q.answers.length === 0
+    : !q.interaction && q.answers.length >= 2, 'Question configuration does not match its type.')
+  .refine(({ interaction: value }) => {
+    if (!value || value.kind === 'typed') return true
+    if (value.kind === 'puzzle') return value.sequences.every((order) => matchesIds(order, value.items.map((i) => i.id)))
+    return matchesIds(value.pairs.map(([left]) => left), value.left.map((i) => i.id)) &&
+      matchesIds(value.pairs.map(([, right]) => right), value.right.map((i) => i.id)) &&
+      !value.left.some((left) => value.right.some((right) => right.id === left.id))
+  }, 'Provide a complete sequence or one-to-one mapping with unique item IDs.')
 
 export const quizSchema = z.object({
   title: textField(),
@@ -237,6 +272,7 @@ export type SessionReport = {
     caption?: string
     skipped: boolean
     poll?: boolean
+    interaction?: Interaction
     accuracy: number
     options: { id: string; text: string; code?: string; image?: string | null; imageAlt?: string; caption?: string; correct: boolean; count: number }[]
   }[]
@@ -266,13 +302,15 @@ export type StudentProfile = {
     streak: number
   }[]
 }
-export type PublicQuestion = Omit<Question, 'answers' | 'explanation'> & {
+export type PublicQuestion = Omit<Question, 'answers' | 'explanation' | 'interaction' | 'source' | 'topic' | 'tags' | 'difficulty'> & {
   answers: (Omit<Question['answers'][number], 'correct'> & { canonicalIndex: number })[]
+  interaction?: PublicInteraction
 }
 export type GameState = {
   arenaTheme?: ArenaTheme
   pollOnly?: boolean
   monitoring?: MonitoringMode
+  fullscreenMonitoring?: boolean
   id: string
   title: string
   course: string
@@ -293,7 +331,7 @@ export type GameState = {
   players: { id: string; name: string; avatar: number; connected: boolean }[]
   submitted: number
   rankings?: Ranking[]
-  reveal?: { correct: string[]; explanation: string; counts: Record<string, number>; skipped: boolean }
+  reveal?: { correct: string[]; explanation: string; counts: Record<string, number>; skipped: boolean; interaction?: Interaction }
   me?: {
     id: string
     name: string
@@ -327,6 +365,14 @@ export function quizIssue(quiz: Pick<QuizInput, 'questions'>) {
     const count = q.answers.filter((a) => a.correct).length
     const prefix = `Question ${index + 1}`
     if (!q.text.trim()) return `${prefix} needs a prompt.`
+    if (q.interaction) {
+      const value = q.interaction
+      if (value.kind === 'typed' && value.accepted.some((answer) => !answer.trim())) return `${prefix} has an empty accepted answer.`
+      if (value.kind === 'puzzle' && value.items.some((i) => !i.text.trim())) return `${prefix} has an empty puzzle item.`
+      if (value.kind === 'match' && [...value.left, ...value.right].some((i) => !i.text.trim() && !(i.image && i.imageAlt?.trim())))
+        return `${prefix} has an empty match item or missing image description.`
+      continue
+    }
     if (q.type === 'code' && !q.code.trim() && !q.answers.some((a) => a.code?.trim()))
       return `${prefix} needs a code snippet.`
     if (q.answers.some((a) => !a.text.trim() && !a.image && !a.code?.trim())) return `${prefix} has an empty answer.`
@@ -340,6 +386,29 @@ export function quizIssue(quiz: Pick<QuizInput, 'questions'>) {
 }
 
 export function scoreAnswer(question: Question, selected: string[], elapsed: number) {
+  const value = question.interaction
+  if (value) {
+    let correct: boolean
+    if (value.kind === 'typed') {
+      if (selected.length !== 1 || !selected[0].trim() || selected[0].length > 500) throw new Error('Enter an answer of up to 500 characters.')
+      const normalize = (answer: string) => {
+        const trimmed = answer.normalize('NFC').trim()
+        const spaces = value.collapseSpaces ? trimmed.replace(/\s+/gu, ' ') : trimmed
+        return value.caseSensitive ? spaces : spaces.toLowerCase()
+      }
+      correct = value.accepted.some((answer) => normalize(answer) === normalize(selected[0]))
+    } else if (value.kind === 'puzzle') {
+      if (!matchesIds(selected, value.items.map((item) => item.id))) throw new Error('Arrange each puzzle item once.')
+      correct = value.sequences.some((order) => order.every((id, i) => id === selected[i]))
+    } else {
+      const pairs = selected.map((pair) => pair.split(':'))
+      if (pairs.some((pair) => pair.length !== 2) ||
+        !matchesIds(pairs.map(([left]) => left), value.left.map((item) => item.id)) ||
+        !matchesIds(pairs.map(([, right]) => right), value.right.map((item) => item.id))) throw new Error('Match every item to a different partner.')
+      correct = value.pairs.every(([left, right]) => selected.includes(left + ':' + right))
+    }
+    return { correct, points: scorePoints(question, correct, elapsed) }
+  }
   const options = new Set(question.answers.map((a) => a.id))
   const chosen = new Set(selected)
   if (
@@ -352,13 +421,20 @@ export function scoreAnswer(question: Question, selected: string[], elapsed: num
   if (question.type === 'poll') return { correct: false, points: 0 }
   const correctOptions = question.answers.filter((a) => a.correct)
   const correct = chosen.size === correctOptions.length && correctOptions.every((a) => chosen.has(a.id))
-  const ratio = Math.max(0, Math.min(1, elapsed / (question.seconds * 1000)))
   return {
     correct,
-    points: correct
-      ? Math.round(question.points * (question.mode === 'accuracy' ? 1 : 1 - 0.5 * ratio))
-      : 0,
+    points: scorePoints(question, correct, elapsed),
   }
+}
+
+function scorePoints(question: Question, correct: boolean, elapsed: number) {
+  const ratio = Math.max(0, Math.min(1, elapsed / (question.seconds * 1000)))
+  return correct ? Math.round(question.points * (question.mode === 'accuracy' ? 1 : 1 - 0.5 * ratio)) : 0
+}
+
+export function questionAssets(q: Question) {
+  const match = q.interaction?.kind === 'match' ? [...q.interaction.left, ...q.interaction.right] : []
+  return [q.image, ...q.answers.map((answer) => answer.image), ...match.map((item) => item.image)]
 }
 
 export function compareRank(

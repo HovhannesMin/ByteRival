@@ -52,3 +52,11 @@ The shared character catalog supplies stable IDs and local Fluent artwork for le
 Migration 008 adds nullable upload fingerprints and dimensions, and a unique index for owner-scoped deduplication. Media imports resolve and validate each HTTPS destination, pin an allowed IP, and revalidate each redirect. Static images are normalized to WebP and animation is retained for GIFs. Files are stored as database bytes. Versioned quiz structure holds media references, captions and accessible descriptions. Socket snapshots carry references for the visible question and never carry binary media.
 
 Migration 009 adds a poll flag to rounds with a default for legacy rows. The engine records poll votes through the normal locking transaction. Poll rounds stay out of competitive rankings, award eligibility and scoring analytics. Poll-only sessions are kept for aggregate reporting and have zero ranked eligibility. Scored rounds retain the previous timing and tie-break rules.
+
+## V1.3 Fair Play and interactive learning
+
+An answer submission still uses the authoritative room lane and one row per game, participant and round. Exact-payload retries recover a committed answer after a lost acknowledgment. Code puzzles, typed answers and one-to-one matches serialize bounded payloads in the same answer record and reuse the existing point curve. Public state carries playable items and withholds solutions until reveal.
+
+Migration 010 adds the opt-in fullscreen setting, extended Fair Play events and Question Bank. Monitoring checks the participant token, limits volume and deduplicates event IDs. Visibility, focus, network status and clipboard attempts are separate signals. The private report includes legacy events alongside new timelines.
+
+Bank entries are owner-scoped. Independent copies carry a source ID and revision. Analytics reads completed immutable versions, rounds and answers. It aggregates by one author-provided topic per question and bounds the history per request. Fair Play data never participates in scoring or academic analytics.

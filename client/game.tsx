@@ -1,5 +1,6 @@
 import { characterGroups, characterNames } from '../shared/characters'
 import { useFocusSignals } from './integrity'
+import { InteractivePlay } from './interactive'
 import { PersonalAwards } from './awards'
 import { ShareLeaderboard } from './leaderboard-share'
 import { arenaThemes } from '../shared/arena-style'
@@ -313,11 +314,13 @@ function GameAnswers({
   host,
   selected,
   choose,
+  disabled = false,
 }: {
   state: GameState
   host: boolean
   selected: string[]
   choose?: (id: string) => void
+  disabled?: boolean
 }) {
   const { t } = useTranslation()
   const q = state.question
@@ -371,6 +374,7 @@ function GameAnswers({
             className={theme}
             key={a.id}
             aria-pressed={chosen}
+            disabled={disabled}
             onClick={() => choose?.(a.id)}
           >
             {content}
@@ -511,19 +515,25 @@ function QuestionScene({
   host,
   selected = [],
   choose,
+  submit,
+  sending,
+  disabled,
 }: {
   state: GameState
   offset: number
   host: boolean
   selected?: string[]
   choose?: (id: string) => void
+  submit?: (answer: string[]) => void
+  sending: boolean
+  disabled: boolean
 }) {
   const { t } = useTranslation()
   const reveal = state.phase === 'ANSWER_REVEAL'
   const closed = state.phase === 'QUESTION_CLOSED'
   const poll = state.question?.type === 'poll'
   return (
-    <section className="question-scene" key={state.question?.id}>
+    <section className="question-scene" data-quiz-content data-copy-protected={!host && state.monitoring === 'strict' && state.phase === 'QUESTION_ACTIVE'} key={state.question?.id}>
       <div className="question-meta">
         <span>
           {t('Question')} {state.index + 1} {t('of')} {state.total}
@@ -593,7 +603,11 @@ function QuestionScene({
         {state.submitted === 1 ? t('1 vote submitted')
           : state.submitted ? t('{0} votes submitted', state.submitted) : t('No votes submitted')}
       </p>}
-      <GameAnswers host={host} state={state} selected={selected} choose={choose} />
+       {state.question?.interaction
+        ? <InteractivePlay key={state.question.id} state={state} q={state.question} host={host}
+          disabled={disabled || Boolean(state.me?.selected) || state.phase !== 'QUESTION_ACTIVE'} submit={submit} />
+        : <GameAnswers host={host} state={state} selected={selected} choose={choose} disabled={disabled} />}
+      {sending && state.phase === 'QUESTION_ACTIVE' && <p role="status">{t('Submitting answer…')}</p>}
       {state.reveal?.explanation && <p className="game-explanation">{state.reveal.explanation}</p>}
     </section>
   )
@@ -708,7 +722,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   const { id = '' } = useParams()
   const { state, connection, error, offset, socket } = useRoom(id, role)
   const host = role === 'host'
-  const { warning, dismiss } = useFocusSignals(socket, host ? 'off' : state?.monitoring ?? 'off', state?.phase === 'QUESTION_ACTIVE', id)
+  const { warning, dismiss } = useFocusSignals(socket, host ? 'off' : state?.monitoring ?? 'off', state?.phase ?? '', state?.index ?? -1, Boolean(state?.fullscreenMonitoring), id)
   const [prefs, setPrefs] = useState<Preferences>(
     host ? defaultPreferences : { ...defaultPreferences, effects: 0 },
   )
@@ -719,6 +733,8 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
     options: [],
   })
   const [pending, setPending] = useState(false)
+  const flight = useRef<{ room: string; index: number; question: string; options: string[]; attempts: number; busy: boolean } | undefined>(undefined)
+  const [sending, setSending] = useState(false)
   const [acknowledged, setAcknowledged] = useState<{ index: number; options: string[] }>()
   const sound = useSound(prefs, state)
   const [finalBoard, setFinalBoard] = useState(false)
@@ -765,39 +781,77 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   }, [host, state])
   const question = state?.question
   const chosen = selected.question === question?.id ? selected.options : []
+  const lastState = useRef(state)
+  lastState.current = state
+  function clearFlight() {
+    flight.current = undefined
+    setSending(false)
+    try { sessionStorage.removeItem('qa.pending.' + id) } catch { /* storage is optional */ }
+  }
+  function transmit() {
+    const request = flight.current
+    const client = socket.current
+    if (!request || request.busy || request.attempts >= 3 || !client?.connected || lastState.current?.question?.id !== request.question) return
+    request.busy = true
+    client.timeout(2200).emit('room:answer', { question: request.question, selected: request.options, retry: request.attempts++ > 0 },
+      (error: Error | null, result?: Feedback) => {
+        if (flight.current !== request) return
+        request.busy = false
+        if (error) {
+          if (request.attempts < 3) window.setTimeout(transmit, 300)
+          else setLocalError(t('Connection interrupted. Check whether your answer was saved.'))
+          return
+        }
+        clearFlight()
+        if (!result?.ok) {
+          if (!lastState.current?.me?.selected) setLocalError(result?.error ?? t('This question is closed.'))
+          return
+        }
+        setAcknowledged({ index: request.index, options: request.options })
+        sound.submit()
+        if (localStorage.getItem('qa.haptics') === 'on') navigator.vibrate?.(30)
+      })
+  }
+  const syncFlight = useRef(() => {})
+  syncFlight.current = () => {
+    if (host || !state) return
+    if (state.me?.selected || (flight.current && state.question?.id !== flight.current.question)) {
+      if (flight.current) clearFlight()
+      return
+    }
+    if (!flight.current && state.question && ['QUESTION_ACTIVE', 'QUESTION_CLOSED'].includes(state.phase)) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem('qa.pending.' + id) ?? 'null')
+        if (saved?.room === id && saved.index === state.index && saved.question === state.question.id &&
+          Array.isArray(saved.options) && saved.options.length <= 8 && saved.options.every((v: unknown) => typeof v === 'string')) {
+          flight.current = { ...saved, busy: false, attempts: 1 }
+          setSending(true)
+        }
+      } catch { /* storage is optional */ }
+    }
+    if (connection === 'live' && flight.current) transmit()
+  }
+  useEffect(() => {
+    if (connection === 'live' && flight.current && flight.current.attempts >= 3) flight.current.attempts = 1
+    syncFlight.current()
+  }, [connection])
+  useEffect(() => { syncFlight.current() }, [state])
   function send(options: string[]) {
     if (!question || !state || state.phase !== 'QUESTION_ACTIVE' || state.me?.selected ||
-        acknowledged?.index === state.index || !options.length || pending || connection !== 'live' || !socket.current) return
+        acknowledged?.index === state.index || !options.length || flight.current || connection !== 'live') return
     sound.unlock()
     setLocalError('')
-    setPending(true)
-    socket.current
-      .timeout(5000)
-      .emit(
-        'room:answer',
-        { question: question.id, selected: options },
-        (error: Error | null, result?: Feedback) => {
-          setPending(false)
-          if (error || !result?.ok)
-            setLocalError(
-              result?.error ?? t('Connection interrupted. Check whether your answer was saved.'),
-            )
-          else {
-            setAcknowledged({ index: state.index, options })
-            sound.submit()
-            if (localStorage.getItem('qa.haptics') === 'on') navigator.vibrate?.(30)
-          }
-        },
-      )
+    flight.current = { room: id, index: state.index, question: question.id, options, attempts: 0, busy: false }
+    try { sessionStorage.setItem('qa.pending.' + id, JSON.stringify(flight.current)) } catch { /* storage is optional */ }
+    setSending(true)
+    transmit()
   }
   function choose(answer: string) {
-    if (!question || pending || state?.me?.selected || acknowledged?.index === state?.index) return
-    setSelected({
-      question: question.id,
-      options: question.type === 'multiple'
-        ? chosen.includes(answer) ? chosen.filter((option) => option !== answer) : [...chosen, answer]
-        : [answer],
-    })
+    if (!question || flight.current || state?.me?.selected || acknowledged?.index === state?.index) return
+    const options = question.type === 'multiple'
+      ? chosen.includes(answer) ? chosen.filter((option) => option !== answer) : [...chosen, answer] : [answer]
+    setSelected({ question: question.id, options })
+    if (question.type !== 'multiple') send(options)
   }
   const displayState = state?.me && acknowledged && acknowledged.index === state.index && !state.me.selected &&
     ['QUESTION_ACTIVE', 'QUESTION_CLOSED'].includes(state.phase)
@@ -919,13 +973,21 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         {!host && state?.phase === 'LOBBY' && state.monitoring && state.monitoring !== 'off' &&
           <aside className="hint-panel">
             <ShieldCheck size={18} /> {t('Quiz-page focus changes are recorded during questions. They do not change your score.')}
-            {state.monitoring === 'strict' && <button type="button" className="button translucent" onClick={fullscreen}>{t('Toggle fullscreen')}</button>}
+            {state.monitoring === 'strict' && <span>{t('Copying quiz content is disabled during this session.')}</span>}
+            {state.fullscreenMonitoring && document.fullscreenEnabled && <button type="button" className="button translucent" onClick={fullscreen}>{t('Enter fullscreen')}</button>}
           </aside>}
-        {!host && state?.monitoring === 'strict' && state.phase === 'QUESTION_ACTIVE' && warning &&
-          <div className="game-feedback" role="status"><Avatar value={state.me?.avatar ?? 0} size={42} reaction="retry" />
-            <span>{t('Back to the quiz. This device observed {0} exits, about {1} seconds away this time.', warning.exits, Math.round(warning.ms / 1000))}</span>
-            <button type="button" className="button translucent" onClick={dismiss}>{t('Continue')}</button>
-          </div>}
+        {!host && state && !ended && warning && <aside className="fair-play-warning" role="status">
+          <ShieldCheck size={23} />
+          <div>{warning.kind === 'return' ? <>
+            <strong>{t('Fair Play warning')}</strong>
+            <p>{t('Your quiz page became hidden, and this activity has been recorded.')}</p>
+            <p>{t('Please stay on the quiz page. Repeated activity may be reviewed by your lecturer.')}</p>
+            <small>{t('Page departures on this device: {0}', warning.exits)}</small>
+          </> : <p>{t(warning.kind === 'copy' ? 'Copying quiz content is disabled during this session.'
+            : 'Fullscreen mode was exited. Please return to fullscreen if your device supports it.')}</p>}</div>
+          {warning.kind === 'fullscreen' && document.fullscreenEnabled && <button type="button" className="button translucent" onClick={fullscreen}>{t('Enter fullscreen')}</button>}
+          <button type="button" className="button translucent" onClick={dismiss}>{t('Dismiss')}</button>
+        </aside>}
         {state?.phase === 'LOBBY' && (
           <Lobby
             state={state}
@@ -937,19 +999,19 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         )}
         {state?.phase === 'QUESTION_INTRO' && <Intro state={state} offset={offset} />}
         {state && ['QUESTION_ACTIVE', 'QUESTION_CLOSED', 'ANSWER_REVEAL'].includes(state.phase) && (
-          <QuestionScene state={displayState ?? state} host={host} offset={offset} selected={chosen} choose={choose} />
+          <QuestionScene state={displayState ?? state} host={host} offset={offset} selected={chosen} choose={choose} submit={send} sending={sending} disabled={sending || connection !== 'live'} />
         )}
         {!host &&
-          state?.phase === 'QUESTION_ACTIVE' &&
+          state?.phase === 'QUESTION_ACTIVE' && question?.type === 'multiple' &&
           !displayState?.me?.selected && (
             <div className="arena-controls answer-confirm">
               <span>{t('Once confirmed, your answer cannot be changed.')}</span>
               <button
                 className="button arena-primary"
-                disabled={!chosen.length || pending || connection !== 'live'}
+                disabled={!chosen.length || sending || connection !== 'live'}
                 onClick={() => send(chosen)}
               >
-                {t(pending ? 'Confirming…' : 'Confirm answer')}
+                {t(sending ? 'Submitting answer…' : 'Confirm answer')}
               </button>
             </div>
           )}

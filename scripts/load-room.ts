@@ -20,10 +20,11 @@ assert(key && key.length >= 32, 'Set QA_LOAD_KEY to the staging key')
 if (process.env.QA_LOAD_LOCAL_SQLITE === '1')
   assert(target.hostname === '127.0.0.1' && target.protocol === 'http:', 'SQLite trials must target loopback')
 assert(target.protocol === 'https:' || (target.protocol === 'http:' && target.hostname === '127.0.0.1'))
-assert(tiers.length && tiers.length <= 5 && tiers.every((n) => [10, 25, 50, 75, 100].includes(n)))
+assert(tiers.length && tiers.length <= 5 && tiers.every((n) => [10, 25, 50, 60, 75, 100].includes(n)))
 assert(Number.isInteger(seconds) && seconds >= 5 && seconds <= 30)
 
 const headers = { Origin: origin, 'X-Quiz-Load-Key': key }
+const interactive = process.env.QA_LOAD_V13 === '1'
 const multimedia = process.env.QA_LOAD_MULTIMEDIA === '1'
 if (multimedia) assert(process.env.QA_LOAD_LOCAL_SQLITE === '1', 'Multimedia load testing requires isolated local SQLite')
 const baseQuestions: Question[] = Array.from({ length: 10 }, (_, i) => ({
@@ -89,6 +90,19 @@ async function fixture(db: DB, count: number) {
       Object.assign(questions[4], { type: 'code', code: 'int main(void) { return 0; }', language: 'C' })
       questions[5].type = 'poll'
       for (const option of questions[5].answers) option.correct = false
+      if (interactive) {
+        Object.assign(questions[6], { type: 'puzzle', answers: [], language: 'C', interaction: {
+          kind: 'puzzle', items: [{ id: 'first', text: 'int x = 3;' }, { id: 'second', text: 'x++;' }, { id: 'third', text: 'return x;' }],
+          sequences: [['first', 'second', 'third']],
+        } })
+        Object.assign(questions[7], { type: 'typed', answers: [], interaction: {
+          kind: 'typed', accepted: ['1101', '0b1101'], caseSensitive: true, collapseSpaces: false,
+        } })
+        Object.assign(questions[8], { type: 'match', answers: [], interaction: { kind: 'match',
+          left: [{ id: 'l1', text: 'int' }, { id: 'l2', text: 'char' }], right: [{ id: 'r1', text: 'integer' }, { id: 'r2', text: 'character' }],
+          pairs: [['l1', 'r1'], ['l2', 'r2']],
+        } })
+      }
     }
     await db.run('INSERT INTO courses (id,owner,title,color,artwork) VALUES (?,?,?,?,?)', course, owner, 'Load course', '#6d48ec', 'code')
     await db.run('INSERT INTO groups (id,course_id,name,color) VALUES (?,?,?,?)', group, course, 'Load group', '#6d48ec')
@@ -118,7 +132,7 @@ async function run(db: DB, count: number) {
   const ingressSpread: number[] = [], dispatchSpread: number[] = []
   const answerRounds: number[] = []
   const mediaTimes: number[] = []
-  let mediaBytes = 0
+  let mediaBytes = 0, signalAcks = 0, signalMs = 0
   const failures: Record<string, number> = {}
   let socketsDropped = 0, plannedDisconnects = 0, duplicateRejections = 0
   let audit = false
@@ -150,7 +164,7 @@ async function run(db: DB, count: number) {
     const login = await api('/login', { email: f.email, password: f.password })
     hostCookie = login.cookie
     assert(hostCookie)
-    const game = (await api<{ id: string; pin: string }>('/games', { assignment_id: f.assignment }, hostCookie)).data
+    const game = (await api<{ id: string; pin: string }>('/games', { assignment_id: f.assignment, monitoring: interactive ? 'strict' : 'off', fullscreenMonitoring: interactive }, hostCookie)).data
     room = game.id
     const action = (action: HostAction) => api('/games/' + room + '/action', { action }, hostCookie)
     const host = connect(room, hostCookie, 'host')
@@ -203,10 +217,10 @@ async function run(db: DB, count: number) {
 
     const sample = players.map((_, i) => i).filter((i) => i % 10 === 0)
     await action('start')
-    const answer = async (p: Client, question: string, selected: string, duplicate = false) => {
+    const answer = async (p: Client, question: string, selected: string[], duplicate = false) => {
       const start = performance.now()
       try {
-        const result = await p.socket.timeout(timeLimit).emitWithAck('room:answer', { question, selected: [selected] })
+        const result = await p.socket.timeout(timeLimit).emitWithAck('room:answer', { question, selected })
         if (!duplicate) acks.push(performance.now() - start)
         if (duplicate) {
           assert.equal(result.ok, false, 'Duplicate answer was accepted')
@@ -221,11 +235,45 @@ async function run(db: DB, count: number) {
         throw error
       }
     }
-    const selectedFor = (round: number, player: number) => (round + player) % 5 ? 'yes' : 'no'
+    const selectedFor = (round: number, player: number) => {
+      const correct = Boolean((round + player) % 5)
+      switch (questions[round].type) {
+        case 'puzzle': return correct ? ['first', 'second', 'third'] : ['second', 'first', 'third']
+        case 'typed': return [correct ? '1101' : '001101']
+        case 'match': return correct ? ['l1:r1', 'l2:r2'] : ['l1:r2', 'l2:r1']
+        default: return [correct ? 'yes' : 'no']
+      }
+    }
     for (const [index, q] of questions.entries()) {
       await waitFor(() => players.every((p) => p.state?.index === index && p.state.phase === 'QUESTION_ACTIVE'), 'question ' + (index + 1))
       assert(!players[0].state?.reveal && players[0].state?.question?.answers.every((a) => !('correct' in a)))
       if (index === 3) await reconnect(sample, false)
+      const analytics = interactive && index === 1 ? api('/question-analytics', undefined, hostCookie) : Promise.resolve()
+      if (interactive && index === 0) {
+        const started = performance.now()
+        const prohibited = await host.socket.timeout(timeLimit).emitWithAck('room:integrity', { id: randomUUID(), kind: 'hidden', question: index })
+        assert.equal(prohibited, false)
+        const signal = async (client: Client, kind: string, id = randomUUID()) => {
+          const accepted = await client.socket.timeout(timeLimit).emitWithAck('room:integrity', { id, kind, question: index })
+          assert.equal(accepted, true, 'Authorized monitoring event rejected')
+          signalAcks++
+        }
+        await Promise.all(players.map(async (player) => {
+          const event = randomUUID()
+          await signal(player, 'hidden', event)
+          await signal(player, 'hidden', event)
+          await signal(player, 'blur')
+          await signal(player, 'visible')
+          await signal(player, 'copy')
+          await signal(player, 'fullscreen-enter')
+          await signal(player, 'fullscreen-exit')
+        }))
+        signalMs = performance.now() - started
+      }
+      if (q.interaction) {
+        const publicValue = players[0].state?.question?.interaction
+        assert(publicValue && !('sequences' in publicValue) && !('accepted' in publicValue) && !('pairs' in publicValue))
+      }
       const assets = [...new Set([q.image, ...q.answers.map((a) => a.image)].filter((value): value is string => Boolean(value)))]
       const media = Promise.allSettled(players.flatMap((player) => {
         const current = player.state!.question!
@@ -256,16 +304,17 @@ async function run(db: DB, count: number) {
       })
       pending.push(answer(players[0], q.id, selectedFor(index, 0), true))
       await Promise.all(pending)
+      await analytics
       dispatchSpread.push(Math.max(...sent) - Math.min(...sent))
       answerRounds.push(performance.now() - started)
       await waitFor(() => host.state?.index === index && host.state.phase === 'ANSWER_REVEAL', 'answer reveal')
       if (index === 6) await reconnect(sample, true)
       assert.equal(host.state?.submitted, count)
       const reveal = host.state?.reveal
-      assert.deepEqual(reveal?.correct, q.type === 'poll' ? [] : ['yes'])
-      for (const selected of ['yes', 'no']) {
-        assert.equal(reveal?.counts[selected], players.filter((_, i) => selectedFor(index, i) === selected).length)
-      }
+      assert.deepEqual(reveal?.correct, q.type === 'poll' || q.interaction ? [] : ['yes'])
+      if (q.interaction) assert.deepEqual(reveal?.interaction, q.interaction)
+      else for (const selected of ['yes', 'no'])
+        assert.equal(reveal?.counts[selected], players.filter((_, i) => selectedFor(index, i)[0] === selected).length)
       await action('next')
       if (q.type !== 'poll') {
         await waitFor(() => host.state?.phase === 'ROUND_LEADERBOARD', 'round leaderboard')
@@ -283,6 +332,15 @@ async function run(db: DB, count: number) {
     await waitFor(() => host.state?.phase === 'FINAL_PODIUM' || host.state?.phase === 'COMPLETED', 'final podium')
     completed = true
     const report = (await api<SessionReport>('/reports/' + room, undefined, hostCookie)).data
+    if (interactive) {
+      const result = (await api<{ rows: { exits: number; copies: number; fullscreenExits: number; incomplete: number }[] }>('/integrity/' + room, undefined, hostCookie)).data
+      assert.equal(result.rows.length, count)
+      assert(result.rows.every((row) => row.exits === 1 && row.copies === 1 && row.fullscreenExits === 1 && row.incomplete === 0))
+      const analytics = (await api<{ total: { eligible: number; submitted: number }; rows: { kind: string; perPair: unknown[] }[] }>('/question-analytics?session=' + room, undefined, hostCookie)).data
+      assert.equal(analytics.total.eligible, count * competitiveCount)
+      assert.equal(analytics.total.submitted, count * competitiveCount)
+      assert.equal(analytics.rows.find((row) => row.kind === 'match')?.perPair.length, 2)
+    }
     const board = (await api<Leader[]>('/groups/' + f.group + '/leaderboard', undefined, hostCookie)).data
     const persisted = await db.all<{ participant_id: string; question_index: number; selected: string; points: number; correct: number; elapsed: number }>(
       'SELECT * FROM answers WHERE game_id=? ORDER BY question_index, participant_id', room)
@@ -293,9 +351,9 @@ async function run(db: DB, count: number) {
     for (const a of persisted) {
       const q = questions[a.question_index]
       const selected = selectedFor(a.question_index, positions.get(a.participant_id)!)
-      assert.deepEqual(JSON.parse(a.selected), [selected])
+      assert.deepEqual(JSON.parse(a.selected), selected)
       assert(a.elapsed >= 0 && a.elapsed < q.seconds * 1000, 'Persisted response outside the timer')
-      const computed = scoreAnswer(q, [selected], a.elapsed)
+      const computed = scoreAnswer(q, selected, a.elapsed)
       assert.equal(a.points, computed.points)
       assert.equal(a.correct, Number(computed.correct))
       const total = expected.get(a.participant_id) ?? { score: 0, correct: 0, correctTime: 0 }
@@ -345,7 +403,7 @@ async function run(db: DB, count: number) {
   const pass = functionalPass && latencyPass
   return { count, pass, audit, functionalPass, latencyPass, failure, failures, socketsDropped, plannedDisconnects, duplicateRejections, joins: summary(joins),
     acks: summary(acks), reconnects: summary(reconnects), requests: summary(requests), dispatchSpread: summary(dispatchSpread),
-    ingressSpread: summary(ingressSpread), answerRounds: summary(answerRounds), media: summary(mediaTimes), mediaBytes, server }
+    ingressSpread: summary(ingressSpread), answerRounds: summary(answerRounds), media: summary(mediaTimes), mediaBytes, signalAcks, signalMs: Math.round(signalMs), server }
 }
 
 // The guarded endpoint must prove the destination is the same isolated schema

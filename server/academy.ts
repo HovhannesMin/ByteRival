@@ -1,3 +1,4 @@
+import { describeAnswer } from './question-analytics'
 import type {
   Assignment,
   Course,
@@ -301,6 +302,7 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
         caption: q.caption,
         poll: q.type === 'poll',
         language: q.language,
+        interaction: round.skipped ? undefined : q.interaction,
         skipped: Boolean(round.skipped),
         accuracy:
           round.skipped || !rankings.length
@@ -323,12 +325,7 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
       return {
         name: a.name,
         question: q.text,
-        selected: (JSON.parse(a.selected) as string[]).map(
-          (option) => {
-            const found = q.answers.find((x) => x.id === option)
-            return found?.text || found?.code || ''
-          },
-        ),
+        selected: describeAnswer(q, JSON.parse(a.selected) as string[]),
         correct: Boolean(a.correct) && !skipped.has(a.question_index),
         skipped: skipped.has(a.question_index),
         points: skipped.has(a.question_index) ? 0 : a.points,

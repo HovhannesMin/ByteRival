@@ -1,6 +1,15 @@
 # QuizArena progress
 
-Updated 2026-11-27.
+Updated 2026-11-29.
+
+## V1.3 local preview
+
+- Created the V1.3 branch from verified V1.2. Recorded `backup/stable-v1.2` and `v1.2-stable`, and verified SQLite snapshots with durable media.
+- Added private Fair Play timelines, scoped Strict copy deterrence, return warnings, and optional fullscreen monitoring. Single-choice answers lock on the first accepted click.
+- Added Code Puzzle, Type the Answer, Match the Pairs, a revision-aware Question Bank, and historical question and topic analytics.
+- Migration 010 preserved 20 legacy tables and cumulative standings in isolated SQLite and PostgreSQL. Local multimedia and structured-question load trials passed at 50 and 60 students.
+- Type checking, lint and production build passed. All 29 tests and both Chrome classroom workflows passed on SQLite and loopback PostgreSQL.
+- The preview, backup and rollback instructions, and test results are in [V1.3_LOCAL.md](V1.3_LOCAL.md).
 
 ## V1.2 local preview
 

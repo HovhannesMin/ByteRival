@@ -1,0 +1,169 @@
+[
+  {
+    "seconds": 25,
+    "points": 1000,
+    "mode": "accuracy",
+    "shuffle": true,
+    "explanation": "Declare the variable before incrementing it, then return its value.",
+    "code": "",
+    "answers": [],
+    "difficulty": "easy",
+    "id": "c-puzzle",
+    "type": "puzzle",
+    "text": "Arrange these lines inside main().",
+    "language": "C",
+    "topic": "C Programming",
+    "tags": [
+      "c",
+      "variables"
+    ],
+    "interaction": {
+      "kind": "puzzle",
+      "items": [
+        {
+          "id": "declare",
+          "text": "int value = 3;"
+        },
+        {
+          "id": "increment",
+          "text": "value++;"
+        },
+        {
+          "id": "return",
+          "text": "return value;"
+        }
+      ],
+      "sequences": [
+        [
+          "declare",
+          "increment",
+          "return"
+        ]
+      ]
+    }
+  },
+  {
+    "seconds": 25,
+    "points": 1000,
+    "mode": "accuracy",
+    "shuffle": true,
+    "explanation": "13 = 8 + 4 + 1, so the binary digits are 1101.",
+    "code": "",
+    "answers": [],
+    "difficulty": "easy",
+    "id": "binary-typed",
+    "type": "typed",
+    "text": "Write decimal 13 in binary.",
+    "topic": "Binary Representation",
+    "tags": [
+      "binary"
+    ],
+    "interaction": {
+      "kind": "typed",
+      "accepted": [
+        "1101",
+        "0b1101"
+      ],
+      "caseSensitive": true,
+      "collapseSpaces": false
+    }
+  },
+  {
+    "seconds": 25,
+    "points": 1000,
+    "mode": "accuracy",
+    "shuffle": true,
+    "explanation": "",
+    "code": "",
+    "answers": [],
+    "difficulty": "easy",
+    "id": "shell-matches",
+    "type": "match",
+    "text": "Match each shell command with its purpose.",
+    "topic": "Shell Commands",
+    "tags": [
+      "shell",
+      "linux"
+    ],
+    "interaction": {
+      "kind": "match",
+      "left": [
+        {
+          "id": "cwd",
+          "text": "pwd"
+        },
+        {
+          "id": "files",
+          "text": "ls"
+        },
+        {
+          "id": "make",
+          "text": "mkdir"
+        }
+      ],
+      "right": [
+        {
+          "id": "directory",
+          "text": "Print the working directory"
+        },
+        {
+          "id": "contents",
+          "text": "List directory contents"
+        },
+        {
+          "id": "create",
+          "text": "Create a directory"
+        }
+      ],
+      "pairs": [
+        [
+          "cwd",
+          "directory"
+        ],
+        [
+          "files",
+          "contents"
+        ],
+        [
+          "make",
+          "create"
+        ]
+      ]
+    }
+  },
+  {
+    "seconds": 25,
+    "points": 1000,
+    "mode": "accuracy",
+    "shuffle": true,
+    "explanation": "",
+    "code": "int value = 17;\nprintf(\"%d\", value % 5);",
+    "answers": [
+      {
+        "id": "two",
+        "text": "2",
+        "correct": true
+      },
+      {
+        "id": "three",
+        "text": "3",
+        "correct": false
+      },
+      {
+        "id": "five",
+        "text": "5",
+        "correct": false
+      }
+    ],
+    "difficulty": "easy",
+    "id": "c-format",
+    "type": "code",
+    "text": "What does the C snippet print?",
+    "language": "C",
+    "topic": "C Programming",
+    "tags": [
+      "c",
+      "format"
+    ]
+  }
+]

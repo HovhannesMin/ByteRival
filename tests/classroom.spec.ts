@@ -17,12 +17,14 @@ import {
   type StudentProfile,
 } from '../shared/model'
 
-const origin = 'http://localhost:54173'
+const webPort = process.env.QA_E2E_WEB_PORT || '54173'
+const apiPort = process.env.QA_E2E_API_PORT || '54171'
+const origin = 'http://localhost:' + webPort
 const lanAddress = Object.values(networkInterfaces())
   .flat()
   .find((a) => a?.family === 'IPv4' && !a.internal)?.address
 if (!lanAddress) throw new Error('The classroom regression requires a LAN interface.')
-const lanOrigin = `http://${lanAddress}:54173`
+const lanOrigin = `http://${lanAddress}:${webPort}`
 const headers = { Origin: origin }
 const quizName = 'Browser verification quiz'
 const questionText = 'What does a transaction guarantee?'
@@ -42,8 +44,8 @@ async function startBackend() {
   backend = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
     env: {
       ...process.env,
-      PORT: '54171',
-      WEB_PORT: '54173',
+      PORT: apiPort,
+      WEB_PORT: webPort,
       ...databaseEnv(),
       NODE_ENV: 'test',
     },
@@ -417,13 +419,11 @@ test('one lecturer and five students complete a persistent ranked game', async (
       .emitWithAck('room:answer', { question: finalHostState?.question?.id, selected: ['x'] })
     expect(unauthorized).toMatchObject({ ok: false, error: expect.stringMatching(/verified player/) })
     await pages[0].screenshot({ path: testInfo.outputPath('student-question.png') })
-    await pages[0].getByRole('button', { name: 'A color theme', exact: true }).click()
-    await expect(pages[0].getByRole('button', { name: 'Confirm answer' })).toBeEnabled()
+    await expect(pages[0].getByRole('button', { name: 'Confirm answer' })).toHaveCount(0)
     expect(finalHostState?.submitted).toBe(0)
-
     await pages[0].getByRole('button', { name: correct, exact: true }).click()
-    await pages[0].getByRole('button', { name: 'Confirm answer' }).click()
     await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
+    await pages[0].screenshot({ path: testInfo.outputPath('instant-answer-locked-mobile.png') })
     const duplicate = await observeSocket(students[0], game)
     await new Promise<void>((resolve) => {
       duplicate.once('connect', resolve)
@@ -439,7 +439,6 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await Promise.all([correct, 'A color theme', correct, correct].map(async (name, index) => {
       const player = pages[index + 1]
       await player.getByRole('button', { name, exact: true }).click()
-      await player.getByRole('button', { name: /Confirm answer|Հաստատել պատասխանը/ }).click()
     }))
     await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible()
     await expect(host.getByText('Correct', { exact: true })).toBeVisible()
@@ -452,7 +451,6 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await host.getByRole('button', { name: 'Next question' }).click()
     await expect(pages[0].getByRole('heading', { name: 'Արդյո՞ք 2 + 2 = 4։' })).toBeVisible()
     await pages[0].getByRole('button', { name: 'True', exact: true }).click()
-    await pages[0].getByRole('button', { name: 'Confirm answer' }).click()
     await expect(pages[0].getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
     await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible({ timeout: postgresTest ? 25_000 : 7000 })
     await host.getByRole('button', { name: 'Show Top 3' }).click()
@@ -531,7 +529,6 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await write(teacher.request, `/games/${replay.id}/action`, { action: 'start' })
     await expect(pages[0].getByRole('heading', { name: questionText })).toBeVisible()
     await pages[0].getByRole('button', { name: correct, exact: true }).click()
-    await pages[0].getByRole('button', { name: 'Confirm answer' }).click()
     await write(teacher.request, `/games/${replay.id}/action`, { action: 'finish' })
     expect(await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)).toEqual(board)
     await write(
@@ -587,7 +584,6 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await write(teacher.request, `/games/${nextGame.id}/action`, { action: 'start' })
     await expect(pages[4].getByRole('heading', { name: questionText })).toBeVisible()
     await pages[4].getByRole('button', { name: correct, exact: true }).click()
-    await pages[4].getByRole('button', { name: 'Հաստատել պատասխանը' }).click()
     await expect(pages[4].locator('.game-feedback')).toContainText('Ճիշտ է։')
     await write(teacher.request, `/games/${nextGame.id}/action`, { action: 'finish' })
     const followUpReport = await read<SessionReport>(teacher.request, `/reports/${nextGame.id}`)
@@ -688,7 +684,6 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await joinVerifiedStudent(pages[0], pollRoom.pin, codes[0])
     await host.getByRole('button', { name: 'Start game' }).click()
     await pages[0].getByRole('button', { name: 'Study in pairs', exact: true }).click()
-    await pages[0].getByRole('button', { name: 'Confirm answer' }).click()
     await expect(host.getByText(/100%.*Most popular/)).toBeVisible()
     await expect(pages[0].getByText('1 vote submitted')).toBeVisible()
     await host.screenshot({ path: testInfo.outputPath('fun-poll-results.png') })
@@ -699,5 +694,144 @@ test('one lecturer and five students complete a persistent ranked game', async (
     expect(errors).toEqual([])
   } finally {
     await Promise.all([teacher, ...students].map((context) => context.close()))
+  }
+})
+
+test('interactive gameplay, private fair play, bank and analytics', async ({ browser }, testInfo) => {
+  const staff = await browser.newContext({ viewport: { width: 1440, height: 950 } })
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
+  const output = (name: string) => testInfo.outputPath(name + '.png')
+  const host = await staff.newPage()
+  const student = await phone.newPage()
+  try {
+    await write(staff.request, '/login', { email: 'teacher@test.invalid', password: lecturerPassword })
+    const dashboard = await read<Dashboard>(staff.request, '/dashboard')
+    const course = dashboard.courses[0]
+    const group = await write<{ id: string }>(staff.request, '/groups', { course_id: course.id, name: 'Interactive Lab', color: '#6d48ec' })
+    const base = { seconds: 25, points: 1000, mode: 'accuracy', shuffle: true, code: '', explanation: '', topic: 'Technical concepts',
+      answers: [], difficulty: 'easy', tags: ['classroom'] } as const
+    const typed = { ...base, id: 'format', type: 'typed', text: 'Convert decimal 13 to binary.',
+      interaction: { kind: 'typed', accepted: ['1101'], caseSensitive: true, collapseSpaces: false } }
+    const puzzle = { ...base, id: 'procedure', type: 'puzzle', text: 'Arrange this C snippet.', language: 'C',
+      interaction: { kind: 'puzzle', items: [{ id: 'a', text: 'int x = 1;' }, { id: 'b', text: 'x++;' }, { id: 'c', text: 'return x;' }],
+        sequences: [['a', 'b', 'c']] } }
+    const match = { ...base, id: 'pair', type: 'match', text: 'Match the command to its action.',
+      interaction: { kind: 'match', left: [{ id: 'l1', text: 'pwd' }, { id: 'l2', text: 'ls' }],
+        right: [{ id: 'r1', text: 'Print directory' }, { id: 'r2', text: 'List files' }], pairs: [['l1', 'r1'], ['l2', 'r2']] } }
+    await write(staff.request, '/question-bank', [typed, puzzle, match].map((question) => ({ course_id: course.id, question })))
+    await host.goto(origin + '/question-bank')
+    await expect(host.getByRole('heading', { name: 'Question Bank' })).toBeVisible()
+    await host.getByLabel('Tag', { exact: true }).fill('classroom')
+    await host.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(host.locator('.bank-card')).toHaveCount(3)
+    await host.screenshot({ path: output('bank-filters') })
+    for (const prompt of [typed.text, puzzle.text, match.text]) {
+      const card = host.locator('.bank-card').filter({ hasText: prompt })
+      await card.getByRole('button', { name: 'Edit', exact: true }).click()
+      await host.getByRole('dialog').screenshot({ path: output('editor-' + prompt.split(' ')[0].toLowerCase()) })
+      await host.getByRole('dialog').getByRole('button', { name: 'Close dialog', exact: true }).click()
+      await card.getByRole('checkbox').check()
+    }
+    await host.getByRole('button', { name: 'Use selected questions' }).click()
+    await host.getByLabel('New quiz title').fill('V1.3 browser workshop')
+    await host.getByLabel('Course for new quiz').selectOption(course.id)
+    await host.getByRole('dialog').screenshot({ path: output('bank-create-quiz') })
+    await host.getByRole('button', { name: 'Open quiz editor' }).click()
+    await expect(host.getByRole('heading', { name: 'V1.3 browser workshop' })).toBeVisible()
+    const quizId = host.url().split('/').at(-2)!
+    const saved = await read<{ questions: Question[] }>(staff.request, '/quizzes/' + quizId)
+    expect(saved.questions.every((q) => q.source?.revision === 1)).toBe(true)
+    await host.getByRole('button', { name: 'Publish quiz' }).click()
+    await expect(host.getByText('Published · 3 questions')).toBeVisible()
+    const assignment = await write<{ id: string }>(staff.request, '/quizzes/' + quizId + '/assign', { group_id: group.id })
+    const room = await write<{ id: string; pin: string }>(staff.request, '/games', {
+      assignment_id: assignment.id, monitoring: 'strict', fullscreenMonitoring: true,
+    })
+    await host.goto(origin + '/host/' + room.id)
+    await write(phone.request, '/join', { pin: room.pin, nickname: 'Interactive Guest', avatar: 36 })
+    await student.goto(origin + '/play/' + room.id)
+    await expect(student.getByRole('heading', { name: 'Waiting for the lecturer' })).toBeVisible()
+    const privateReport = await phone.request.get(origin + '/api/integrity/' + room.id)
+    expect(privateReport.status()).toBe(401)
+    await host.getByRole('button', { name: 'Start game' }).click()
+    for (const [index, q] of saved.questions.entries()) {
+      await expect(student.getByRole('heading', { name: q.text })).toBeVisible()
+      for (const width of [360, 390, 430]) {
+        await student.setViewportSize({ width, height: 844 })
+        await expectNoOverflow(student)
+      }
+      await student.setViewportSize({ width: 390, height: 844 })
+      await student.screenshot({ path: output(q.type + '-mobile'), fullPage: true })
+      if (index === 0) {
+        await student.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+          document.dispatchEvent(new Event('visibilitychange'))
+          window.dispatchEvent(new Event('blur'))
+          Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+          document.dispatchEvent(new Event('visibilitychange'))
+          window.dispatchEvent(new Event('focus'))
+        })
+        await expect(student.getByText('Fair Play warning')).toBeVisible()
+        await student.screenshot({ path: output('fair-play-warning-mobile'), fullPage: true })
+        const blocked = await student.locator('[data-quiz-content] h1').evaluate((node) =>
+          !node.dispatchEvent(new Event('copy', { bubbles: true, cancelable: true })))
+        expect(blocked).toBe(true)
+        await expect(student.getByText('Copying quiz content is disabled during this session.')).toBeVisible()
+        await student.screenshot({ path: output('copy-protection-mobile'), fullPage: true })
+        await student.evaluate(() => {
+          Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.documentElement })
+          document.dispatchEvent(new Event('fullscreenchange'))
+          Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
+          document.dispatchEvent(new Event('fullscreenchange'))
+        })
+        await expect(student.getByText('Fullscreen mode was exited.', { exact: false })).toBeVisible()
+        await student.screenshot({ path: output('fullscreen-warning-mobile'), fullPage: true })
+        const monitor = await staff.newPage()
+        await monitor.goto(origin + '/integrity/' + room.id)
+        await expect(monitor.getByText('Interactive Guest', { exact: true })).toBeVisible()
+        await monitor.screenshot({ path: output('integrity-monitor'), fullPage: true })
+        await monitor.getByText('Review activity', { exact: false }).click()
+        await expect(monitor.getByText('Copy attempt', { exact: false }).last()).toBeVisible()
+        await monitor.screenshot({ path: output('integrity-timeline'), fullPage: true })
+        await monitor.close()
+      }
+      if (q.type === 'typed') {
+        const input = student.getByLabel('Your answer', { exact: true })
+        const permitted = await input.evaluate((node) => node.dispatchEvent(new Event('copy', { bubbles: true, cancelable: true })))
+        expect(permitted).toBe(true)
+        await input.fill('1101')
+        await input.press('Enter')
+      } else if (q.type === 'match') {
+        await student.getByRole('button', { name: 'pwd', exact: true }).click()
+        await student.getByRole('button', { name: 'Print directory', exact: true }).click()
+        await student.getByRole('button', { name: 'ls', exact: true }).click()
+        await student.getByRole('button', { name: 'List files', exact: true }).click()
+        await student.getByRole('button', { name: 'Submit matches', exact: true }).click()
+      } else {
+        const order = ['int x = 1;', 'x++;', 'return x;']
+        const rows = student.locator('.puzzle-order li')
+        for (const [target, text] of order.entries()) {
+          const position = (await rows.allTextContents()).findIndex((content) => content.includes(text))
+          for (let at = position; at > target; at--) await rows.nth(at).getByRole('button', { name: /Move item .* up/ }).click()
+        }
+        await student.getByRole('button', { name: 'Submit puzzle', exact: true }).click()
+      }
+      await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible()
+      await host.getByRole('button', { name: 'Show Top 3' }).click()
+      await host.getByRole('button', { name: index === 2 ? 'Reveal final podium' : 'Next question' }).click()
+    }
+    const report = await read<SessionReport>(staff.request, '/reports/' + room.id)
+    expect(report.rankings[0]).toMatchObject({ score: 3000, correct: 3, answered: 3 })
+    await host.goto(origin + '/question-analytics')
+    await host.getByLabel('Session ID').fill(room.id)
+    await host.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(host.getByText('Technical concepts', { exact: true })).toBeVisible()
+    await host.screenshot({ path: output('question-analytics'), fullPage: true })
+    const row = host.locator('.report-questions details').filter({ hasText: match.text })
+    await row.locator('summary').click()
+    await expect(row.getByText('Pair accuracy')).toBeVisible()
+    await host.screenshot({ path: output('per-question-analytics'), fullPage: true })
+  } finally {
+    await Promise.all([staff.close(), phone.close()])
   }
 })

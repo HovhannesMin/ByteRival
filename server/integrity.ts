@@ -3,36 +3,60 @@ import { roomBatch, type Outcome } from './room-batch'
 import type { IntegrityKind, IntegrityReport, IntegrityReview, MonitoringMode } from '../shared/integrity'
 
 type Event = IntegrityReport['rows'][number]['events'][number] & { participant_id: string }
-type Signal = { kind: IntegrityKind; digest: string; observed: number }
-type Room = { monitoring: MonitoringMode; phase: string; question_index: number; completed: number | null }
-const away = (kind: IntegrityKind) => kind === 'hidden' || kind === 'blur'
-const focus = (kind: IntegrityKind) => away(kind) || kind === 'focused' || kind === 'disconnected'
-const maximum = 180
+type Stored = Event & { id: string; ordinal: number }
+type Signal = { kind: IntegrityKind; digest: string; observed: number; id: string; question?: number; delayed: boolean }
+type Room = { monitoring: MonitoringMode; phase: string; question_index: number; completed: number | null; fullscreen_monitoring: number }
 const terminal = ['FINAL_PODIUM', 'COMPLETED', 'CANCELLED']
+const connections = ['connected', 'disconnected']
+const maxEvents = 768
 
-function summarize(events: Event[], cutOff: number) {
-  let exits = 0, awayMs = 0, left: number | undefined, interrupted: number | undefined
+function summarize(events: Event[]) {
+  let exits = 0, awayMs = 0, incomplete = 0, copies = 0, fullscreenExits = 0, interruptions = 0
+  let left: number | undefined, question: number | undefined, fullscreenSupported: boolean | undefined, visible: boolean | undefined
+  let leftDelayed = false
   let status: IntegrityReport['rows'][number]['status'] = 'Unknown'
   for (const event of events) {
-    if (away(event.kind) && left === undefined) {
-      status = 'Away'
-      left = event.observed
-      interrupted = event.question_index
-      exits++
-    } else if (event.kind === 'disconnected' || event.kind === 'focused') {
-      if (left !== undefined) awayMs += Math.max(0, event.observed - left)
-      status = event.kind === 'disconnected' ? 'Disconnected' : left !== undefined ? 'Returned' : 'Focused'
-      left = undefined
-    } else if (event.kind === 'connected' && status === 'Disconnected') status = 'Unknown'
+    switch (event.kind) {
+      case 'hidden':
+      case 'hidden-delayed':
+        if (left === undefined) { left = event.observed; exits++; question = event.question_index; leftDelayed = event.kind === 'hidden-delayed' }
+        visible = false
+        status = 'Away'
+        break
+      case 'visible':
+      case 'visible-delayed':
+        if (left !== undefined) {
+          if (leftDelayed || event.kind === 'visible-delayed') incomplete++
+          else awayMs += Math.max(0, event.observed - left)
+        }
+        visible = true
+        status = left === undefined ? 'Focused' : 'Returned'
+        left = undefined
+        break
+      case 'blur': if (left === undefined) status = 'Focus changed'; break
+      case 'focused': if (left === undefined && status !== 'Returned') status = 'Focused'; break
+      case 'disconnected':
+        interruptions++
+        if (left !== undefined) incomplete++
+        left = undefined
+        status = 'Disconnected'
+        visible = undefined
+        break
+      case 'connected': if (status === 'Disconnected') status = 'Unknown'; break
+      case 'copy': case 'cut': copies++; break
+      case 'fullscreen-exit': fullscreenExits++; break
+      case 'fullscreen-supported': fullscreenSupported = true; break
+      case 'fullscreen-unavailable': fullscreenSupported = false; break
+    }
   }
-  if (left !== undefined) awayMs += Math.max(0, cutOff - left)
-  return { exits, awayMs, question: interrupted, status, latest: events.at(-1)?.observed }
+  return { exits, awayMs, incomplete: incomplete + Number(left !== undefined), question, status, copies, fullscreenExits,
+    interruptions, fullscreenSupported, visible, latest: events.at(-1)?.observed }
 }
 
 export function integrityRecorder(db: DB) {
-  const record = roomBatch<Signal, void>(db, (roomId, signals) => db.transaction(async () => {
-    const outcomes: Outcome<void>[] = signals.map(() => ({ value: undefined }))
-    const room = await db.one<Room>('SELECT monitoring,phase,question_index,completed FROM games WHERE id=?', roomId)
+  const record = roomBatch<Signal, boolean>(db, (roomId, signals) => db.transaction(async () => {
+    const outcomes: Outcome<boolean>[] = signals.map(() => ({ value: false }))
+    const room = await db.one<Room>('SELECT monitoring,phase,question_index,completed,fullscreen_monitoring FROM games WHERE id=?', roomId)
     if (!room || room.monitoring === 'off' || terminal.includes(room.phase)) return outcomes
     const keys = [...new Set(signals.map((event) => event.digest))]
     const people = await db.all<{ id: string; token_hash: string }>(
@@ -41,46 +65,60 @@ export function integrityRecorder(db: DB) {
     )
     if (!people.length) return outcomes
     const playerByToken = new Map(people.map((person) => [person.token_hash, person.id]))
-    const logs = await db.all<Event>(
-      `SELECT participant_id,kind,observed,question_index FROM integrity_events WHERE game_id=?
-      AND participant_id IN (${people.map(() => '?').join(',')}) ORDER BY observed,id`, roomId, ...people.map((person) => person.id),
+    const logs = await db.all<Stored>(
+      `SELECT id,participant_id,kind,observed,question_index,ordinal FROM fair_play_events WHERE game_id=?
+      AND participant_id IN (${people.map(() => '?').join(',')}) ORDER BY ordinal`, roomId, ...people.map((person) => person.id),
     )
-    const grouped = new Map<string, Event[]>()
+    const grouped = new Map<string, Stored[]>()
     for (const item of logs) {
       const values = grouped.get(item.participant_id) ?? []
       values.push(item)
       grouped.set(item.participant_id, values)
     }
-    const inserts: Event[] = []
-    for (const signal of signals) {
+    const inserts: Stored[] = []
+    for (const [index, signal] of signals.entries()) {
       const player = playerByToken.get(signal.digest)
       if (!player) continue
-      if (!['connected', 'disconnected'].includes(signal.kind) && room.phase !== 'QUESTION_ACTIVE') continue
       const events = grouped.get(player) ?? []
-      if (events.length >= maximum) continue
-      const last = events.at(-1)
-      const lastFocus = events.findLast((event) => focus(event.kind))
-      if (last?.kind === signal.kind ||
-          (away(signal.kind) && lastFocus && away(lastFocus.kind)) ||
-          (signal.kind === 'focused' && lastFocus?.kind === 'focused') ||
-          (signal.kind === 'fullscreen-exit' && last && signal.observed - last.observed < 500)) continue
-      const entry = { participant_id: player, kind: signal.kind, question_index: room.question_index,
-        observed: Math.max(signal.observed, (last?.observed ?? 0) + 1) }
+      if (events.some((event) => event.id === signal.id)) { outcomes[index] = { value: true }; continue }
+      const fullscreen = signal.kind.startsWith('fullscreen-')
+      if (fullscreen && !room.fullscreen_monitoring) continue
+      if (signal.kind === 'context-menu' && room.monitoring !== 'strict') continue
+      if (signal.question !== undefined && (signal.question < 0 || signal.question > room.question_index)) continue
+      if (!connections.includes(signal.kind) && !fullscreen && signal.kind !== 'visible' && room.phase !== 'QUESTION_ACTIVE') continue
+      if (signal.question !== undefined && signal.question !== room.question_index && signal.kind !== 'visible') continue
+      if (events.length >= maxEvents || events.filter((event) => event.observed > signal.observed - 10_000).length >= 48) continue
+      const kind: IntegrityKind = signal.delayed && signal.kind === 'hidden' ? 'hidden-delayed'
+        : signal.delayed && signal.kind === 'visible' ? 'visible-delayed' : signal.kind
+      const family = ['hidden', 'visible'].includes(signal.kind) ? ['hidden', 'visible', 'hidden-delayed', 'visible-delayed', ...connections]
+        : ['blur', 'focused'].includes(signal.kind) ? ['blur', 'focused', ...connections]
+        : ['fullscreen-enter', 'fullscreen-exit'].includes(signal.kind) ? ['fullscreen-enter', 'fullscreen-exit']
+        : connections.includes(signal.kind) ? connections : [signal.kind]
+      const previous = events.findLast((event) => family.includes(event.kind))
+      const action = ['copy', 'cut', 'context-menu'].includes(signal.kind)
+      if (previous?.kind.replace('-delayed', '') === signal.kind && (!action || signal.observed - previous.observed < 350)) {
+        outcomes[index] = { value: true }
+        continue
+      }
+      const entry = { id: signal.id, ordinal: events.length, participant_id: player, kind,
+        question_index: room.question_index, observed: signal.observed }
       events.push(entry)
       grouped.set(player, events)
       inserts.push(entry)
+      outcomes[index] = { value: true }
     }
-    if (inserts.length) await db.run('INSERT INTO integrity_events VALUES ' + inserts.map(() => '(?,?,?,?,?,?)').join(','),
-      ...inserts.flatMap((e) => [id(), roomId, e.participant_id, e.kind, e.observed, e.question_index]),
+    if (inserts.length) await db.run('INSERT INTO fair_play_events VALUES ' + inserts.map(() => '(?,?,?,?,?,?,?)').join(','),
+      ...inserts.flatMap((e) => [e.id, roomId, e.participant_id, e.kind, e.observed, e.question_index, e.ordinal]),
     )
     return outcomes
   }))
-  return (room: string, token: string, kind: IntegrityKind) => record(room, { kind, digest: hash(token), observed: Date.now() })
+  return (room: string, token: string, kind: IntegrityKind, eventId: string = id(), question?: number, delayed = false) =>
+    record(room, { kind, digest: hash(token), observed: Date.now(), id: eventId, question, delayed })
 }
 
 async function ownedRoom(db: DB, room: string, owner: string) {
   return required(await db.one<Room & { title: string }>(
-    `SELECT x.monitoring,x.phase,x.question_index,x.completed,v.title
+    `SELECT x.monitoring,x.fullscreen_monitoring,x.phase,x.question_index,x.completed,v.title
     FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
     JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id WHERE x.id=? AND c.owner=?`,
     room, owner,
@@ -95,7 +133,10 @@ export async function integrityReport(db: DB, room: string, owner: string, onlin
     room,
   )
   const events = await db.all<Event>(
-    'SELECT participant_id,kind,observed,question_index FROM integrity_events WHERE game_id=? ORDER BY observed,id', room,
+    `SELECT participant_id,kind,observed,question_index FROM (
+      SELECT participant_id,kind,observed,question_index,0 AS ordinal FROM integrity_events WHERE game_id=?
+      UNION ALL SELECT participant_id,kind,observed,question_index,ordinal FROM fair_play_events WHERE game_id=?
+    ) e ORDER BY observed,ordinal`, room, room,
   )
   const byPlayer = new Map<string, Event[]>()
   for (const event of events) {
@@ -111,7 +152,7 @@ export async function integrityReport(db: DB, room: string, owner: string, onlin
     mode: game.monitoring, phase: game.phase, title: game.title,
     rows: players.map((player) => {
       const items = byPlayer.get(player.id) ?? []
-      const summary = summarize(items, game.completed ?? (terminal.includes(game.phase) ? items.at(-1)?.observed ?? 0 : Date.now()))
+      const summary = summarize(items)
       return {
         ...player, ...summary, connected: online.has(player.id),
         review: byReview.get(player.id),

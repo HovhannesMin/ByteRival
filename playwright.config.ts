@@ -1,5 +1,9 @@
 import { defineConfig } from '@playwright/test'
 
+const webPort = process.env.QA_E2E_WEB_PORT || '54173'
+const apiPort = process.env.QA_E2E_API_PORT || '54171'
+const origin = 'http://localhost:' + webPort
+
 export default defineConfig({
   testDir: 'tests',
   testMatch: '**/*.spec.ts',
@@ -8,15 +12,15 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: 'http://localhost:54173',
+    baseURL: origin,
     channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome',
     viewport: { width: 1440, height: 950 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   webServer: {
-    command: 'PORT=54171 WEB_PORT=54173 npm exec -- vite --host 0.0.0.0',
-    url: 'http://localhost:54173',
+    command: `PORT=${apiPort} WEB_PORT=${webPort} npm exec -- vite --host 0.0.0.0`,
+    url: origin,
     reuseExistingServer: false,
     timeout: 30_000,
   },

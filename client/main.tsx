@@ -7,6 +7,7 @@ import '@fontsource-variable/space-grotesk'
 import './styles.css'
 import './arena.css'
 import './experience.css'
+import './v13.css'
 import { Empty } from './ui'
 
 const Admin = lazy(() => import('./admin').then((m) => ({ default: m.Admin })))
@@ -22,6 +23,8 @@ const Leaderboards = lazy(() => import('./academy').then((m) => ({ default: m.Le
 const QuizLibrary = lazy(() => import('./editor').then((m) => ({ default: m.QuizLibrary })))
 const NewQuiz = lazy(() => import('./editor').then((m) => ({ default: m.NewQuiz })))
 const QuizEditor = lazy(() => import('./editor').then((m) => ({ default: m.QuizEditor })))
+const QuestionBank = lazy(() => import('./question-bank').then((m) => ({ default: m.QuestionBank })))
+const QuestionAnalytics = lazy(() => import('./question-analytics').then((m) => ({ default: m.QuestionAnalyticsPage })))
 const IntegrityPage = lazy(() => import('./integrity').then((m) => ({ default: m.IntegrityPage })))
 const Reports = lazy(() => import('./reports').then((m) => ({ default: m.Reports })))
 const ReportPage = lazy(() => import('./reports').then((m) => ({ default: m.ReportPage })))
@@ -56,6 +59,8 @@ function App() {
             <Route path="/quizzes" element={<QuizLibrary />} />
             <Route path="/quizzes/new" element={<NewQuiz />} />
             <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
+            <Route path="/question-bank" element={<QuestionBank />} />
+            <Route path="/question-analytics" element={<QuestionAnalytics />} />
             <Route path="/sessions" element={<Reports live />} />
             <Route path="/leaderboards/:id?" element={<Leaderboards />} />
             <Route path="/reports" element={<Reports />} />
