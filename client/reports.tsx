@@ -1,3 +1,4 @@
+import { InteractionSolution } from './interactive'
 import { shapes } from '../shared/model'
 import { LecturerAwards } from './awards'
 import { QuestionCode, QuizMedia } from './ui'
@@ -357,6 +358,7 @@ export function ReportPage() {
               </summary>
               {q.image && <QuizMedia src={q.image} alt={q.imageAlt || t('Question illustration')} caption={q.caption} />}
               {q.code && <QuestionCode code={q.code} language={q.language} />}
+              {q.interaction && <InteractionSolution value={q.interaction} language={q.language} />}
               <ul>
                 {q.options.map((o, index) => (
                   <li key={o.id} className={`answer-${index}`}>

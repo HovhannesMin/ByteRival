@@ -1,5 +1,6 @@
 import { monitoringModes, type MonitoringMode } from '../shared/integrity'
-import { codeLanguages } from '../shared/model'
+import { codeLanguages, isInteractive } from '../shared/model'
+import { InteractiveEditor, InteractionSolution, interactiveTitles, newInteraction, QuestionMetadata } from './interactive'
 import { arenaThemes, arenaThemeIds, type ArenaTheme } from '../shared/arena-style'
 import { useTranslation } from './i18n'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -37,7 +38,7 @@ import { useResource, useWorkspace } from './state'
 import { Alert, Badge, CourseArt, Empty, Header, Modal, QuestionCode, QuizMedia, UploadInput } from './ui'
 
 const newAnswer = (text = '', correct = false) => ({ id: uid(), text, correct })
-const newQuestion = (): Question => ({
+export const newQuestion = (): Question => ({
   id: uid(),
   text: '',
   type: 'single',
@@ -52,7 +53,11 @@ const newQuestion = (): Question => ({
 function chooseDefault(groups: Group[], groupId?: string | null) {
   return groups.find((g) => g.id === groupId && !g.archived)?.id ?? ''
 }
-function answerSet(q: Question, type: Question['type']): Question {
+export function answerSet(q: Question, type: Question['type']): Question {
+  if (q.type === type) return q
+  if (type === 'puzzle' || type === 'typed' || type === 'match')
+    return { ...q, type, answers: [], interaction: newInteraction(type) }
+  if (isInteractive(q.type)) q = { ...q, interaction: undefined, answers: newQuestion().answers }
   if (type === 'boolean') return { ...q, type, answers: [newAnswer('True', true), newAnswer('False')] }
   if (type === 'multiple') return { ...q, type }
   if (type === 'poll') return { ...q, type, answers: q.answers.map((a) => ({ ...a, correct: false })) }
@@ -327,6 +332,7 @@ export function AssignQuiz({
   const [selection, setSelection] = useState('default')
   const [practice, setPractice] = useState(false)
   const [monitoring, setMonitoring] = useState<MonitoringMode>('monitoring')
+  const [fullscreenMonitoring, setFullscreenMonitoring] = useState(false)
   const preferences = useResource<{ user: import('../shared/model').Lecturer | null }>(mode === 'host' ? '/auth' : '/health')
   const [theme, setTheme] = useState<ArenaTheme>()
   const selectedTheme = theme ?? preferences.data?.user?.preferences.arenaTheme ?? 'cyberpunk'
@@ -351,7 +357,7 @@ export function AssignQuiz({
           assignment_id: assignment.id,
           ranked: !practice,
           arenaTheme: selectedTheme,
-          monitoring,
+          monitoring, fullscreenMonitoring,
         })
         navigate(`/host/${result.id}`)
       }
@@ -379,6 +385,10 @@ export function AssignQuiz({
             <select value={monitoring} onChange={(event) => setMonitoring(event.target.value as MonitoringMode)}>
               {monitoringModes.map((id) => <option key={id} value={id}>{t(id === 'off' ? 'Off' : id === 'strict' ? 'Strict mode' : 'Monitoring mode')}</option>)}
             </select>
+          </label>}
+          {mode === 'host' && monitoring !== 'off' && <label className="checkbox-label">
+            <input type="checkbox" checked={fullscreenMonitoring} onChange={(event) => setFullscreenMonitoring(event.target.checked)} />
+            {t('Monitor fullscreen where supported')}
           </label>}
           <label>
             {t('Group')}
@@ -481,6 +491,7 @@ export function Preview({
             {t('s ·')} {q.points} {t('points')}
           </p>
           <h3>{q.text || t('Untitled question')}</h3>
+          {q.interaction && <InteractionSolution value={q.interaction} language={q.language} />}
           {q.image && <QuizMedia className="question-image" src={q.image} alt={q.imageAlt || t('Question illustration')} caption={q.caption} />}
           {q.code && <QuestionCode code={q.code} language={q.language} />}
           <div className="answers preview-answers">
@@ -781,6 +792,8 @@ function Editor({ quiz }: { quiz: Quiz }) {
         <button className="button secondary" type="button" onClick={() => {
           const rows = form.questions.map((question) => ({
             question_id: question.id, question: question.text, type: question.type, seconds: question.seconds, points: question.points,
+            interaction_json: question.interaction ? JSON.stringify(question.interaction) : '',
+            topic: question.topic ?? '', tags_json: JSON.stringify(question.tags ?? []), difficulty: question.difficulty ?? '',
             mode: question.mode, shuffle: question.shuffle, language: question.language ?? '', code: question.code,
             image: question.image ?? '', image_alt: question.imageAlt ?? '', caption: question.caption ?? '',
             ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [[`answer_${i + 1}`, question.answers[i]?.text ?? ''],
@@ -893,6 +906,14 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     maxLength={1500}
                   />
                 </label>
+                      <button type="button" className="button secondary" onClick={async () => {
+                  try {
+                    await api('/question-bank', 'POST', [{ course_id: form.course_id, question: q }])
+                    setSync('Saved to Question Bank')
+                    setError('')
+                  } catch (error) { setError((error as Error).message) }
+                }}>{t('Save to Question Bank')}</button>
+          {q.interaction && <InteractiveEditor key={q.id + q.type} question={q} update={update} />}
                 <div className="answers editor-answers">
                   {q.answers.map((a, i) => (
                     <div key={a.id} className={`answer-card answer-${i}`}>
@@ -1024,6 +1045,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     value={q.type}
                     onChange={(e) => update(answerSet(q, e.target.value as Question['type']))}
                   >
+                    {Object.entries(interactiveTitles).map(([key, title]) => <option key={key} value={key}>{t(title)}</option>)}
                     <option value="poll">{t('Fun Poll')}</option>
                     <option value="code">{t('Code Challenge')}</option>
                     <option value="single">{t('Single choice')}</option>
@@ -1083,6 +1105,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                   />{' '}
                   {t('Shuffle answers')}
                 </label>
+                <QuestionMetadata key={q.id} question={q} update={update} />
               </fieldset>
             </aside>
           </>
@@ -1198,6 +1221,9 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
                 const correct = new Set(row.correct?.split('|').map(Number))
                 return {
                   ...newQuestion(),
+                  interaction: row.interaction_json ? JSON.parse(row.interaction_json) : undefined,
+                  topic: row.topic || undefined, tags: row.tags_json ? JSON.parse(row.tags_json) : undefined,
+                  difficulty: row.difficulty || undefined,
                   ...(row.question_id ? { id: row.question_id } : {}),
                   text: row.question,
                   type: row.type || 'single',
@@ -1235,6 +1261,7 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
         }}
       >
         <p>{t('Add questions from a CSV or JSON file. The editor appends them to this quiz.')}</p>
+        <a className="text-button" href="/examples/interactive-questions.json" download>{t('Interactive question examples')}</a>
         <div className="header-actions">
           <button
             type="button"

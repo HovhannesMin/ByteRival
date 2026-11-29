@@ -1861,3 +1861,11 @@ V1.1 is developed and accepted on `feature/visual-gameplay-v1.1`. Verify with di
 - Support scored text, code, image and animated media with stable answer IDs, canonical colors and geometric symbols. Author media with accessible descriptions and captions. Store media durably with scoped reads and guarded imports.
 - Treat Fun Poll votes as noncompetitive. Show aggregate results and separate poll-only completion. Preserve competitive scoring, achievements and eligibility.
 - Verify the previous release upgrade on isolated SQLite and PostgreSQL, complete the local 50-participant mixed-media trial, and retain screenshots and verification results for owner review. Deployment is a separate manual decision.
+
+## V1.3 local Fair Play and interactive learning
+
+- Keep V1.2 rollback references and database snapshots. Run the isolated V1.3 preview and leave production decisions with the owner.
+- Submit single-choice answers immediately and preserve explicit submission for multiple selections and structured questions. The server owns the deadline, first accepted submission and reveal.
+- Provide portable, safely rendered Code Puzzle, Type the Answer and Match the Pairs formats. All three use established competitive scoring without partial points.
+- Keep Fair Play activity private to lecturers and separate from grading. Model visibility, window focus and network interruptions as distinct signals. Scope copy deterrence and treat incomplete intervals as unknown.
+- Preserve immutable quiz versions when copying from the Question Bank. Show source revisions, eligible and submitted denominators, and separate poll analytics.

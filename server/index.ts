@@ -86,6 +86,7 @@ const identity = async (cookie: string | undefined, room: string, role: 'host' |
 }
 
 const connections = new Map<string, Set<string>>()
+const integrityBudget = new Map<string, { start: number; count: number }>()
 function onlinePlayers(room: string) {
   const players = new Set<string>()
   for (const id of connections.get(room) ?? []) {
@@ -190,30 +191,39 @@ io.on('connection', (socket) => {
       }
       if (++attempts > 25) throw new Problem(429, 'Too many requests. Wait a moment.')
       const answer = body(
-        z.object({ question: identifiers, selected: z.array(identifiers).min(1).max(6) }),
+        z.object({ question: identifiers, selected: z.array(z.string().max(500)).min(1).max(8), retry: z.boolean().optional() }),
         input,
       )
-      await games.answer(room, raw, answer.question, answer.selected)
+      await games.answer(room, raw, answer.question, answer.selected, answer.retry)
       ack({ ok: true })
       broadcast(room)
     } catch (error) {
       ack({ ok: false, error: errorMessage(error) })
     }
   })
-  let lastSignal = 0
-  socket.on('room:integrity', (payload: unknown) => {
-    if (!rawPlayerToken || Date.now() - lastSignal < 200) return
-    const event = z.enum(clientIntegrityKinds).safeParse(payload)
-    if (!event.success) return
-    lastSignal = Date.now()
-    void observe(room, rawPlayerToken, event.data).catch(() => {})
+  let signalBudget = { start: 0, count: 0 }
+  socket.on('room:integrity', (payload: unknown, respond: unknown) => {
+    const ack = typeof respond === 'function' ? respond as (value: boolean) => void : () => {}
+    if (!rawPlayerToken) return ack(false)
+    const event = z.object({ kind: z.enum(clientIntegrityKinds), id: z.string().regex(/^[a-f0-9-]{24,36}$/),
+      question: z.number().int().min(-1).max(10_000).optional(), delayed: z.boolean().optional() }).safeParse(payload)
+    if (!event.success) return ack(false)
+    const now = Date.now()
+    let budget = integrityBudget.get(room)
+    if (!budget || now - budget.start >= 10_000) { budget = { start: now, count: 0 }; integrityBudget.set(room, budget) }
+    if (now - signalBudget.start >= 10_000) signalBudget = { start: now, count: 0 }
+    if (budget.count >= 800 || signalBudget.count >= 48) return ack(false)
+    budget.count++
+    signalBudget.count++
+    const { kind, id, question, delayed } = event.data
+    void observe(room, rawPlayerToken, kind, id, question, delayed).then(ack, () => ack(false))
   })
   socket.on('disconnect', () => {
     const sockets = connections.get(room)
     sockets?.delete(socket.id)
     if (rawPlayerToken && !onlinePlayers(room).has(socket.data.player))
       void observe(room, rawPlayerToken, 'disconnected').catch(() => {})
-    if (!sockets?.size) connections.delete(room)
+    if (!sockets?.size) { connections.delete(room); integrityBudget.delete(room) }
     else queueMicrotask(() => broadcast(room))
   })
 })

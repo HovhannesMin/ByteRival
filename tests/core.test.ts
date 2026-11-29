@@ -290,11 +290,11 @@ describe('persistent multiplayer', () => {
       record(game.id, player.raw, 'hidden'), record(game.id, player.raw, 'blur'),
       record(game.id, 'wrong-token', 'hidden'),
     ])
-    await record(game.id, player.raw, 'focused')
+    await record(game.id, player.raw, 'visible')
     await reviewIntegrity(db, game.id, 'teacher', person.id, 'technical', 'A test interruption')
     const report = await integrityReport(db, game.id, 'teacher', new Set([person.id]))
     expect(report.rows[0]).toMatchObject({ status: 'Returned', exits: 1, connected: true, review: { label: 'technical' } })
-    expect(report.rows[0].events.map((event) => event.kind)).toEqual(['connected', 'hidden', 'focused'])
+    expect(report.rows[0].events.map((event) => event.kind)).toEqual(['connected', 'hidden', 'blur', 'visible'])
     expect((await engine.state((await engine.game(game.id))!, { role: 'student', id: person.id }, new Set())))
       .not.toHaveProperty('events')
     await expect(integrityReport(db, game.id, 'other-teacher', new Set())).rejects.toThrow('Room not found')
@@ -303,7 +303,27 @@ describe('persistent multiplayer', () => {
     const off = await engine.create('teacher', 'assignment', true, false, 'minimal', 'off')
     const noTelemetry = await engine.join({ pin: off.pin, code: 'CODE-1' })
     await record(off.id, noTelemetry.raw, 'connected')
-    expect(await db.all('SELECT id FROM integrity_events WHERE game_id=?', off.id)).toEqual([])
+    expect(await db.all('SELECT id FROM fair_play_events WHERE game_id=?', off.id)).toEqual([])
+  })
+
+  it('marks delayed visibility intervals as incomplete and keeps focus and clipboard categories separate', async () => {
+    const { db, engine, clock } = await fixture()
+    const record = integrityRecorder(db)
+    const game = await engine.create('teacher', 'assignment', true, false, 'space', 'monitoring', true)
+    const player = await engine.join({ pin: game.pin, code: 'CODE-1' })
+    await engine.action(game.id, 'teacher', 'start')
+    clock.now += 101
+    await engine.advance()
+    const event = randomUUID()
+    await record(game.id, player.raw, 'hidden', event, 0, true)
+    await record(game.id, player.raw, 'hidden', event, 0, true)
+    await record(game.id, player.raw, 'blur')
+    await record(game.id, player.raw, 'focused')
+    await record(game.id, player.raw, 'visible')
+    await record(game.id, player.raw, 'copy')
+    expect(await record(game.id, player.raw, 'context-menu')).toBe(false)
+    const { rows } = await integrityReport(db, game.id, 'teacher', new Set())
+    expect(rows[0]).toMatchObject({ exits: 1, awayMs: 0, incomplete: 1, copies: 1, visible: true })
   })
 
   it('uses answer ingress time through a blocked lane and accepts one concurrent submission per player', async () => {
@@ -501,4 +521,77 @@ it('rolls back both an inner write and its enclosing batch when seeding fails', 
   expect((await db.one<{ title: string }>('SELECT title FROM courses WHERE id=?', 'course'))?.title).toBe(
     'Course',
   )
+})
+
+describe('V1.3 interactive questions', () => {
+  const puzzle: Question = { ...question, id: 'puzzle', type: 'puzzle', answers: [], mode: 'accuracy',
+    interaction: { kind: 'puzzle', items: [{ id: 'aa', text: 'x++;' }, { id: 'bb', text: 'x++;' }, { id: 'cc', text: 'return x;' }],
+      sequences: [['aa', 'bb', 'cc'], ['bb', 'aa', 'cc']] } }
+  const typed: Question = { ...question, id: 'typed', type: 'typed', answers: [], mode: 'accuracy',
+    interaction: { kind: 'typed', accepted: ['1101', 'é', 'Հայերեն', ' &x'], caseSensitive: true, collapseSpaces: false } }
+  const match: Question = { ...question, id: 'match', type: 'match', answers: [],
+    interaction: { kind: 'match', left: [{ id: 'l1', text: 'int' }, { id: 'l2', text: 'char' }],
+      right: [{ id: 'r1', text: 'integer' }, { id: 'r2', text: 'character' }], pairs: [['l1', 'r1'], ['l2', 'r2']] } }
+  it('validates puzzle permutations, preserves typing semantics and rejects invalid matching submissions', () => {
+    expect(scoreAnswer(puzzle, ['bb', 'aa', 'cc'], 0)).toEqual({ points: 1000, correct: true })
+    expect(scoreAnswer(puzzle, ['cc', 'bb', 'aa'], 0).correct).toBe(false)
+    expect(() => scoreAnswer(puzzle, ['aa', 'aa', 'cc'], 0)).toThrow()
+    for (const variant of [' 1101 ', 'e\u0301', 'Հայերեն', '&x']) expect(scoreAnswer(typed, [variant], 0).correct).toBe(true)
+    for (const variant of ['001101', 'É', 'հայերեն', 'x', '& x']) expect(scoreAnswer(typed, [variant], 0).correct).toBe(false)
+    expect(() => scoreAnswer(typed, ['x'.repeat(501)], 0)).toThrow()
+    expect(scoreAnswer(match, ['l2:r2', 'l1:r1'], 0).correct).toBe(true)
+    expect(scoreAnswer(match, ['l1:r2', 'l2:r1'], 0).points).toBe(0)
+    expect(() => scoreAnswer(match, ['l1:r1', 'l2:r1'], 0)).toThrow()
+    expect(() => scoreAnswer(match, ['l1:r1'], 0)).toThrow()
+  })
+  it('keeps structured solutions private and retries the exact committed answer after question lock', async () => {
+    const { db, engine, clock } = await fixture()
+    await db.run('UPDATE quizzes SET questions=? WHERE id=?', JSON.stringify([typed, puzzle, match]), 'quiz')
+    const game = await engine.create('teacher', 'assignment', true, false)
+    const player = await engine.join({ pin: game.pin, code: 'CODE-1' })
+    const person = (await engine.participants(game.id))[0]
+    await engine.action(game.id, 'teacher', 'start')
+    clock.now += 101
+    await engine.advance()
+    const state = () => engine.game(game.id).then((g) => engine.state(g!, { role: 'student', id: person.id }, new Set()))
+    expect((await state()).question?.interaction).toEqual({ kind: 'typed' })
+    expect((await state()).reveal).toBeUndefined()
+    await engine.answer(game.id, player.raw, 'typed', ['1101'])
+    await expect(engine.answer(game.id, player.raw, 'typed', ['1101'], true)).resolves.toBeUndefined()
+    await expect(engine.answer(game.id, player.raw, 'typed', ['001101'], true)).rejects.toThrow()
+    expect((await state()).me?.selected).toEqual(['1101'])
+    await engine.action(game.id, 'teacher', 'reveal')
+    expect((await state()).reveal?.interaction).toEqual(typed.interaction)
+    expect(await db.all('SELECT selected FROM answers WHERE game_id=?', game.id)).toHaveLength(1)
+  })
+  it('scopes bank copies, keeps snapshots independent and computes weighted historical counts', async () => {
+    const { db, engine, clock } = await fixture()
+    const { bankList, writeBank, applyBank } = await import('../server/question-bank')
+    const { questionAnalytics } = await import('../server/question-analytics')
+    const entry = await writeBank(db, 'teacher', { question: { ...typed, topic: 'Binary', tags: ['binary', 'c'], difficulty: 'easy' }, course_id: 'course' })
+    expect((await bankList(db, 'teacher', { archived: '0', sort: 'updated', page: 1, tag: 'C', topic: 'Binary' })).rows).toHaveLength(1)
+    expect((await bankList(db, 'other-teacher', { archived: '0', sort: 'updated', page: 1 })).rows).toEqual([])
+    await expect(applyBank(db, 'other-teacher', [entry.id], { course: 'other-course', title: 'Unauthorized' })).rejects.toThrow()
+    const copy = await applyBank(db, 'teacher', [entry.id], { course: 'course', title: 'Independent copy' })
+    await expect(applyBank(db, 'teacher', [entry.id], { quiz: copy.id })).rejects.toThrow(/already contains/)
+    await writeBank(db, 'teacher', { question: { ...entry.question, text: 'Revised prompt' }, revision: 1 }, entry.id)
+    const draft = await db.one<{ questions: string }>('SELECT questions FROM quizzes WHERE id=?', copy.id)
+    const [copied]: Question[] = JSON.parse(draft!.questions)
+    expect(copied.source).toEqual({ id: entry.id, revision: 1 })
+    expect(copied.text).toBe(typed.text)
+    await db.run('UPDATE quizzes SET questions=? WHERE id=?', draft!.questions, 'quiz')
+    const game = await engine.create('teacher', 'assignment', true, false)
+    const first = await engine.join({ pin: game.pin, code: 'CODE-1' })
+    await engine.join({ pin: game.pin, code: 'CODE-2' })
+    await engine.join({ pin: game.pin, code: 'CODE-3' })
+    await engine.action(game.id, 'teacher', 'start')
+    clock.now += 101
+    await engine.advance()
+    await engine.answer(game.id, first.raw, copied.id, ['1101'])
+    await complete(engine, game.id)
+    const analytics = await questionAnalytics(db, 'teacher', { topic: 'Binary' })
+    expect(analytics.total).toMatchObject({ eligible: 3, submitted: 1, correct: 1, incorrect: 0, unanswered: 2, ranked: 1 })
+    expect(analytics.topics).toMatchObject([{ topic: 'Binary', correct: 1, eligible: 3, questions: 1 }])
+    expect((await questionAnalytics(db, 'other-teacher', {})).rows).toEqual([])
+  })
 })

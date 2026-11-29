@@ -1,3 +1,5 @@
+import { applyBank, bankEntry, bankFilter, bankInput, bankList, writeBank } from './question-bank'
+import { questionAnalytics, analyticsFilter } from './question-analytics'
 import { characterIsSelectable } from '../shared/characters'
 import { importMedia, maxMediaBytes, mediaTypes, storeMedia } from './media-import'
 import express, { type Request, type Response } from 'express'
@@ -30,6 +32,7 @@ import {
   preferencesSchema,
   quizIssue,
   quizSchema,
+  questionAssets,
   shortColor,
   textField,
   type Lecturer,
@@ -726,6 +729,51 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     res.json({ ok: true })
   })
+  staff.get('/question-bank', async (req, res) => {
+    res.json(await bankList(db, owner(res), body(bankFilter, req.query)))
+  })
+  staff.post('/question-bank/apply', async (req, res) => {
+    const input = body(z.object({ ids: z.array(identifiers).min(1).max(100),
+      quiz: identifiers.optional(), course: identifiers.optional(), title: textField().optional(),
+    }).refine((input) => new Set(input.ids).size === input.ids.length && Boolean(input.quiz || (input.course && input.title))), req.body)
+    res.status(201).json(await applyBank(db, owner(res), input.ids, input))
+  })
+  staff.post('/question-bank', async (req, res) => {
+    const input = body(z.array(bankInput).min(1).max(100), req.body)
+    const staffId = owner(res)
+    const rows = await db.transaction(async () => {
+      for (const row of input) {
+        if (row.course_id) await getCourse(db, staffId, row.course_id)
+        await validAssets(db, staffId, questionAssets(row.question))
+        const issue = quizIssue({ questions: [row.question] })
+        if (issue) throw new Problem(422, issue)
+      }
+      const saved = []
+      for (const row of input) saved.push(await writeBank(db, staffId, row))
+      return saved
+    })
+    res.status(201).json(rows)
+  })
+  staff.put('/question-bank/:id', async (req, res) => {
+    const input = body(bankInput, req.body)
+    const staffId = owner(res)
+    if (input.course_id) await getCourse(db, staffId, input.course_id)
+    await validAssets(db, staffId, questionAssets(input.question))
+    const issue = quizIssue({ questions: [input.question] })
+    if (issue) throw new Problem(422, issue)
+    res.json(await writeBank(db, staffId, input, req.params.id))
+  })
+  staff.patch('/question-bank/:id/archive', async (req, res) => {
+    await bankEntry(db, owner(res), req.params.id)
+    const input = body(z.object({ archived: z.boolean() }), req.body)
+    await db.run('UPDATE question_bank SET archived=?,updated=? WHERE owner=? AND id=?',
+      Number(input.archived), Date.now(), owner(res), req.params.id)
+    res.json(await bankEntry(db, owner(res), req.params.id))
+  })
+  staff.get('/question-analytics', async (req, res) => {
+    res.json(await questionAnalytics(db, owner(res), body(analyticsFilter, req.query)))
+  })
+
   staff.get('/quizzes', async (_req, res) => {
     res.json((await quizzes(db, owner(res))))
   })
@@ -735,7 +783,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       throw new Problem(409, 'Choose an active course.')
     await validAssets(db, owner(res), [
       input.cover,
-      ...input.questions.flatMap((q) => [q.image, ...q.answers.map((a) => a.image)]),
+      ...input.questions.flatMap(questionAssets),
     ])
     const group = input.group_id ? (await getGroup(db, owner(res), input.group_id)) : undefined
     if (group && (group.archived || group.closed))
@@ -770,7 +818,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       throw new Problem(409, 'Restore this quiz and choose an active course.')
     await validAssets(db, owner(res), [
       input.cover,
-      ...input.questions.flatMap((q) => [q.image, ...q.answers.map((a) => a.image)]),
+      ...input.questions.flatMap(questionAssets),
     ])
     const status = quiz.status === 'published' && !quizIssue(input) ? 'published' : 'draft'
     await db.run(
@@ -860,14 +908,14 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         ranked: z.boolean().default(true),
         guests: z.boolean().default(false),
         arenaTheme: z.enum(arenaThemeIds).optional(),
-        monitoring: z.enum(monitoringModes).default('monitoring'),
+        monitoring: z.enum(monitoringModes).default('monitoring'), fullscreenMonitoring: z.boolean().optional(),
       }),
       req.body,
     )
     const teacher = lecturer(res.locals.user as LecturerRow)
     const result = await db.transaction(async () => {
       const room = await games.create(teacher.id, input.assignment_id, input.ranked, input.guests,
-        input.arenaTheme ?? teacher.preferences.arenaTheme, input.monitoring)
+        input.arenaTheme ?? teacher.preferences.arenaTheme, input.monitoring, input.fullscreenMonitoring)
       if (input.arenaTheme && input.arenaTheme !== teacher.preferences.arenaTheme) {
         await db.run('UPDATE lecturers SET preferences=? WHERE id=?',
           JSON.stringify({ ...teacher.preferences, arenaTheme: input.arenaTheme }), teacher.id)
@@ -1052,7 +1100,7 @@ export async function media(db: DB, games: GameEngine, req: Request, res: Respon
       const questions = quizSchema.shape.questions.parse(JSON.parse(game.questions))
       allowed = questions
         .slice(0, game.phase === 'QUESTION_INTRO' ? game.question_index : game.question_index + 1)
-        .some((q) => q.image === reference || q.answers.some((option) => option.image === reference))
+        .some((q) => questionAssets(q).includes(reference))
       if (allowed) break
     }
     if (!allowed) throw new Problem(404, 'Image unavailable.')
