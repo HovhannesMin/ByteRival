@@ -6,7 +6,8 @@ Updated 2026-11-30.
 
 - Renamed the local checkout to `/Users/hovo/Desktop/Auriqade` and restarted the existing SQLite preview. Verified the previous Git revision, branch, working-tree state, original preview file, configuration, and backup directory.
 - Renamed the existing GitHub repository to `HovhannesMin/auriqade`. Verified the repository identity, original default-branch commit, GitHub redirect, and local access via the updated `origin`.
-- The database and Render service still need the coordinated backup, restore and provider verification in the production runbook.
+- Verified the encrypted-disk production backup in a private local folder and restored it into a separate local database. Checksums and fingerprints matched for all 23 tables, 49 indexes, 221 constraints and 10 migrations. The PostgreSQL 18 client generated the backup and restored it as a SQL stream on the isolated PostgreSQL 19 server.
+- Integrated the history of the current GitHub main branch locally. It added no source changes to the tested release. Render access and the new public address are needed for the coordinated cutover.
 
 ## Student question copy protection
 
