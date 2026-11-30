@@ -1869,3 +1869,7 @@ V1.1 is developed and accepted on `feature/visual-gameplay-v1.1`. Verify with di
 - Provide portable, safely rendered Code Puzzle, Type the Answer and Match the Pairs formats. All three use established competitive scoring without partial points.
 - Keep Fair Play activity private to lecturers and separate from grading. Model visibility, window focus and network interruptions as distinct signals. Scope copy deterrence and treat incomplete intervals as unknown.
 - Preserve immutable quiz versions when copying from the Question Bank. Show source revisions, eligible and submitted denominators, and separate poll analytics.
+
+## Auriqade local visual release
+
+The Auriqade release applies the owner-approved Neural Network identity and Aurora Experience to the V1.3 application. Its visual acceptance criteria are original brand assets, System/Light/Dark, bilingual and responsive classroom workflows, and preserved character artwork. Existing functional criteria continue to apply to gameplay, authentication, privacy, data and historical results. [Local review](AURIQADE_LOCAL.md) and [controlled release](docs/PRODUCTION_RELEASE.md) record verification and the owner approval gate.

@@ -1,6 +1,11 @@
 # Architecture
 
-QuizArena is a modular Node and Express application. Vite builds a split React client, Socket.IO carries room state, and the async storage layer supports local SQLite and production PostgreSQL. The development proxy keeps the API, media and sockets on the same browser origin. A production process serves the prebuilt client alongside the API.
+Auriqade is a modular Node and Express application. Vite builds a split React client, Socket.IO carries room state, and the async storage layer supports local SQLite and production PostgreSQL. The development proxy keeps the API, media and sockets on the same browser origin. A production process serves the prebuilt client alongside the API.
+
+## Aurora Experience
+
+The Auriqade UI uses bundled brand vectors, themed role-based surfaces and a shared CSS palette. A small same-origin startup script applies the system or saved browser preference before rendering. The interface theme is independent of the six persisted room themes. Existing lecturer audio and motion preferences, room palettes, character mappings, QR paths and session identities remain compatible. The rebrand uses the existing data adapters without a migration. The fictional review launcher explicitly uses its own SQLite file.
+
 
 ## Authority and identity
 
@@ -33,7 +38,7 @@ The production path, SQLite backup and restore procedures, and the PostgreSQL po
 
 ## Functional and topic references
 
-The PIN lobby, host controls and podium flow drew on Kahoot’s public support material. The six course categories and their links come from the Academy course pages. QuizArena includes original local course covers, branding, avatar art and synthesized sounds. [Kahoot live hosting](https://support.kahoot.com/hc/en-us/articles/360039422694-How-to-host-a-live-kahoot), [Kahoot live game tips](https://support.kahoot.com/hc/en-us/articles/360039900153-Tips-for-hosting-a-live-game), [Picsart Academy AI Modern Software Developer](https://picsartacademy.am/en/courses/modern-ai-software-developer)
+The PIN lobby, host controls and podium flow drew on Kahoot’s public support material. The six course categories and their links come from the Academy course pages. Auriqade includes original local course covers, branding, avatar art and synthesized sounds. [Kahoot live hosting](https://support.kahoot.com/hc/en-us/articles/360039422694-How-to-host-a-live-kahoot), [Kahoot live game tips](https://support.kahoot.com/hc/en-us/articles/360039900153-Tips-for-hosting-a-live-game), [Picsart Academy AI Modern Software Developer](https://picsartacademy.am/en/courses/modern-ai-software-developer)
 
 ## V1.1 classroom experience
 

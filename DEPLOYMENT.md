@@ -1,6 +1,8 @@
-# Deploy QuizArena on Render Free
+# Deploy Auriqade on Render Free
 
-QuizArena runs as a single Node web service. It serves the React frontend, REST API, and Socket.IO from one HTTPS origin. Neon stores quiz history, scores, and uploaded images.
+Auriqade runs as a single Node web service. It serves the React frontend, REST API, and Socket.IO from one HTTPS origin. Neon stores quiz history, scores, and uploaded images.
+
+For this release, follow the [controlled release and rollback runbook](docs/PRODUCTION_RELEASE.md) after owner approval. The original deployment resource names still identify the existing services.
 
 ## Prepare the database and lecturer login
 
@@ -44,7 +46,7 @@ Under **Environment Variables**, enter:
 
 As an alternative to the manual form, use **New → Blueprint** and select the repository. The included `render.yaml` prompts for the Neon URL and schema.
 
-Render supplies `PORT` and the HTTPS origin through `RENDER_EXTERNAL_URL`. QuizArena binds to `0.0.0.0`, applies required schema migrations, and starts serving traffic. Set `PUBLIC_ORIGIN` only if using a custom HTTPS domain, with no trailing slash.
+Render supplies `PORT` and the HTTPS origin through `RENDER_EXTERNAL_URL`. Auriqade binds to `0.0.0.0`, applies required schema migrations, and starts serving traffic. Set `PUBLIC_ORIGIN` only if using a custom HTTPS domain, with no trailing slash.
 
 ## Open and verify the public URL
 

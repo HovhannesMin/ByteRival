@@ -1,6 +1,15 @@
-# QuizArena progress
+# Auriqade progress
 
-Updated 2026-11-29.
+Updated 2026-11-30.
+
+## Auriqade local rebrand
+
+- Verified the approved V1.3 baseline at `0637ffd381b52511f5c3169c4b3038941af2f2a7` and created the pre-rebrand branch and tag.
+- Implemented the original Neural Network identity and Aurora Experience, with a self-hosted Armenian font, system/light/dark appearance and a proportionate 16–20 px type scale. Existing character art and identifiers are preserved.
+- Verified the two classroom browser workflows on both isolated SQLite and PostgreSQL, including ten English and Armenian viewport widths, control spacing, historical results and cumulative standings. Node 24 type checking, lint, 29 regression tests and the production build passed.
+- On local SQLite, 50 and 60 fictional students completed ten questions each, with 500 and 600 accepted answers, 22 ms p95 and zero unexpected disconnects. Render capacity remains unverified.
+- All 23 table definitions and data fingerprints matched after opening equivalent isolated historical fixtures with the rebrand. No rebrand migration was added. The temporary preview uses only `data/auriqade-rebrand-preview.sqlite`.
+- See the [local review](AURIQADE_LOCAL.md), [brand guide](docs/BRAND.md), and [approved-release runbook](docs/PRODUCTION_RELEASE.md). Production actions remain at the owner review gate.
 
 ## V1.3 local preview
 

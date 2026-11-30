@@ -1,4 +1,4 @@
-# QuizArena multiplayer load tests
+# Auriqade multiplayer load tests
 
 Run this only against a dedicated staging deployment. Each tier creates a fictional lecturer, group, roster, and ranked quiz. The runner sends one bounded join wave and ten answer bursts, rejects duplicate submissions, reconnects ten percent of the students before and after answering, and verifies every answer and result in PostgreSQL. It also checks the revealed answer counts, player and host leaderboards, and cumulative scores.
 

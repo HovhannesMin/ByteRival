@@ -1,6 +1,8 @@
-# QuizArena
+# Auriqade
 
-QuizArena runs private classroom quizzes with separate courses, group rosters, historical reports, and cumulative ranked standings. It is an independent lecturer workspace. Course names and links point to their official Academy pages.
+Auriqade runs private classroom quizzes with separate courses, group rosters, historical reports, and cumulative ranked standings. It is an independent lecturer workspace. Course names and links point to their official Academy pages.
+
+Use the [Auriqade local review](AURIQADE_LOCAL.md), [brand guidelines](docs/BRAND.md), and [controlled release runbook](docs/PRODUCTION_RELEASE.md) for this release.
 
 ## Start on your Mac
 
