@@ -8,6 +8,7 @@ type Signal = { kind: IntegrityKind; digest: string; observed: number; id: strin
 type Room = { monitoring: MonitoringMode; phase: string; question_index: number; completed: number | null; fullscreen_monitoring: number }
 const terminal = ['FINAL_PODIUM', 'COMPLETED', 'CANCELLED']
 const connections = ['connected', 'disconnected']
+const questionScreens = ['QUESTION_ACTIVE', 'QUESTION_CLOSED', 'ANSWER_REVEAL']
 const maxEvents = 768
 
 function summarize(events: Event[]) {
@@ -82,10 +83,12 @@ export function integrityRecorder(db: DB) {
       const events = grouped.get(player) ?? []
       if (events.some((event) => event.id === signal.id)) { outcomes[index] = { value: true }; continue }
       const fullscreen = signal.kind.startsWith('fullscreen-')
+      const action = ['copy', 'cut', 'context-menu'].includes(signal.kind)
       if (fullscreen && !room.fullscreen_monitoring) continue
       if (signal.kind === 'context-menu' && room.monitoring !== 'strict') continue
       if (signal.question !== undefined && (signal.question < 0 || signal.question > room.question_index)) continue
-      if (!connections.includes(signal.kind) && !fullscreen && signal.kind !== 'visible' && room.phase !== 'QUESTION_ACTIVE') continue
+      if (action && !questionScreens.includes(room.phase)) continue
+      if (!action && !connections.includes(signal.kind) && !fullscreen && signal.kind !== 'visible' && room.phase !== 'QUESTION_ACTIVE') continue
       if (signal.question !== undefined && signal.question !== room.question_index && signal.kind !== 'visible') continue
       if (events.length >= maxEvents || events.filter((event) => event.observed > signal.observed - 10_000).length >= 48) continue
       const kind: IntegrityKind = signal.delayed && signal.kind === 'hidden' ? 'hidden-delayed'
@@ -95,7 +98,6 @@ export function integrityRecorder(db: DB) {
         : ['fullscreen-enter', 'fullscreen-exit'].includes(signal.kind) ? ['fullscreen-enter', 'fullscreen-exit']
         : connections.includes(signal.kind) ? connections : [signal.kind]
       const previous = events.findLast((event) => family.includes(event.kind))
-      const action = ['copy', 'cut', 'context-menu'].includes(signal.kind)
       if (previous?.kind.replace('-delayed', '') === signal.kind && (!action || signal.observed - previous.observed < 350)) {
         outcomes[index] = { value: true }
         continue

@@ -535,7 +535,7 @@ function QuestionScene({
   const closed = state.phase === 'QUESTION_CLOSED'
   const poll = state.question?.type === 'poll'
   return (
-    <section className="question-scene" data-quiz-content data-copy-protected={!host && state.monitoring === 'strict' && state.phase === 'QUESTION_ACTIVE'} key={state.question?.id}>
+    <section className="question-scene" data-quiz-content data-copy-protected={!host} key={state.question?.id}>
       <div className="question-meta">
         <span>
           {t('Question')} {state.index + 1} {t('of')} {state.total}
@@ -724,7 +724,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   const { id = '' } = useParams()
   const { state, connection, error, offset, socket } = useRoom(id, role)
   const host = role === 'host'
-  const { warning, dismiss } = useFocusSignals(socket, host ? 'off' : state?.monitoring ?? 'off', state?.phase ?? '', state?.index ?? -1, Boolean(state?.fullscreenMonitoring), id)
+  const { warning, dismiss } = useFocusSignals(socket, host ? 'off' : state?.monitoring ?? 'off', state?.phase ?? '', state?.index ?? -1, Boolean(state?.fullscreenMonitoring), id, !host)
   const [prefs, setPrefs] = useState<Preferences>(
     host ? defaultPreferences : { ...defaultPreferences, effects: 0 },
   )
@@ -976,7 +976,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         {!host && state?.phase === 'LOBBY' && state.monitoring && state.monitoring !== 'off' &&
           <aside className="hint-panel">
             <ShieldCheck size={18} /> {t('Quiz-page focus changes are recorded during questions. They do not change your score.')}
-            {state.monitoring === 'strict' && <span>{t('Copying quiz content is disabled during this session.')}</span>}
+            <span>{t('Copy attempts on question screens are recorded.')}</span>
             {state.fullscreenMonitoring && document.fullscreenEnabled && <button type="button" className="button translucent" onClick={fullscreen}>{t('Enter fullscreen')}</button>}
           </aside>}
         {!host && state && !ended && warning && <aside className="fair-play-warning" role="status">
@@ -986,7 +986,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
             <p>{t('Your quiz page became hidden, and this activity has been recorded.')}</p>
             <p>{t('Please stay on the quiz page. Repeated activity may be reviewed by your lecturer.')}</p>
             <small>{t('Page departures on this device: {0}', warning.exits)}</small>
-          </> : <p>{t(warning.kind === 'copy' ? 'Copying quiz content is disabled during this session.'
+          </> : <p>{t(warning.kind === 'copy' ? 'Copying questions and answer choices is disabled on this screen.'
             : 'Fullscreen mode was exited. Please return to fullscreen if your device supports it.')}</p>}</div>
           {warning.kind === 'fullscreen' && document.fullscreenEnabled && <button type="button" className="button translucent" onClick={fullscreen}>{t('Enter fullscreen')}</button>}
           <button type="button" className="button translucent" onClick={dismiss}>{t('Dismiss')}</button>

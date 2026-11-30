@@ -2,6 +2,11 @@
 
 Updated 2026-11-30.
 
+## Student question copy protection
+
+- Scoped copy blocking to the student question panel through answer reveal, including the default Monitoring mode. Typed-answer inputs, lecturer views, and other pages support clipboard use.
+- With monitoring enabled, blocked copy and cut attempts are recorded in the private integrity timeline with the question number. Off still blocks copying quiz content and collects no Fair Play events.
+
 ## Auriqade local rebrand
 
 - Verified the approved V1.3 baseline at `0637ffd381b52511f5c3169c4b3038941af2f2a7` and created the pre-rebrand branch and tag.

@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { io, type Socket } from 'socket.io-client'
 import { animatedFixture } from '../scripts/media-fixture'
+import type { IntegrityReport } from '../shared/integrity'
 import {
   scoreAnswer,
   type Dashboard,
@@ -395,6 +396,8 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await expect(host.getByText('5 connected')).toBeVisible()
     await expect(pages[0].locator('main')).toHaveAttribute('data-arena-theme', 'space')
     await expect(pages[0].getByText(/focus changes are recorded/)).toBeVisible()
+    expect(await pages[0].getByRole('heading', { name: 'Waiting for the lecturer' }).evaluate((el) =>
+      el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))).toBe(true)
 
     await expect(host.getByText('LAN Player')).toBeVisible()
     const repeatedNickname = await pages[0].request.post(`${lanOrigin}/api/join`, {
@@ -427,6 +430,25 @@ test('one lecturer and five students complete a persistent ranked game', async (
       pages.map((page) => expect(page.getByRole('heading', { name: questionText })).toBeVisible()),
     )
     await expect.poll(() => finalHostState?.phase).toBe('QUESTION_ACTIVE')
+    const attemptKinds = async () => {
+      const report = await read<IntegrityReport>(teacher.request, `/integrity/${game}`)
+      expect(report.mode).toBe('monitoring')
+      return report.rows.find((row) => row.name === 'Player One')?.events
+        .filter((event) => event.question_index === 0 && (event.kind === 'copy' || event.kind === 'cut'))
+        .map((event) => event.kind)
+    }
+    expect(await host.getByRole('heading', { name: questionText }).evaluate((el) =>
+      el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))).toBe(true)
+    expect(await pages[0].getByRole('button', { name: correct, exact: true }).evaluate((el) =>
+      el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))).toBe(false)
+    await pages[0].evaluate(() => {
+      window.getSelection()?.removeAllRanges()
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    })
+    await pages[0].keyboard.press('Control+x')
+    await expect(pages[0].getByText('Copying questions and answer choices is disabled on this screen.')).toBeVisible()
+    await expect.poll(attemptKinds).toEqual(['copy', 'cut'])
+    await pages[0].getByRole('button', { name: 'Dismiss', exact: true }).click()
     await expect(pages[0].getByRole('img', { name: 'Alternating black and white pixels' })).toBeVisible()
     expect(await pages[0].locator('.question-scene').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
     expect((await pages[0].request.get(origin + mediaUrl)).headers()['content-type']).toBe('image/gif')
@@ -469,6 +491,10 @@ test('one lecturer and five students complete a persistent ranked game', async (
     }))
     await expect(host.getByRole('button', { name: 'Show Top 3' })).toBeVisible()
     await expect(host.getByText('Correct', { exact: true })).toBeVisible()
+    await expect(pages[0].locator('.answer-correct')).toBeVisible()
+    expect(await pages[0].locator('.answer-correct').evaluate((el) =>
+      el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))).toBe(false)
+    await expect.poll(attemptKinds).toEqual(['copy', 'cut', 'copy'])
     await host.screenshot({ path: testInfo.outputPath('reveal.png') })
     await host.getByRole('button', { name: 'Show Top 3' }).click()
     await expect(host.getByRole('heading', { name: 'Live Top 3' })).toBeVisible()
@@ -706,11 +732,16 @@ test('one lecturer and five students complete a persistent ranked game', async (
     }
     await write(teacher.request, `/quizzes/${quizId}`, { ...saved, questions: [poll] }, 'PUT')
     const rankingsBeforePoll = await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)
-    const pollRoom = await write<{ id: string; pin: string }>(teacher.request, '/games', { assignment_id: replayAssignment.id })
+    const pollRoom = await write<{ id: string; pin: string }>(teacher.request, '/games', { assignment_id: replayAssignment.id, monitoring: 'off' })
     await host.goto(`${origin}/host/${pollRoom.id}`)
     await joinVerifiedStudent(pages[0], pollRoom.pin, codes[0])
     await host.getByRole('button', { name: 'Start game' }).click()
-    await pages[0].getByRole('button', { name: 'Study in pairs', exact: true }).click()
+    const vote = pages[0].getByRole('button', { name: 'Study in pairs', exact: true })
+    await expect(vote).toBeVisible()
+    expect(await vote.evaluate((el) =>
+      el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))).toBe(false)
+    expect(await read<IntegrityReport>(teacher.request, `/integrity/${pollRoom.id}`)).toMatchObject({ mode: 'off', rows: [] })
+    await vote.click()
     await expect(host.getByText(/100%.*Most popular/)).toBeVisible()
     await expect(pages[0].getByText('1 vote submitted')).toBeVisible()
     await host.screenshot({ path: testInfo.outputPath('fun-poll-results.png') })
@@ -803,7 +834,7 @@ test('interactive gameplay, private fair play, bank and analytics', async ({ bro
         const blocked = await student.locator('[data-quiz-content] h1').evaluate((node) =>
           !node.dispatchEvent(new Event('copy', { bubbles: true, cancelable: true })))
         expect(blocked).toBe(true)
-        await expect(student.getByText('Copying quiz content is disabled during this session.')).toBeVisible()
+        await expect(student.getByText('Copying questions and answer choices is disabled on this screen.')).toBeVisible()
         await student.screenshot({ path: output('copy-protection-mobile'), fullPage: true })
         await student.evaluate(() => {
           Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: document.documentElement })

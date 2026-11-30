@@ -17,12 +17,11 @@ const label = {
   'hidden-delayed': 'Page hidden (reported later)', 'visible-delayed': 'Page visible (reported later)',
 } satisfies Record<IntegrityKind, string>
 
-export function useFocusSignals(socket: RefObject<Socket | null>, mode: MonitoringMode, phase: string, question: number, fullscreen: boolean, room: string) {
+export function useFocusSignals(socket: RefObject<Socket | null>, mode: MonitoringMode, phase: string, question: number, fullscreen: boolean, room: string, student: boolean) {
   const [warning, setWarning] = useState<{ kind: 'return' | 'copy' | 'fullscreen'; exits: number }>()
   const live = useRef({ phase, question })
   live.current = { phase, question }
   const announce = useRef<(kind: IntegrityKind, index?: number) => void>(() => {})
-  const protectedMode = mode === 'strict'
   useEffect(() => {
     if (mode === 'off') return
     const pending: { id: string; kind: IntegrityKind; question?: number; created: number; offline: boolean }[] = []
@@ -31,7 +30,6 @@ export function useFocusSignals(socket: RefObject<Socket | null>, mode: Monitori
     let hidden = document.hidden
     let departed = false
     let exits = 0
-    let lastCopy = 0
     let full = Boolean(document.fullscreenElement)
     const client = socket.current
     function flush() {
@@ -71,47 +69,12 @@ export function useFocusSignals(socket: RefObject<Socket | null>, mode: Monitori
       send(next ? 'fullscreen-enter' : 'fullscreen-exit')
       if (!next && live.current.phase === 'QUESTION_ACTIVE') setWarning({ kind: 'fullscreen', exits })
     }
-    function protectedContent(event: Event) {
-      if (live.current.phase !== 'QUESTION_ACTIVE') return false
-      const node = event.target instanceof Element ? event.target : null
-      if (node?.closest('input,textarea,select,[contenteditable]')) return false
-      const target = window.getSelection()?.anchorNode?.parentElement
-      return Boolean(node?.closest('[data-quiz-content]') || target?.closest('[data-quiz-content]'))
-    }
-    function copy(event: Event, kind: 'copy' | 'cut') {
-      if (!protectedContent(event)) return
-      if (protectedMode) event.preventDefault()
-      if (Date.now() - lastCopy < 350) return
-      lastCopy = Date.now()
-      send(kind, live.current.question)
-      if (protectedMode) setWarning({ kind: 'copy', exits })
-    }
-    function key(event: KeyboardEvent) {
-      if (!protectedMode || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return
-      const key = event.key.toLowerCase()
-      if (key === 'c' || key === 'x') copy(event, key === 'c' ? 'copy' : 'cut')
-    }
-    const copied = (event: Event) => copy(event, 'copy')
-    const cut = (event: Event) => copy(event, 'cut')
-    function context(event: Event) {
-      if (!protectedMode || !protectedContent(event)) return
-      event.preventDefault()
-      send('context-menu', live.current.question)
-    }
-    function drag(event: DragEvent) {
-      if (protectedMode && event.target instanceof HTMLImageElement && protectedContent(event)) event.preventDefault()
-    }
     if (fullscreen) send(document.fullscreenEnabled ? 'fullscreen-supported' : 'fullscreen-unavailable')
     announce.current = send
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('blur', blur)
     window.addEventListener('focus', focus)
     if (fullscreen) document.addEventListener('fullscreenchange', fullChanged)
-    document.addEventListener('copy', copied)
-    document.addEventListener('cut', cut)
-    document.addEventListener('contextmenu', context)
-    document.addEventListener('dragstart', drag)
-    document.addEventListener('keydown', key)
     client?.on('connect', flush)
     const timer = setInterval(flush, 2200)
     return () => {
@@ -123,17 +86,68 @@ export function useFocusSignals(socket: RefObject<Socket | null>, mode: Monitori
       window.removeEventListener('blur', blur)
       window.removeEventListener('focus', focus)
       document.removeEventListener('fullscreenchange', fullChanged)
-      document.removeEventListener('copy', copied)
-      document.removeEventListener('cut', cut)
-      document.removeEventListener('contextmenu', context)
-      document.removeEventListener('dragstart', drag)
-      document.removeEventListener('keydown', key)
     }
-  }, [socket, mode, protectedMode, fullscreen, room])
+  }, [socket, mode, fullscreen, room])
+  useEffect(() => {
+    if (!student) return
+    const protectedSelector = '[data-copy-protected="true"]'
+    const editable = 'input,textarea,select,[contenteditable]'
+    const lastAttempt = { copy: 0, cut: 0 }
+    function clipboard(event: Event, kind: 'copy' | 'cut') {
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest(editable)) return
+      const scene = document.querySelector(protectedSelector)
+      if (!scene) return
+      const selection = window.getSelection()
+      const hasSelection = selection && !selection.isCollapsed
+      const includesProtectedContent = hasSelection && Array.from({ length: selection.rangeCount }, (_, index) =>
+        selection.getRangeAt(index).intersectsNode(scene)).some(Boolean)
+      // With text selection disabled, a shortcut can reach the page rather than a question element.
+      const unfocusedPage = !hasSelection && (event.target === document || target === document.body || target === document.documentElement)
+      if ((!target || !scene.contains(target)) && !includesProtectedContent && !unfocusedPage) return
+      event.preventDefault()
+      const now = Date.now()
+      if ((event instanceof KeyboardEvent && event.repeat) || now - lastAttempt[kind] < 350) return
+      lastAttempt[kind] = now
+      announce.current(kind, live.current.question)
+      setWarning({ kind: 'copy', exits: 0 })
+    }
+    function key(event: KeyboardEvent) {
+      if (event.altKey) return
+      const key = event.key.toLowerCase()
+      const standard = !event.shiftKey && (event.ctrlKey || event.metaKey)
+      if ((standard && key === 'c') || (event.ctrlKey && !event.shiftKey && key === 'insert')) clipboard(event, 'copy')
+      if ((standard && key === 'x') || (event.shiftKey && !event.ctrlKey && !event.metaKey && key === 'delete')) clipboard(event, 'cut')
+    }
+    const copied = (event: Event) => clipboard(event, 'copy')
+    const cut = (event: Event) => clipboard(event, 'cut')
+    function context(event: Event) {
+      const target = event.target
+      if (!(target instanceof Element) || target.closest(editable) || !target.closest(protectedSelector)) return
+      if (mode !== 'strict' && !(target instanceof HTMLImageElement)) return
+      event.preventDefault()
+      if (mode === 'strict') announce.current('context-menu', live.current.question)
+    }
+    function drag(event: DragEvent) {
+      if (event.target instanceof HTMLImageElement && event.target.closest(protectedSelector)) event.preventDefault()
+    }
+    document.addEventListener('copy', copied, true)
+    document.addEventListener('cut', cut, true)
+    document.addEventListener('contextmenu', context, true)
+    document.addEventListener('dragstart', drag, true)
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('copy', copied, true)
+      document.removeEventListener('cut', cut, true)
+      document.removeEventListener('contextmenu', context, true)
+      document.removeEventListener('dragstart', drag, true)
+      document.removeEventListener('keydown', key, true)
+    }
+  }, [student, mode, room])
   useEffect(() => {
     if (mode !== 'off' && phase === 'QUESTION_ACTIVE' && !document.hidden) announce.current('visible', question)
   }, [mode, phase, question])
-  return { warning: mode === 'off' ? undefined : warning, dismiss: () => setWarning(undefined) }
+  return { warning: mode === 'off' && warning?.kind !== 'copy' ? undefined : warning, dismiss: () => setWarning(undefined) }
 }
 
 export function IntegrityPage() {

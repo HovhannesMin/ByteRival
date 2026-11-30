@@ -64,4 +64,6 @@ An answer submission still uses the authoritative room lane and one row per game
 
 Migration 010 adds the opt-in fullscreen setting, extended Fair Play events and Question Bank. Monitoring checks the participant token, limits volume and deduplicates event IDs. Visibility, focus, network status and clipboard attempts are separate signals. The private report includes legacy events alongside new timelines.
 
+Student question screens block selection and clipboard actions on quiz content while questions, closed answers, or reveals are displayed. This also works with monitoring Off. Editable answer fields and lecturer views support ordinary clipboard use. Monitoring and Strict mode record copy and cut attempts in the owning lecturer's private timeline, including during reveal. Strict mode also records restricted context-menu actions. The app never reads clipboard contents.
+
 Bank entries are owner-scoped. Independent copies carry a source ID and revision. Analytics reads completed immutable versions, rounds and answers. It aggregates by one author-provided topic per question and bounds the history per request. Fair Play data never participates in scoring or academic analytics.

@@ -385,6 +385,7 @@ export function AssignQuiz({
             <select value={monitoring} onChange={(event) => setMonitoring(event.target.value as MonitoringMode)}>
               {monitoringModes.map((id) => <option key={id} value={id}>{t(id === 'off' ? 'Off' : id === 'strict' ? 'Strict mode' : 'Monitoring mode')}</option>)}
             </select>
+            <small>{t('Copy attempts appear in the private monitor when monitoring is on.')}</small>
           </label>}
           {mode === 'host' && monitoring !== 'off' && <label className="checkbox-label">
             <input type="checkbox" checked={fullscreenMonitoring} onChange={(event) => setFullscreenMonitoring(event.target.checked)} />

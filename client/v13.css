@@ -1,5 +1,5 @@
-[data-copy-protected='true'] { user-select: none; -webkit-user-select: none; }
-[data-copy-protected='true'] :is(input,textarea,[contenteditable]) { user-select: text; -webkit-user-select: text; }
+[data-copy-protected='true'] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+[data-copy-protected='true'] :is(input,textarea,[contenteditable]) { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
 [data-copy-protected='true'] img { -webkit-user-drag: none; }
 .fair-play-warning {
   display: flex; flex-wrap: wrap; align-items: start; gap: .65rem; padding: .8rem 1rem;
