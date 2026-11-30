@@ -753,7 +753,7 @@ function RosterImport({
           className="text-button"
           onClick={() =>
             saveFile(
-              'quiz-arena-roster-template.csv',
+              'auriqade-roster-template.csv',
               'first_name,last_name,display_name\nArpi,Cloudvale,Arpi C.\n',
             )
           }

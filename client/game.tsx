@@ -1,3 +1,5 @@
+import { Brand, BrandLogo } from './brand'
+import { ThemeControl } from './theme'
 import { characterGroups, characterNames } from '../shared/characters'
 import { useFocusSignals } from './integrity'
 import { InteractivePlay } from './interactive'
@@ -27,12 +29,11 @@ import {
   Wifi,
   WifiOff,
   X,
-  Zap,
 } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { io, type Socket } from 'socket.io-client'
 import { api, number, percent } from './api'
-import { Alert, Avatar, Badge, Brand, Copy, LanguageSelector, QuestionCode, QuizMedia } from './ui'
+import { Alert, Avatar, Badge, Copy, LanguageSelector, QuestionCode, QuizMedia } from './ui'
 import { useResource } from './state'
 import {
   defaultPreferences,
@@ -62,7 +63,7 @@ function useRoom(room: string, role: 'host' | 'student') {
     socket.on('disconnect', () => setConnection('lost'))
     socket.on('connect_error', (error: Error) => {
       setConnection('lost')
-      setError(error.message === 'xhr poll error' ? 'Reconnecting to QuizArena…' : error.message)
+      setError(error.message === 'xhr poll error' ? 'Reconnecting to Auriqade…' : error.message)
     })
     socket.on('room:error', (error: string) => setError(error))
     socket.on('room:state', (value: GameState) => {
@@ -113,6 +114,7 @@ export function Join() {
         <Brand to="/join" />
         <div className="arena-top-right">
           <LanguageSelector />
+          <ThemeControl />
           <Link className="button translucent" to="/">
             {t('Lecturer sign in')}
           </Link>
@@ -126,7 +128,7 @@ export function Join() {
       </div>
       <section className="join-card">
         <span className="join-icon">
-          <Zap size={27} fill="currentColor" />
+          <BrandLogo symbol />
         </span>
         <h1>{t('Join the arena')}</h1>
         <p>{t('Enter the game PIN and choose a nickname.')}</p>
@@ -881,6 +883,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         <Brand to={host ? '/sessions' : '/join'} />
         <div className="arena-top-right">
           <LanguageSelector />
+          <ThemeControl />
           {state?.me && (
             <div className="arena-me">
               <Avatar value={state.me.avatar} size={39} />

@@ -1,25 +1,4 @@
-.arena {
-  color-scheme: dark;
-  --bg: #19132f;
-  --panel: #2b1e48;
-  --input: #201735;
-  --ink: #fbf8ff;
-  --ink-soft: #f0e7ff;
-  --muted: #d1c2e6;
-  --stroke: #524164;
-  --soft: #392754;
-  --purple: #d7c1ff;
-  --purple-soft: #463069;
-  --error: #ffd0da;
-  --error-soft: #5b2649;
-  --green: #a8f5dd;
-  --green-soft: #164c45;
-  min-height: 100dvh;
-  background:
-    radial-gradient(ellipse at 48% 12%, var(--arena-glow, #3e2869) 0%, transparent 58%),
-    radial-gradient(ellipse at 3% 94%, var(--arena-edge, #31215a), transparent 45%), var(--arena-base, #1a1332);
-  color: var(--ink);
-}
+.arena { min-height: 100dvh; }
 .arena-top {
   width: 100%;
   display: flex;

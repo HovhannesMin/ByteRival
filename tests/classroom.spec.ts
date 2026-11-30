@@ -144,13 +144,24 @@ async function checkResponsiveLayouts(
 ) {
   for (const language of ['en', 'hy']) {
     await page.getByRole('combobox', { name: /^(Language|Լեզու)$/ }).selectOption(language)
-    for (const width of [320, 390, 768, 1024, 1440, 1920, 2560]) {
+    for (const width of [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920, 2560]) {
       await page.setViewportSize({ width, height: 1000 })
       await expectNoOverflow(page)
       const fontSize = await page.evaluate(() =>
         parseFloat(getComputedStyle(document.documentElement).fontSize),
       )
-      expect(fontSize).toBe(width >= 1440 ? 24 : 16)
+      expect(fontSize).toBeCloseTo(Math.min(20, Math.max(16, 10 + width / 200)), 1)
+      const overlappingControls = await page.evaluate(() => {
+        const groups = document.querySelectorAll('.aurora-nav-tools, .topbar-actions, .page-header > .header-actions, .editor-toolbar, .arena-controls')
+        return Array.from(groups).some((group) => {
+          const boxes = Array.from(group.children, (element) => element.getBoundingClientRect())
+            .filter((box) => box.width && box.height)
+          return boxes.some((box, index) => boxes.slice(index + 1).some((other) =>
+            Math.min(box.right, other.right) - Math.max(box.left, other.left) > 1 &&
+            Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 1))
+        })
+      })
+      expect(overlappingControls).toBe(false)
       if (width === 390 || width === 1920) {
         await page.screenshot({
           path: testInfo.outputPath(`${name}-${language}-${width}.png`),
@@ -209,6 +220,10 @@ test('one lecturer and five students complete a persistent ranked game', async (
   try {
     await host.goto(origin)
     await expect(host.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
+    await expect(host.getByRole('link', { name: 'Auriqade', exact: true })).toBeVisible()
+    await host.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
+    await host.screenshot({ path: testInfo.outputPath('landing-dark.png') })
+    await host.getByRole('combobox', { name: 'Appearance' }).selectOption('light')
     await checkResponsiveLayouts(host, testInfo, 'login-scale')
     await expect(host.getByRole('button', { name: /create lecturer|set up/i })).toHaveCount(0)
     const publicSetup = await teacher.request.post(`${origin}/api/setup`, { headers, data: {} })
@@ -220,10 +235,14 @@ test('one lecturer and five students complete a persistent ranked game', async (
     const initial = await read<Dashboard>(teacher.request, '/dashboard')
     expect(initial.metrics).toMatchObject({ courses: 6, groups: 0, students: 0, quizzes: 0 })
     await host.screenshot({ path: testInfo.outputPath('dashboard.png') })
-    await host.getByRole('button', { name: 'Toggle theme' }).click()
+    await host.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
     await expect(host.locator('html')).toHaveAttribute('data-theme', 'dark')
     await host.screenshot({ path: testInfo.outputPath('dashboard-dark.png') })
-    await host.getByRole('button', { name: 'Toggle theme' }).click()
+    await host.reload()
+    await expect(host.getByRole('heading', { name: 'Welcome back, Casey' })).toBeVisible()
+    await expect(host.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await host.emulateMedia({ colorScheme: 'light' })
+    await host.getByRole('combobox', { name: 'Appearance' }).selectOption('system')
     await expect(host.locator('html')).toHaveAttribute('data-theme', 'light')
     await checkResponsiveLayouts(host, testInfo, 'dashboard-scale')
     const rejected = await pages[0].request.get(`${origin}/api/dashboard`)
@@ -411,6 +430,14 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await expect(pages[0].getByRole('img', { name: 'Alternating black and white pixels' })).toBeVisible()
     expect(await pages[0].locator('.question-scene').evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
     expect((await pages[0].request.get(origin + mediaUrl)).headers()['content-type']).toBe('image/gif')
+    for (const viewer of [host, pages[0]]) {
+      await expect.poll(() => viewer.locator('.question-scene').evaluate((scene) => {
+        const caption = scene.querySelector('.question-image .media-caption')
+        const answers = scene.querySelector('.game-answers')
+        return !!caption && !!answers &&
+          caption.getBoundingClientRect().bottom <= answers.getBoundingClientRect().top
+      })).toBe(true)
+    }
     await host.screenshot({ path: testInfo.outputPath('host-question.png') })
     expect(finalHostState?.question?.answers.every((a) => !('correct' in a))).toBe(true)
     expect(finalHostState?.reveal).toBeUndefined()
@@ -655,7 +682,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
       const started = host.waitForEvent('download')
       await host.getByRole('button', { name: 'Export ' + format, exact: true }).click()
       const exported = await started
-      expect(exported.suggestedFilename()).toBe('quizarena-questions.' + format.toLowerCase())
+      expect(exported.suggestedFilename()).toBe('auriqade-questions.' + format.toLowerCase())
       const target = await write<{ id: string }>(teacher.request, '/quizzes', { ...sample, title: format + ' import', questions: [] })
       await host.goto(`${origin}/quizzes/${target.id}/edit`)
       await host.getByRole('button', { name: 'Import questions', exact: true }).click()

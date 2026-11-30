@@ -1,6 +1,7 @@
 import { useTranslation } from './i18n'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
+  ArrowUpRight,
   BookOpen,
   ChartNoAxesCombined,
   ChevronDown,
@@ -12,11 +13,9 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Moon,
   Plus,
   Radio,
   Settings2,
-  Sun,
   Target,
   Trophy,
   Users,
@@ -24,7 +23,10 @@ import {
 } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api, date, number, percent } from './api'
-import { Alert, Avatar, Badge, Brand, CourseArt, Empty, Header, LanguageSelector, SeeAll } from './ui'
+import { Alert, Avatar, Badge, CourseArt, Empty, Header, LanguageSelector, SeeAll } from './ui'
+import { Brand, BrandLoading, BrandLogo } from './brand'
+import { AuroraArtwork } from './aurora'
+import { ThemeControl } from './theme'
 import { useResource, useWorkspace, WorkspaceContext } from './state'
 import {
   type Course,
@@ -70,30 +72,32 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
     }
   }
   return (
-    <main className="login-layout">
-      <section className="login-story">
+    <main className="aurora-landing">
+      <header className="aurora-nav">
         <Brand />
-        <div>
-          <p className="eyebrow">{t('Live classroom quizzes')}</p>
-          <h1>{t('Learn.')}<br />{t('Play.')} <em>{t('Win.')}</em></h1>
-          <p>{t('Make every lesson unforgettable.')}</p>
-          <div className="welcome-actions">
-            <a className="button welcome-main" href="#lecturer-login">{t('Lecturer login')}</a>
-            <Link className="button translucent" to="/join"><Zap size={17} /> {t('Join a Quiz')}</Link>
-          </div>
-        </div>
-        <div className="launch-art" aria-hidden="true">
-          <div className="launch-orbit" /><span className="launch-spark spark-a">✦</span>
-          <span className="launch-spark spark-b">✷</span>
-          <Avatar value={0} size={196} animate className="launch-fox" />
-          <Avatar value={6} size={120} animate className="launch-penguin" />
-          <Avatar value={31} size={110} className="launch-nerd" />
-        </div>
-      </section>
-      <section className="login-form" id="lecturer-login">
-        <div>
+        <div className="aurora-nav-tools">
           <LanguageSelector />
-          <h2>{t('Welcome back')}</h2>
+          <ThemeControl />
+          <Link className="button secondary landing-nav-join" to="/join">{t('Join a Quiz')} <ArrowUpRight size={16} /></Link>
+        </div>
+      </header>
+      <div className="aurora-entry">
+        <section className="aurora-intro">
+          <div className="aurora-intro-copy">
+            <span className="aurora-tagline"><span aria-hidden="true" />{t('Intelligence Through Education')}</span>
+            <h1>{t('A New Dimension')}<br /><em>{t('of Learning')}</em></h1>
+            <p>{t('Bring live quizzes, programming questions, and student progress into one classroom workspace.')}</p>
+            <Link className="button primary" to="/join">{t('Join a Quiz')} <ArrowUpRight size={18} /></Link>
+          </div>
+          <div className="aurora-visual">
+            <AuroraArtwork mark />
+            <span className="aurora-caption">{t('Think Without Boundaries.')}</span>
+          </div>
+        </section>
+        <section className="lecturer-entry" id="lecturer-login" aria-labelledby="lecturer-title">
+          <BrandLogo symbol />
+          <span className="aurora-tagline">{t('Lecturer workspace')}</span>
+          <h2 id="lecturer-title">{t('Welcome back')}</h2>
           <p>{t('Sign in to your lecturer workspace.')}</p>
           <form className="form-stack" onSubmit={submit}>
             <label>
@@ -121,8 +125,9 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
               {busy ? t('Please wait…') : t('Sign in')}
             </button>
           </form>
-        </div>
-      </section>
+        </section>
+      </div>
+      <footer className="aurora-footer">{t('Learn. Play. Code. Grow.')}</footer>
     </main>
   )
 }
@@ -133,17 +138,15 @@ export function Admin() {
   const [override, setOverride] = useState<Lecturer | null | undefined>(undefined)
   const user = override === undefined ? auth.data?.user : override
   useEffect(() => {
-    document.documentElement.dataset.theme = user?.preferences.theme ?? 'light'
     document.documentElement.dataset.motion = user?.preferences.reduceMotion ? 'reduced' : 'full'
     return () => {
-      document.documentElement.dataset.theme = 'light'
       document.documentElement.dataset.motion = 'full'
     }
   }, [user])
   if (auth.error)
     return (
       <main className="center-screen">
-        <Empty title={t('QuizArena could not connect')} description={auth.error}>
+        <Empty title={t('Auriqade could not connect')} description={auth.error}>
           <button className="button primary" onClick={auth.refresh}>
             {t('Retry')}
           </button>
@@ -152,9 +155,7 @@ export function Admin() {
     )
   if (!auth.data)
     return (
-      <div className="center-screen" role="status">
-        {t('Loading QuizArena…')}
-      </div>
+      <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
     )
   if (!user) return <Login onLogin={setOverride} />
   return (
@@ -270,18 +271,7 @@ function Shell({
           <div className="topbar-actions">
             <LanguageSelector />
             {user.demo && <Badge tone="purple">{t('Demo workspace')}</Badge>}
-            <button
-              className="icon-button theme-toggle"
-              aria-label={t('Toggle theme')}
-              onClick={() =>
-                void preferences({
-                  ...user.preferences,
-                  theme: user.preferences.theme === 'light' ? 'dark' : 'light',
-                })
-              }
-            >
-              {user.preferences.theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
-            </button>
+            <ThemeControl />
             <div className="account">
               <button
                 className="account-button"
@@ -404,14 +394,12 @@ export function Overview() {
         }
       />
       <section className="welcome-hero">
-        <div className="dash-characters" aria-hidden="true">
-          <Avatar value={0} size={130} animate /><Avatar value={2} size={88} /><span>✦</span>
-        </div>
+        <AuroraArtwork />
         <div className="hero-content">
           <span className="hero-kicker">
             <Zap size={14} /> {t('LIVE CLASSROOM')}
           </span>
-          <h2>{t('Ready to play?')}</h2>
+          <h2>{t('Bring your class together')}</h2>
           <p>{t('Pick a quiz, invite your students, and bring your next lesson to life.')}</p>
           <Link className="button hero-button" to="/quizzes">
             <CirclePlay size={18} /> {t('Host a live quiz')}
@@ -624,7 +612,6 @@ export function Settings() {
             try {
               await preferences({
                 ...user.preferences,
-                theme: data.get('theme') === 'dark' ? 'dark' : 'light',
                 reduceMotion: data.has('reduceMotion'),
                 music: Number(data.get('music')) / 100,
                 effects: Number(data.get('effects')) / 100,
@@ -637,10 +624,7 @@ export function Settings() {
         >
           <label>
             {t('Appearance')}
-            <select name="theme" defaultValue={user.preferences.theme}>
-              <option value="light">{t('Light mode')}</option>
-              <option value="dark">{t('Dark mode')}</option>
-            </select>
+            <ThemeControl standalone />
           </label>
           <label>
             {t('Music volume')}

@@ -66,7 +66,7 @@ export function QuestionBank() {
       <strong>{t('{0} selected', keys.length)}</strong>
       <button className="button primary" onClick={() => setDestination(true)}>{t('Use selected questions')}</button>
       <button className="button secondary" onClick={() =>
-        saveFile('quizarena-question-bank.json', JSON.stringify(Object.values(selected).map(({ question }) => question), null, 2), 'application/json')}>
+        saveFile('auriqade-question-bank.json', JSON.stringify(Object.values(selected).map(({ question }) => question), null, 2), 'application/json')}>
         <FileDown size={16} />{t('Export selected')}</button>
       <button className="text-button" onClick={() => setSelected({})}>{t('Clear selection')}</button>
     </div>}

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 108" role="img" aria-label="Connected learning spark">
+<defs><linearGradient id="mint" x2="1" y2="1"><stop stop-color="#A3B5FF"/><stop offset="1" stop-color="#75E9C7"/></linearGradient></defs>
+  <path d="M60 12 25 36v37l35 23 35-23V36Z" fill="none" stroke="url(#mint)" stroke-width="2.5"/>
+  <path d="m43 47-9 8 9 8m34-16 9 8-9 8M66 40 54 70M60 12v13m35 48-11-6M25 73l11-6" stroke="#A3B5FF" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <g fill="#75E9C7"><circle cx="60" cy="12" r="4"/><circle cx="25" cy="73" r="4"/><circle cx="95" cy="73" r="4"/></g>
+  <path d="M108 11v17m-8-8h16M10 79v14m-7-7h14" stroke="#FF91BF" stroke-width="2" fill="none" stroke-linecap="round"/>
+</svg>

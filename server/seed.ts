@@ -130,7 +130,7 @@ async function seedRows(db: DB) {
           group,
           course,
           `Group 0${groupIndex + 1}`,
-          'A fictional classroom cohort for exploring QuizArena.',
+          'A fictional classroom cohort for exploring Auriqade.',
           color,
           ['code', 'rocket', 'layers', 'target', 'sparkles', 'users'][courseIndex],
           new Date(today - 6 * week).toISOString().slice(0, 10),

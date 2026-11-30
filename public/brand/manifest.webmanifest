@@ -1,0 +1,13 @@
+{
+  "name": "Auriqade",
+  "short_name": "Auriqade",
+  "description": "A New Dimension of Learning",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#131326",
+  "theme_color": "#131326",
+  "icons": [
+    { "src": "/brand/auriqade-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/brand/auriqade-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

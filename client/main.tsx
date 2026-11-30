@@ -8,6 +8,8 @@ import './styles.css'
 import './arena.css'
 import './experience.css'
 import './v13.css'
+import './aurora.css'
+import { BrandLoading } from './brand'
 import { Empty } from './ui'
 
 const Admin = lazy(() => import('./admin').then((m) => ({ default: m.Admin })))
@@ -38,9 +40,7 @@ function App() {
     <BrowserRouter>
       <Suspense
         fallback={
-          <div className="center-screen" role="status">
-            {t('Loading QuizArena…')}
-          </div>
+          <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
         }
       >
         <Routes>

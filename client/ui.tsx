@@ -2,7 +2,7 @@ import { characterImage, characterNames } from '../shared/characters'
 import { setLanguage, useTranslation, type Language } from './i18n'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, Check, ChevronRight, FileImage, Globe2, Inbox, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronRight, FileImage, Globe2, X } from 'lucide-react'
 import { api, upload } from './api'
 import type { CodeLanguage, Course } from '../shared/model'
 
@@ -34,16 +34,6 @@ export function Avatar({
       decoding="async"
       alt=""
     />
-  )
-}
-export function Brand({ to = '/' }: { to?: string }) {
-  return (
-    <Link className="brand" to={to}>
-      <img src="/assets/mark.svg" alt="" width="35" height="35" />
-      <span>
-        QuizArena<span className="brand-dot">.</span>
-      </span>
-    </Link>
   )
 }
 export function LanguageSelector() {
@@ -109,7 +99,7 @@ export function Empty({
   const { t } = useTranslation()
   return (
     <div className="empty">
-      <Inbox size={29} aria-hidden="true" />
+      <img src="/brand/neural-spark.svg" className="empty-illustration" width="64" height="58" alt="" />
       <h3>{title}</h3>
       {description && <p>{t(description)}</p>}
       {children}

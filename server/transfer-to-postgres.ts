@@ -12,7 +12,7 @@ const filename = process.env.DATABASE_PATH
 if (!url || !filename || !existsSync(filename) || process.env.CONFIRM_NEON_IMPORT !== 'yes')
   throw new Error('Set DATABASE_URL_UNPOOLED, DATABASE_PATH (verified SQLite backup), PG_SCHEMA and CONFIRM_NEON_IMPORT=yes.')
 if (schema === 'public' || schema.startsWith('pg_') || schema === 'information_schema')
-  throw new Error('Choose a dedicated QuizArena schema.')
+  throw new Error('Choose a dedicated Auriqade schema.')
 const source = new DatabaseSync(filename, { readOnly: true })
 const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10000 })
 const files = readdirSync('migrations').filter((file) => file.endsWith('.sql')).sort()

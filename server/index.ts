@@ -263,7 +263,7 @@ app.use(
           code: (error as NodeJS.ErrnoException).code,
         }),
       )
-      res.status(500).json({ error: 'QuizArena could not complete the request.' })
+      res.status(500).json({ error: 'Auriqade could not complete the request.' })
     }
   },
 )

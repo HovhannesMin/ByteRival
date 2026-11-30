@@ -336,7 +336,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
       !validOrigin(req.headers.origin, req.headers.host)
     )
-      return next(new Problem(403, 'Open QuizArena in the same browser origin.'))
+      return next(new Problem(403, 'Open Auriqade in the same browser origin.'))
     next()
   })
   api.use(express.json({ limit: '4mb' }))

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" role="img" aria-label="Auriqade Neural Network logo">
+<rect width="180" height="180" rx="41" fill="#131326"/>
+  <g transform="translate(17 28) scale(.81)"><path class="outline" d="M90 14 34 43v65l56 29 56-29V43Z" fill="none" stroke="#A3B5FF" stroke-width="8" stroke-linejoin="round"/>
+
+  <g class="nodes" fill="#A3B5FF"><circle cx="90" cy="14" r="9"/><circle cx="34" cy="43" r="9"/><circle cx="34" cy="108" r="9"/><circle cx="90" cy="137" r="9"/><circle cx="146" cy="108" r="9"/><circle cx="146" cy="43" r="9"/></g>
+  <g class="module">
+    <rect x="50" y="45" width="80" height="60" rx="15" fill="#131326" stroke="#75E9C7" stroke-width="4"/>
+    <path d="m74 60-14 15 14 15m32-30 14 15-14 15m-8-35-16 40" fill="none" stroke="#75E9C7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g></g>
+</svg>

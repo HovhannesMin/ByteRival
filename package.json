@@ -1,5 +1,5 @@
 {
-  "name": "quizarena",
+  "name": "auriqade",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "concurrently -k -n api,web 'node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/index.ts' 'vite --host 0.0.0.0'",
+    "preview:auriqade": "bash scripts/preview-auriqade.sh",
     "preview:v13": "bash scripts/preview-v13.sh",
     "db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/migrate.ts",
     "db:transfer-neon": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/transfer-to-postgres.ts",

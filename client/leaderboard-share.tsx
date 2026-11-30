@@ -1,10 +1,12 @@
+import { Brand } from './brand'
+import { ThemeControl } from './theme'
 import { useEffect, useRef, useState } from 'react'
 import { QrCode } from 'lucide-react'
 import { useParams } from 'react-router-dom'
 import { api, date, number } from './api'
 import { useTranslation } from './i18n'
 import { useResource } from './state'
-import { Alert, Avatar, Brand, Copy, LanguageSelector, Modal } from './ui'
+import { Alert, Avatar, Copy, LanguageSelector, Modal } from './ui'
 
 type Share = { url: string | null; showAll: boolean }
 type Row = { rank: number; name: string; avatar: number; score: number; played: number }
@@ -66,7 +68,7 @@ function ShareDialog({ group, name, course, close }: { group: string; name?: str
         <input readOnly aria-label={t('Leaderboard link')} value={share.url} onFocus={(event) => event.target.select()} />
         <div className="header-actions">
           <Copy value={share.url} label={t('Copy link')} />
-          {image && <a className="button secondary" href={image} download="quizarena-leaderboard.png">{t('Download QR code')}</a>}
+          {image && <a className="button secondary" href={image} download="auriqade-leaderboard.png">{t('Download QR code')}</a>}
           <a className="button secondary" href={share.url} target="_blank" rel="noopener noreferrer">{t('Open leaderboard')}</a>
           <button className="button secondary" disabled={!image} onClick={() => {
             setPresent(true)
@@ -98,7 +100,7 @@ export function SharedLeaderboard() {
     return () => { robots.remove(); referrer.remove() }
   }, [])
   return <main className="arena shared-board">
-    <header className="arena-top"><Brand to="/join" /><LanguageSelector /></header>
+    <header className="arena-top"><Brand to="/join" /><div className="arena-top-right"><LanguageSelector /><ThemeControl /></div></header>
     <div className="shared-board-content">
       <p className="eyebrow">{source.data?.course}</p>
       <h1>{source.data?.group ?? t('Group leaderboard')}</h1>
