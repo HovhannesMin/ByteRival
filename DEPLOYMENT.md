@@ -2,11 +2,11 @@
 
 Auriqade runs as a single Node web service. It serves the React frontend, REST API, and Socket.IO from one HTTPS origin. Neon stores quiz history, scores, and uploaded images.
 
-For this release, follow the [controlled release and rollback runbook](docs/PRODUCTION_RELEASE.md) after owner approval. The original deployment resource names still identify the existing services.
+The live Free service is [Auriqade](https://auriqade.onrender.com), linked to `HovhannesMin/auriqade` on `main` with automatic deploys off. Use that service for future releases. The old QuizArena address forwards browser links to Auriqade. Follow the [release and rollback runbook](docs/PRODUCTION_RELEASE.md) for production changes.
 
 ## Prepare the database and lecturer login
 
-The existing Neon project contains the `quizarena` database and the `quizarena_app` schema. The SQLite snapshot was imported and verified against the source. Use the **direct** Neon connection string for the `quizarena` database. In the Neon dashboard, select the existing project's production branch, choose database `quizarena`, and turn off connection pooling in the Connect dialog. Copy the URL directly to Render's environment settings.
+The existing Neon project contains the `auriqade` database and the `quizarena_app` schema. The SQLite snapshot was imported and verified against the source. Use the **direct** Neon connection string for the `auriqade` database. In the Neon dashboard, select the existing project's production branch, choose database `auriqade`, and turn off connection pooling in the Connect dialog. Copy the URL directly to Render's environment settings.
 
 The snapshot contains a demo lecturer. Create a regular lecturer against the imported schema before using the public site. Run this from your local checkout, which loads the private connection from `.env.local`:
 
@@ -18,13 +18,13 @@ Save the generated password privately. The new lecturer gets a separate workspac
 
 Commit source to a private GitHub repository that you authorize Render to read. Keep `.env.local`, `.neon`, database files, and backups out of Git.
 
-## Create the web service
+## Create a separate web service for a new installation
 
 Register or sign in at [Render](https://dashboard.render.com/). Select **New → Web Service**, connect GitHub, and select the repository and branch with the verified checkpoint. Use these settings:
 
 | Render field | Value |
 | --- | --- |
-| Name | `quizarena`, or an available variant |
+| Name | `auriqade`, or an available variant |
 | Runtime | Node |
 | Region | Ohio, near the existing Neon database |
 | Instance type | Free |
@@ -41,7 +41,7 @@ Under **Environment Variables**, enter:
 | `NODE_VERSION` | `24.22.1` |
 | `NODE_ENV` | `production` |
 | `DATABASE_BACKEND` | `postgres` |
-| `DATABASE_URL_UNPOOLED` | The private **direct** Neon URL for `quizarena` |
+| `DATABASE_URL_UNPOOLED` | The private **direct** Neon URL for `auriqade` |
 | `PG_SCHEMA` | `quizarena_app` |
 
 As an alternative to the manual form, use **New → Blueprint** and select the repository. The included `render.yaml` prompts for the Neon URL and schema.

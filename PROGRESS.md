@@ -7,7 +7,8 @@ Updated 2026-11-30.
 - Renamed the local checkout to `/Users/hovo/Desktop/Auriqade` and restarted the existing SQLite preview. Verified the previous Git revision, branch, working-tree state, original preview file, configuration, and backup directory.
 - Renamed the existing GitHub repository to `HovhannesMin/auriqade`. Verified the repository identity, original default-branch commit, GitHub redirect, and local access via the updated `origin`.
 - Verified the encrypted-disk production backup in a private local folder and restored it into a separate local database. Checksums and fingerprints matched for all 23 tables, 49 indexes, 221 constraints and 10 migrations. The PostgreSQL 18 client generated the backup and restored it as a SQL stream on the isolated PostgreSQL 19 server.
-- Integrated the history of the current GitHub main branch locally. It added no source changes to the tested release. Render access and the new public address are needed for the coordinated cutover.
+- Deployed `c46437f914f360e65f069ad4b986b1ac3c1f9207` from GitHub `main` to the Auriqade Render Free service at `https://auriqade.onrender.com`. The old service forwards web links with their paths and query strings.
+- Renamed the production Neon database in place to `auriqade`. Verified that its identity, contents of all 23 tables, and migration ledger matched before and after the rename. Verified public HTTPS, the student join page, health, and the dashboard authentication boundary.
 
 ## Student question copy protection
 
@@ -21,7 +22,7 @@ Updated 2026-11-30.
 - Verified the two classroom browser workflows on both isolated SQLite and PostgreSQL, including ten English and Armenian viewport widths, control spacing, historical results and cumulative standings. Node 24 type checking, lint, 29 regression tests and the production build passed.
 - On local SQLite, 50 and 60 fictional students completed ten questions each, with 500 and 600 accepted answers, 22 ms p95 and zero unexpected disconnects. Render capacity remains unverified.
 - All 23 table definitions and data fingerprints matched after opening equivalent isolated historical fixtures with the rebrand. No rebrand migration was added. The temporary preview uses only `data/auriqade-rebrand-preview.sqlite`.
-- See the [local review](AURIQADE_LOCAL.md), [brand guide](docs/BRAND.md), and [approved-release runbook](docs/PRODUCTION_RELEASE.md). Production actions remain at the owner review gate.
+- See the [local review](AURIQADE_LOCAL.md), [brand guide](docs/BRAND.md), and [approved-release runbook](docs/PRODUCTION_RELEASE.md). The owner approved the initial Auriqade cutover.
 
 ## V1.3 local preview
 

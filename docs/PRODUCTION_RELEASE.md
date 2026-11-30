@@ -1,12 +1,12 @@
 # Auriqade manual release and recovery
 
-This runbook applies **after the owner approves production work**. The visual release and infrastructure names are independent. Deploying the Auriqade UI against the existing infrastructure is the lowest-risk first release. Keep the deployment site reachable at its original hostname while older room and leaderboard links are still in circulation.
+This runbook applies **after the owner approves production work**. The Auriqade release is live at `https://auriqade.onrender.com` on Render Free in Ohio. The old service forwards browser requests to Auriqade with their paths and query strings. Keep it reachable while older room and leaderboard links are in use.
 
 ## 1. Record the live release
 
 1. In the existing Render service, record its service ID, region, plan, repository, deploy branch, deployed commit, build/start commands, environment variable names, and verified hostname. Keep connection values in the provider or a password manager.
-2. Set auto-deploy to Off before changing a linked branch or repository. Verify whether the service is controlled by a Blueprint. The checked-in Blueprint still names `quizarena`, uses Free in Ohio, and sets `autoDeploy: false`.
-3. Verify that the production origin, current Neon branch, database `quizarena`, and schema `quizarena_app` match the expected service. Capture fresh aggregate counts for users, rosters, quizzes, versions, games, answers, results, awards, uploads, and shared boards in a read-only transaction. Record the existing migration ledger. The November 30 audit is a historical reference.
+2. Set auto-deploy to Off before changing a linked branch or repository. Verify whether the service is controlled by a Blueprint. The checked-in Blueprint names `auriqade`, uses Free in Ohio, and sets `autoDeploy: false`.
+3. Verify that the production origin, current Neon branch, database `auriqade`, and schema `quizarena_app` match the expected service. Capture fresh aggregate counts for users, rosters, quizzes, versions, games, answers, results, awards, uploads, and shared boards in a read-only transaction. Record the existing migration ledger. The November 30 audit is a historical reference.
 4. Save the currently deployed commit as a local tag after verifying it. Keep the existing `pre-auriqade-rebrand-stable` rollback tag and historical version tags. The actual Render commit may be different.
 
 ## 2. Verify backup and isolated restore first

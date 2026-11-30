@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: quizarena
+    name: auriqade
     runtime: node
     plan: free
     region: ohio
