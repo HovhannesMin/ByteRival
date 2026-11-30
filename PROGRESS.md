@@ -2,6 +2,12 @@
 
 Updated 2026-11-30.
 
+## Infrastructure naming
+
+- Renamed the local checkout to `/Users/hovo/Desktop/Auriqade` and restarted the existing SQLite preview. Verified the previous Git revision, branch, working-tree state, original preview file, configuration, and backup directory.
+- Renamed the existing GitHub repository to `HovhannesMin/auriqade`. Verified the repository identity, original default-branch commit, GitHub redirect, and local access via the updated `origin`.
+- The database and Render service still need the coordinated backup, restore and provider verification in the production runbook.
+
 ## Student question copy protection
 
 - Scoped copy blocking to the student question panel through answer reveal, including the default Monitoring mode. Typed-answer inputs, lecturer views, and other pages support clipboard use.

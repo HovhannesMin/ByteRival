@@ -36,7 +36,7 @@ Compare schema keys, indexes, migration filenames, aggregates, frozen quiz conte
 
 ## 3. Prepare GitHub and the exact build
 
-The inspected remote is `origin`, currently `github.com/HovhannesMin/QuizArena.git`. The tracking ref was `origin/main`. Confirm that `main` is the actual Render deployment branch before following these commands. Compare new commits before merging.
+The inspected remote is `origin`, currently `github.com/HovhannesMin/auriqade.git`. GitHub redirects the former repository URL. Render integration must be verified in the active workspace. The tracking ref was `origin/main`. Confirm that `main` is the actual Render deployment branch before following these commands. Compare new commits before merging.
 
 ```bash
 git status --short --branch
