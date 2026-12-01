@@ -1,3 +1,5 @@
+import { lightningTimes, practiceModes, type PracticeMode } from '../shared/practice'
+import { modeName } from './student'
 import { monitoringModes, type MonitoringMode } from '../shared/integrity'
 import { codeLanguages, isInteractive } from '../shared/model'
 import { InteractiveEditor, InteractionSolution, interactiveTitles, newInteraction, QuestionMetadata } from './interactive'
@@ -331,6 +333,9 @@ export function AssignQuiz({
   )
   const [selection, setSelection] = useState('default')
   const [practice, setPractice] = useState(false)
+  const [gameMode, setGameMode] = useState<PracticeMode>('classic')
+  const [lightningSeconds, setLightningSeconds] = useState<number>(10)
+  const [accountOnly, setAccountOnly] = useState(false)
   const [monitoring, setMonitoring] = useState<MonitoringMode>('monitoring')
   const [fullscreenMonitoring, setFullscreenMonitoring] = useState(false)
   const preferences = useResource<{ user: import('../shared/model').Lecturer | null }>(mode === 'host' ? '/auth' : '/health')
@@ -357,7 +362,7 @@ export function AssignQuiz({
           assignment_id: assignment.id,
           ranked: !practice,
           arenaTheme: selectedTheme,
-          monitoring, fullscreenMonitoring,
+          monitoring, fullscreenMonitoring, gameMode, lightningSeconds, accountOnly,
         })
         navigate(`/host/${result.id}`)
       }
@@ -381,6 +386,16 @@ export function AssignQuiz({
               {t(arenaThemes[id].label)}
             </label>)}
           </fieldset>}
+          {mode === 'host' && <>
+            <label>{t('Game format')}<select value={gameMode} onChange={(event) => setGameMode(event.target.value as PracticeMode)}>
+              {practiceModes.map((value) => <option value={value} key={value}>{t(modeName[value])}</option>)}
+            </select></label>
+            {gameMode === 'lightning' && <label>{t('Seconds per question')}<select value={lightningSeconds} onChange={(event) => setLightningSeconds(Number(event.target.value))}>
+              {lightningTimes.map((value) => <option value={value} key={value}>{value}</option>)}
+            </select></label>}
+            <label className="checkbox-label"><input type="checkbox" checked={accountOnly}
+              onChange={(event) => setAccountOnly(event.target.checked)} />{t('Require verified student accounts')}</label>
+          </>}
           {mode === 'host' && <label>{t('Fair play monitoring')}
             <select value={monitoring} onChange={(event) => setMonitoring(event.target.value as MonitoringMode)}>
               {monitoringModes.map((id) => <option key={id} value={id}>{t(id === 'off' ? 'Off' : id === 'strict' ? 'Strict mode' : 'Monitoring mode')}</option>)}

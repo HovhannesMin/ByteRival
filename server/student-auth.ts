@@ -10,7 +10,7 @@ const sessionAge = 7 * 86_400_000
 const activationAge = 86_400_000
 const dummy = passwordHash(token())
 const scrypt = promisify(scryptCallback)
-async function digestPassword(password: string) {
+export async function digestStudentPassword(password: string) {
   const salt = randomBytes(16).toString('hex')
   return salt + ':' + (await scrypt(password, salt, 64) as Buffer).toString('hex')
 }
@@ -51,7 +51,7 @@ export function studentCookie(res: Response, value: string, authenticated: boole
     sameSite: 'strict', path: '/', maxAge: authenticated ? sessionAge / 1000 : 0,
   }))
 }
-async function newSession(db: DB, student: string) {
+export async function newStudentSession(db: DB, student: string) {
   const now = Date.now()
   const raw = token()
   await db.run('DELETE FROM student_sessions WHERE expires<=?', now)
@@ -67,7 +67,7 @@ export async function studentLogin(db: DB, email: string, password: string, prev
     if (!await db.one('SELECT student_id FROM student_accounts WHERE student_id=? AND password=?', row.id, row.password))
       throw new Problem(401, 'Email or password is incorrect.')
     if (previous) await db.run('DELETE FROM student_sessions WHERE digest=?', hash(previous))
-    return newSession(db, row.id)
+    return newStudentSession(db, row.id)
   })
 }
 export async function issueActivation(db: DB, owner: string, student: string) {
@@ -88,7 +88,7 @@ export async function activateStudent(db: DB, code: string, email: string, passw
     WHERE a.digest=? AND a.expires>? AND ` + active
   const read = () => db.one<{ student_id: string; owner: string; email: string | null }>(lookup, digest, Date.now(), production())
   if (!await read()) throw new Problem(409, 'This invitation is invalid, expired, or already used.')
-  const passwordDigest = await digestPassword(password)
+  const passwordDigest = await digestStudentPassword(password)
   return db.transaction(async () => {
     const invite = await read()
     if (!invite) throw new Problem(409, 'This invitation is invalid, expired, or already used.')
@@ -100,24 +100,26 @@ export async function activateStudent(db: DB, code: string, email: string, passw
     await db.run('DELETE FROM student_activations WHERE digest=?', digest)
     await db.run('DELETE FROM student_sessions WHERE student_id=?', invite.student_id)
     await db.run('INSERT INTO audit_logs VALUES (?,?,?,?,?,?)', token(), invite.owner, 'student-account-activated', invite.student_id, '{}', Date.now())
-    return newSession(db, invite.student_id)
+    return newStudentSession(db, invite.student_id)
   })
 }
 export async function changeStudentPassword(db: DB, user: StudentAccount, current: string, password: string) {
   const row = required(await db.one<{ password: string }>('SELECT password FROM student_accounts WHERE student_id=?', user.id))
   if (!await matchesPassword(current, row.password)) throw new Problem(403, 'Current password is incorrect.')
-  const digest = await digestPassword(password)
+  const digest = await digestStudentPassword(password)
   return db.transaction(async () => {
     if (!(await db.run('UPDATE student_accounts SET password=? WHERE student_id=? AND password=?',
       digest, user.id, row.password)).changes) throw new Problem(409, 'Your password has already changed.')
     await db.run('DELETE FROM student_activations WHERE student_id=?', user.id)
     await db.run('DELETE FROM student_sessions WHERE student_id=?', user.id)
-    return newSession(db, user.id)
+    return newStudentSession(db, user.id)
   })
 }
-export async function studentGroups(db: DB, student: string, owner: string) {
-  return db.all<StudentGroup>(`SELECT g.id,g.name,g.timezone,c.title AS course FROM memberships m
-    JOIN groups g ON g.id=m.group_id JOIN courses c ON c.id=g.course_id
-    WHERE m.student_id=? AND c.owner=? AND m.archived=0 AND g.archived=0 AND c.archived=0
-    ORDER BY c.title,g.name`, student, owner)
+export async function studentGroups(db: DB, account: string) {
+  return db.all<StudentGroup & { rosterId: string }>(`SELECT g.id,g.name,g.timezone,c.title AS course,m.student_id AS "rosterId" FROM memberships m
+    JOIN groups g ON g.id=m.group_id JOIN courses c ON c.id=g.course_id JOIN students s ON s.id=m.student_id AND s.owner=c.owner
+    WHERE (m.student_id=? OR EXISTS (SELECT 1 FROM student_account_links l
+      WHERE l.account_id=? AND l.student_id=m.student_id AND l.owner=c.owner))
+      AND s.archived=0 AND m.archived=0 AND g.archived=0 AND c.archived=0
+    ORDER BY c.title,g.name`, account, account)
 }

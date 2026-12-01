@@ -27,7 +27,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { api, date, number, percent } from './api'
 import { Alert, Avatar, Badge, CourseArt, Empty, Header, LanguageSelector, SeeAll } from './ui'
 import { Brand, BrandLoading, BrandLogo } from './brand'
-import { AuroraArtwork } from './aurora'
+import { AuroraArtwork, AuroraCount } from './aurora'
 import { ThemeControl } from './theme'
 import { useResource, useWorkspace, WorkspaceContext } from './state'
 import {
@@ -92,7 +92,7 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
         <div className="aurora-nav-tools">
           <LanguageSelector />
           <ThemeControl />
-          <Link className="button secondary" to="/student">{t('Student Portal')}</Link>
+          <Link className="button secondary" to="/student/practice">{t('Student Portal')}</Link>
           <Link className="button secondary landing-nav-join" to="/join">{t('Join a Quiz')} <ArrowUpRight size={16} /></Link>
         </div>
       </header>
@@ -299,7 +299,7 @@ function Shell({
             </Empty>
           ) : data ? (
             <WorkspaceContext.Provider value={{ user, data, refresh, signOut, preferences }}>
-              <Outlet />
+              <div className="aurora-page-enter" key={location.pathname}><Outlet /></div>
             </WorkspaceContext.Provider>
           ) : (
             <div role="status" className="loading">
@@ -396,6 +396,7 @@ export function Overview() {
           <Link className="button hero-button" to="/quizzes">
             <CirclePlay size={18} /> {t('Host a live quiz')}
           </Link>
+          <Link className="button hero-student-link" to="/student/practice"><Zap size={17} /> {t('Explore game modes')}</Link>
         </div>
       </section>
       <section className="metric-grid" aria-label={t('Workspace metrics')}>
@@ -405,7 +406,7 @@ export function Overview() {
               <Icon size={22} />
             </div>
             <div>
-              <strong>{number(data.metrics[key])}</strong>
+              <AuroraCount value={data.metrics[key]} />
               <span>{t(label)}</span>
             </div>
           </article>

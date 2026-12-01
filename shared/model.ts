@@ -307,6 +307,8 @@ export type PublicQuestion = Omit<Question, 'answers' | 'explanation' | 'interac
   interaction?: PublicInteraction
 }
 export type GameState = {
+  gameMode?: 'classic' | 'lightning' | 'level' | 'neural'
+  levelProgress?: { difficulty: string; total: number; completed: number; current: boolean }[]
   arenaTheme?: ArenaTheme
   pollOnly?: boolean
   monitoring?: MonitoringMode
@@ -341,6 +343,7 @@ export type GameState = {
     rank?: number
     streak: number
     longestStreak: number
+    neuralNodes?: number[]
     correct?: boolean
     latest?: number
     member: boolean

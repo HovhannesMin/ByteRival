@@ -35,6 +35,9 @@ import { io, type Socket } from 'socket.io-client'
 import { api, number, percent } from './api'
 import { Alert, Avatar, Badge, Copy, LanguageSelector, QuestionCode, QuizMedia } from './ui'
 import { useResource } from './state'
+import type { StudentIdentity } from '../shared/practice'
+import { LightningField, NeuralNetwork, PracticeStages } from './practice-effects'
+import { modeName } from './student'
 import {
   defaultPreferences,
   shapes,
@@ -88,6 +91,9 @@ export function Join() {
   const [busy, setBusy] = useState(false)
   const [avatar, setAvatar] = useState<number>()
   const [category, setCategory] = useState(0)
+  const account = useResource<{ user: StudentIdentity | null }>('/student/auth')
+  const [nicknameOnly, setNicknameOnly] = useState(false)
+  const verified = nicknameOnly ? null : account.data?.user
   const resume = localStorage.getItem('qa.lastRoom')
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -97,8 +103,9 @@ export function Join() {
     try {
       const result = await api<{ id: string }>('/join', 'POST', {
         pin,
-        nickname: fields.get('nickname'),
-        avatar,
+        nickname: verified ? undefined : fields.get('nickname'),
+        useAccount: Boolean(verified),
+        avatar: verified ? undefined : avatar,
       })
       localStorage.setItem('qa.lastRoom', result.id)
       navigate(`/play/${result.id}`)
@@ -131,7 +138,13 @@ export function Join() {
           <BrandLogo symbol />
         </span>
         <h1>{t('Join the arena')}</h1>
-        <p>{t('Enter the game PIN and choose a nickname.')}</p>
+        <p>{verified ? t('Join as {0}', verified.name) : t('Enter the game PIN and choose a nickname.')}</p>
+        {!account.data?.user && <Link className="button translucent" to={'/student' + (pin.length === 6 ? '?livePin=' + pin : '')}>
+          {t('Sign in with a student account')}
+        </Link>}
+        {account.data?.user && <button type="button" className="button translucent" onClick={() => setNicknameOnly(!nicknameOnly)}>
+          {t(nicknameOnly ? 'Use my student account' : 'Join with a nickname')}
+        </button>}
         <form className="form-stack" onSubmit={submit}>
           <label>
             {t('Game PIN')}
@@ -147,7 +160,7 @@ export function Join() {
               placeholder="000000"
             />
           </label>
-          <label>
+          {!verified && <><label>
             {t('Nickname')}
             <input
               name="nickname"
@@ -172,7 +185,7 @@ export function Join() {
               ))}
             </div>
             {avatar !== undefined && <p role="status">{t('Selected')}: {t(characterNames[avatar])}</p>}
-          </details>
+          </details></>}
           <Alert>{error}</Alert>
           <button className="button arena-primary" disabled={busy}>
             {busy ? t('Joining…') : t('Join game')}
@@ -421,6 +434,7 @@ function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
           <li
             className={`round-row place-${p.rank}`}
             key={p.id}
+            data-rank-change={Math.sign(p.movement)}
             style={{ '--stagger': `${i * 110}ms` } as CSSProperties}
           >
             <span className="rank-chip">{p.rank}</span>
@@ -876,6 +890,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
     <main
       className={`arena game-page ${host ? 'presenter' : 'student-game'}`}
       data-arena-theme={state?.arenaTheme ?? 'cyberpunk'}
+      data-game-mode={state?.gameMode ?? 'classic'}
       style={{ '--arena-glow': palette.glow, '--arena-edge': palette.edge, '--arena-base': palette.base, '--arena-accent': palette.accent } as React.CSSProperties}
       onPointerDown={sound.unlock}
     >
@@ -1000,6 +1015,12 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
             }}
           />
         )}
+        {state?.gameMode && state.gameMode !== 'classic' && <div className="live-mode-label">
+          {t(modeName[state.gameMode])}{state.gameMode === 'lightning' && <LightningField />}
+        </div>}
+        {state?.levelProgress && <PracticeStages stages={state.levelProgress} />}
+        {state?.gameMode === 'neural' && state.me && state.index >= 0 &&
+          <NeuralNetwork total={state.total} active={state.me.neuralNodes ?? []} />}
         {state?.phase === 'QUESTION_INTRO' && <Intro state={state} offset={offset} />}
         {state && ['QUESTION_ACTIVE', 'QUESTION_CLOSED', 'ANSWER_REVEAL'].includes(state.phase) && (
           <QuestionScene state={displayState ?? state} host={host} offset={offset} selected={chosen} choose={choose} submit={send} sending={sending} disabled={sending || connection !== 'live'} />
@@ -1174,14 +1195,21 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
 }
 function PlayerBoard({ id }: { id: string }) {
   const { t } = useTranslation()
-  const result = useResource<{ group: string; rows: (Leader & { you: boolean })[] }>(
-    `/player/${id}/leaderboard`,
+  const [month, setMonth] = useState('current')
+  const result = useResource<{ group: string; month: string | null; rows: (Leader & { you: boolean })[] }>(
+    `/player/${id}/leaderboard?month=${month}`,
   )
   return (
     <section className="player-board">
       <h2>
         {result.data?.group ?? t('Group')} {t('leaderboard')}
       </h2>
+      <div className="universe-tools">
+        <button className="button translucent" onClick={() => setMonth('current')}>{t('Current month')}</button>
+        <label>{t('Month')}<input type="month" value={month === 'current' ? result.data?.month ?? '' : month === 'all' ? '' : month}
+          onChange={(event) => setMonth(event.target.value || 'current')} /></label>
+        <button className="button translucent" onClick={() => setMonth('all')}>{t('All-time')}</button>
+      </div>
       <Alert>{result.error}</Alert>
       {result.data?.rows.length ? (
         <ol>

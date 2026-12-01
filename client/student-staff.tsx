@@ -11,49 +11,57 @@ import type { Leader } from '../shared/model'
 
 export function StudentAccounts() {
   const { t } = useTranslation()
-  const source = useResource<{ id: string; name: string; email: string | null; archived: number; invitation_expires: number | null }[]>('/student-accounts')
-  const [invite, setInvite] = useState<{ url: string; name: string; expires: number }>()
+  const source = useResource<{ id: string; name: string; email: string | null; archived: number; verified_account: string | null }[]>('/student-accounts')
+  const [selected, setSelected] = useState<{ id: string; name: string }>()
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  async function inviteStudent(id: string, name: string) {
+  async function save(id: string, accountId?: string) {
     setBusy(true)
     setError('')
     try {
-      const result = await api<{ code: string; expires: number }>('/student-accounts/' + id + '/invitation', 'POST')
-      setInvite({ ...result, url: new URL('/student/activate#code=' + result.code, window.location.origin).href, name })
+      await api('/student-accounts/' + id + '/verification', accountId ? 'PUT' : 'DELETE', accountId ? { accountId } : undefined)
+      setSelected(undefined)
       source.refresh()
     } catch (error) { setError((error as Error).message) }
     finally { setBusy(false) }
   }
   return <div className="universe-stack">
-    <Header title={t('Student Accounts')} description={t('Invite a student already on your roster. Share their activation link privately.')} />
+    <Header title={t('Student Accounts')} description={t('Students create their own accounts. Link their student ID to the matching name on your roster.')} />
     <label>{t('Search')}<input value={search} onChange={(e) => setSearch(e.target.value)} /></label>
-    <Alert>{error || source.error}</Alert>
+    <Alert>{(!selected && error) || source.error}</Alert>
     <ul className="panel universe-card universe-list">{source.data?.filter((student) => student.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map((student) =>
       <li key={student.id}>
-        <div><strong>{student.name}</strong><small>{student.archived ? t('Archived') : student.email ?? t('Account not activated')}</small></div>
-        {!student.archived && <div className="universe-tools">
-          <button className="button secondary" disabled={busy} onClick={() => void inviteStudent(student.id, student.name)}>
-            {t(student.email ? 'Create reset link' : 'Create invitation')}</button>
-          {student.invitation_expires && student.invitation_expires > Date.now() && <button className="button secondary" disabled={busy}
-            onClick={async () => {
-              try { await api('/student-accounts/' + student.id + '/invitation', 'DELETE'); source.refresh() }
-              catch (error) { setError((error as Error).message) }
-            }}>{t('Revoke invitation')}</button>}
+        <div><strong>{student.name}</strong><small>{student.archived ? t('Archived') : student.verified_account ? t('Verified account') : student.email ?? t('Unlinked account')}</small>
+          {student.verified_account && <code>{student.verified_account}</code>}
+        </div>
+        {!student.archived && !student.email && <div className="universe-tools">
+          {student.verified_account ? <button className="button secondary" disabled={busy} onClick={() => {
+            if (window.confirm(t('Remove the account link?'))) void save(student.id)
+          }}>{t('Remove verification')}</button> : <button className="button primary" disabled={busy} onClick={() => {
+            setError('')
+            setSelected(student)
+          }}>{t('Link student ID')}</button>}
         </div>}
       </li>)}</ul>
-    {invite && <Modal title={t('Student invitation')} close={() => setInvite(undefined)}>
-      <div className="form-stack"><strong>{invite.name}</strong><p>{t('This link expires after 24 hours and can be used once.')}</p>
-        <label>{t('Activation link')}<input readOnly value={invite.url} onFocus={(e) => e.target.select()} /></label>
-        <Copy value={invite.url} label={t('Copy link')} />
-      </div>
+    {selected && <Modal title={t('Link student ID')} close={() => setSelected(undefined)}>
+      <form className="form-stack" onSubmit={(event) => {
+        event.preventDefault()
+        const id = String(new FormData(event.currentTarget).get('accountId') ?? '').trim()
+        void save(selected.id, id)
+      }}>
+        <strong>{selected.name}</strong>
+        <label>{t('Student account ID')}<input name="accountId" required minLength={36} maxLength={36} autoComplete="off" /></label>
+        <Alert>{error}</Alert>
+        <button className="button primary" disabled={busy}>{t('Verify student account')}</button>
+      </form>
     </Modal>}
   </div>
 }
 export function PracticePermissions() {
   const { t } = useTranslation()
   const { data } = useWorkspace()
+  const publicSource = useResource<{ quiz_id: string; changed: number }[]>('/public-practice')
   const source = useResource<{ quiz_id: string; group_id: string; solo: number; multiplayer: number; changed: number }[]>('/practice-permissions')
   const [quiz, setQuiz] = useState('')
   const [group, setGroup] = useState('')
@@ -63,6 +71,7 @@ export function PracticePermissions() {
   const [busy, setBusy] = useState(false)
   const selected = data.quizzes.find((item) => item.id === quiz)
   const current = source.data?.find((row) => row.quiz_id === quiz && row.group_id === group)
+  const publicGrant = publicSource.data?.find((row) => row.quiz_id === quiz)
   const groups = data.groups.filter((item) => item.course_id === selected?.course_id && !item.archived)
   return <div className="universe-stack">
     <Header title={t('Practice Permissions')} description={t('Practice shares questions and answers with eligible students. Keep future assessments classroom-only.')} />
@@ -102,6 +111,27 @@ export function PracticePermissions() {
       <Alert>{error || source.error}</Alert><p role="status">{status}</p>
       <button className="button primary" disabled={!quiz || !group || busy}>{t('Save practice access')}</button>
     </form>
+    {quiz && <section className="panel universe-card">
+      <h2>{t('Public practice library')}</h2>
+      <p>{t('Share this quiz for solo practice with students who do not belong to a group.')}</p>
+      <div className="universe-tools">
+        <button className="button secondary" disabled={busy || Boolean(publicGrant && !publicGrant.changed)} onClick={async () => {
+          setBusy(true)
+          setError('')
+          try { await api('/public-practice/' + quiz, 'PUT', { enabled: true }); publicSource.refresh() }
+          catch (error) { setError((error as Error).message) }
+          finally { setBusy(false) }
+        }}>{t(publicGrant?.changed ? 'Publish updated practice quiz' : 'Allow public solo practice')}</button>
+        {publicGrant && <button className="button secondary" disabled={busy} onClick={async () => {
+          setBusy(true)
+          setError('')
+          try { await api('/public-practice/' + quiz, 'PUT', { enabled: false }); publicSource.refresh() }
+          catch (error) { setError((error as Error).message) }
+          finally { setBusy(false) }
+        }}>{t('Remove public practice access')}</button>}
+      </div>
+      <Alert>{publicSource.error}</Alert>
+    </section>}
   </div>
 }
 export function PracticeRooms() {

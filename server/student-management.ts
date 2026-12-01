@@ -15,6 +15,7 @@ const dependencies: Record<RecordType, [string, string, string][]> = {
   students: [
     ['Group memberships', 'memberships', 'student_id=?'], ['Classroom participants', 'participants', 'student_id=? OR linked_student_id=?'],
     ['Student account', 'student_accounts', 'student_id=?'], ['Account invitation', 'student_activations', 'student_id=?'],
+    ['Verified learner account', 'student_account_links', 'student_id=? OR account_id=?'],
     ['External roster identity', 'student_import_identities', 'student_id=?'],
   ],
   groups: [
@@ -26,7 +27,7 @@ const dependencies: Record<RecordType, [string, string, string][]> = {
     ['Groups', 'groups', 'course_id=?'], ['Quizzes', 'quizzes', 'course_id=?'], ['Bank questions', 'question_bank', 'course_id=?'],
   ],
   quizzes: [['Assignments', 'assignments', 'quiz_id=?'], ['Published snapshots', 'quiz_versions', 'quiz_id=?'],
-    ['Practice permissions', 'practice_permissions', 'quiz_id=?']],
+    ['Practice permissions', 'practice_permissions', 'quiz_id=?'], ['Public practice permission', 'public_practice_permissions', 'quiz_id=?']],
 }
 export async function deletionDependencies(db: Pick<DB, 'one'>, kind: RecordType, key: string) {
   const result = []

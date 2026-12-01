@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { io, type Socket } from 'socket.io-client'
-import { ArrowRight, BrainCircuit, Radio, Trophy, Zap } from 'lucide-react'
+import { ArrowRight, Radio, Sparkles, Trophy } from 'lucide-react'
 import { shapes, type Interaction, type PublicQuestion } from '../shared/model'
 import type { PracticeState } from '../shared/practice'
 import { api, number, percent } from './api'
@@ -11,6 +11,7 @@ import { InteractivePlay, InteractionSolution } from './interactive'
 import { useResource } from './state'
 import { Alert, Avatar, Copy, Empty, QuestionCode, QuizMedia } from './ui'
 import { modeName } from './student'
+import { Countdown, LightningField, NeuralNetwork, PracticeConfetti, PracticeStages } from './practice-effects'
 
 type Review = { question: PublicQuestion; selected: string[]; correct: string[]; explanation: string; interaction?: Interaction; solved: boolean }
 const imageFor = (url: string | null | undefined, room: string) => url ? url + '?practice=' + room : url
@@ -92,6 +93,7 @@ function Room({ room }: { room: string }) {
       <span className="universe-connection" role="status">{live ? t(connected ? 'Connected' : 'Reconnecting…') : ''}</span>
     </div>
     <section className="panel universe-card universe-room-title">
+      {state.mode === 'lightning' && <LightningField />}
       <div><span>{t(modeName[state.mode])}</span><h1>{state.title}</h1></div>
       <p>{t('Practice results do not affect official academic points.')}</p>
     </section>
@@ -105,11 +107,10 @@ function Room({ room }: { room: string }) {
         <button className="button secondary" disabled={busy} onClick={() => void action('close')}>{t('Close practice room')}</button>
       </div> : <p role="status">{t('Waiting for the host to start.')}</p>}
     </section>}
-    {state.mode === 'neural' && state.index >= 0 && state.phase !== 'cancelled' && <Neural total={state.total} active={state.me?.nodes ?? []} />}
-    {state.mode === 'level' && state.difficulty && <div className="panel universe-card universe-stage">
-      <strong>{t('Difficulty')} · {t(state.difficulty)}</strong>
-      <progress max={state.total} value={state.index + 1} />
-    </div>}
+    {state.mode === 'neural' && state.index >= 0 && state.phase !== 'cancelled' && <NeuralNetwork total={state.total} active={state.me?.nodes ?? []} />}
+    {state.progress && state.phase !== 'cancelled' && <PracticeStages stages={state.progress} />}
+    {state.phase === 'reveal' && state.reveal?.yourCorrect && (state.me?.currentStreak ?? 0) >= 3 &&
+      <p className="practice-streak" key={state.index} role="status"><Sparkles size={18} /> {t('{0} correct in a row', state.me!.currentStreak)}</p>}
     {state.question && <Question key={state.question.id} state={state} busy={busy} submit={(value) => void submit(value)} timeout={refresh} />}
     {state.phase === 'reveal' && (state.host ? <button className="button primary" disabled={busy} onClick={() => void action('next')}>
       {t(state.index + 1 === state.total ? 'Finish practice' : 'Next question')} <ArrowRight size={16} />
@@ -118,7 +119,7 @@ function Room({ room }: { room: string }) {
       onClick={() => { if (window.confirm(t('Close practice room?'))) void action('close') }}>{t('Close practice room')}</button>}
     {state.standings && state.standings.length > 0 && <section className="panel universe-card">
       <div className="universe-tools"><Trophy size={22} /><h2>{t('Practice Room Leaderboard')}</h2></div>
-      <ul className="universe-list">{state.standings.map((row) => <li key={row.id}>
+      <ul className="universe-list practice-standings">{state.standings.map((row) => <li key={row.id + ':' + row.rank} data-leading={row.rank === 1}>
         <div><Avatar value={row.avatar} size={36} /> <strong>#{row.rank} {row.name}{row.you ? ' · ' + t('You') : ''}</strong>
           <small>{row.correct}/{row.questions} {t('Correct')}{row.questions ? ' · ' + percent(row.correct / row.questions) : ''}</small>
         </div>
@@ -130,7 +131,8 @@ function Room({ room }: { room: string }) {
           <strong>{t(stage.difficulty)}</strong><span>{stage.correct}/{stage.total} {t('Correct')}</span></div>)}
       </div>}
     </section>}
-    {state.phase === 'completed' && <section className="panel universe-card">
+    {state.phase === 'completed' && <section className="panel universe-card practice-finish">
+      {Boolean(state.me?.correct) && <PracticeConfetti />}
       <h2>{t('Practice complete')}</h2>
       <div className="universe-tools">
         {state.host && state.canReview && <button className="button primary" disabled={busy} onClick={() => void perform(async () => {
@@ -178,30 +180,17 @@ function PracticeQr({ link, pin }: { link: string; pin: string }) {
       <Copy value={link} label={t('Copy link')} /></div>
   </div>
 }
-function Neural({ total, active }: { total: number; active: number[] }) {
-  const { t } = useTranslation()
-  const nodes = Array.from({ length: total }, (_, i) => ({ id: i, x: 34 + (i % 10) * 44, y: 28 + Math.floor(i / 10) * 38 }))
-  const on = new Set(active)
-  return <div className="panel universe-card universe-neural">
-    <div className="universe-tools"><BrainCircuit size={22} /><strong>{t('Neural network')}</strong>
-      <span>{active.length}/{total} {t('nodes activated')} · {percent(active.length / total)}</span></div>
-    <svg viewBox={'0 0 466 ' + (54 + (Math.ceil(total / 10) - 1) * 38)} aria-hidden="true">
-      {nodes.slice(1).map((node, index) => <line key={node.id} className={on.has(index) && on.has(node.id) ? 'active' : ''}
-        x1={nodes[index].x} x2={node.x} y1={nodes[index].y} y2={node.y} />)}
-      {nodes.map((node) => <circle key={node.id} cx={node.x} cy={node.y} r="8" className={on.has(node.id) ? 'active' : ''} />)}
-    </svg>
-  </div>
-}
 function Question({ state, busy, submit, timeout }: { state: PracticeState; busy: boolean; submit: (selected: string[]) => void; timeout: () => void }) {
   const { t } = useTranslation()
   const q = attachMedia(state.question!, state.id)
   const [choices, setChoices] = useState<string[]>([])
   const disabled = busy || Boolean(state.selected) || state.phase !== 'question'
   const reveal = state.reveal && { ...state.reveal, interaction: solution(state.reveal.interaction, state.id) }
-  return <section className="panel universe-card universe-question">
+  return <section className="panel universe-card universe-question" data-phase={state.phase}>
     <div className="universe-tools">
       <strong>{t('Question')} {state.index + 1}/{state.total}</strong>
-      {state.phase === 'question' && state.deadline !== null && <Countdown deadline={state.deadline} serverTime={state.serverTime} timeout={timeout} />}
+      {state.phase === 'question' && state.deadline !== null && <Countdown deadline={state.deadline} serverTime={state.serverTime}
+        duration={q.seconds * 1000} lightning={state.mode === 'lightning'} timeout={timeout} />}
     </div>
     <h2>{q.text}</h2>{q.image && <QuizMedia src={q.image} alt={q.imageAlt ?? ''} caption={q.caption} />}
     {q.code && <QuestionCode code={q.code} language={q.language} />}
@@ -221,20 +210,7 @@ function Question({ state, busy, submit, timeout }: { state: PracticeState; busy
       })}</div>}
     {q.type === 'multiple' && !disabled && <button className="button primary" disabled={!choices.length} onClick={() => submit(choices)}>{t('Submit answer')}</button>}
     {state.selected && state.phase === 'question' && <p role="status">{t('Answer locked')}</p>}
-    {reveal && <p role="status">{t(state.selected ? (reveal.yourCorrect === undefined ? 'Answer recorded' : reveal.yourCorrect ? 'Correct' : 'Incorrect') : 'Time is up')}
+    {reveal && <p className="practice-feedback" data-correct={reveal.yourCorrect} role="status">{t(state.selected ? (reveal.yourCorrect === undefined ? 'Answer recorded' : reveal.yourCorrect ? 'Correct' : 'Incorrect') : 'Time is up')}
       {reveal.explanation && ' · ' + reveal.explanation}</p>}
   </section>
-}
-function Countdown({ deadline, serverTime, timeout }: { deadline: number; serverTime: number; timeout: () => void }) {
-  const [remaining, setRemaining] = useState(Math.max(0, Math.ceil((deadline - serverTime) / 1000)))
-  useEffect(() => {
-    const end = performance.now() + deadline - serverTime
-    const timer = setInterval(() => {
-      const seconds = Math.ceil((end - performance.now()) / 1000)
-      setRemaining(Math.max(0, seconds))
-      if (seconds <= 0) { clearInterval(timer); timeout() }
-    }, 150)
-    return () => clearInterval(timer)
-  }, [deadline, serverTime, timeout])
-  return <span className="universe-timer"><Zap size={16} aria-hidden="true" /> {remaining}s</span>
 }

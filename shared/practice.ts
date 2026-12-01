@@ -19,7 +19,7 @@ export type PracticeQuiz = {
 }
 export type PracticeStanding = {
   id: string; name: string; avatar: number; rank: number; score: number; correct: number
-  questions: number; streak: number; nodes: number[]; you: boolean
+  questions: number; streak: number; currentStreak: number; nodes: number[]; you: boolean
   stages: { difficulty: string; total: number; correct: number }[]
 }
 export type PracticeState = {
@@ -28,6 +28,7 @@ export type PracticeState = {
   index: number; total: number; serverTime: number; deadline: number | null; host: boolean
   players: { id: string; name: string; avatar: number }[]
   question?: PublicQuestion; difficulty?: string; selected?: string[]
+  progress?: { difficulty: string; total: number; completed: number; current: boolean }[]
   reveal?: { correct: string[]; explanation?: string; interaction?: Interaction; yourCorrect?: boolean }
   standings?: PracticeStanding[]; me?: PracticeStanding; rematch: string | null; canReview: boolean
 }

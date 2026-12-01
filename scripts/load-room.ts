@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { io, type Socket } from 'socket.io-client'
 import sharp from 'sharp'
+import { learnerOwner, provisionPublicPractice } from '../server/learner-registration'
 import { loadDatabaseIdentity } from '../server/load-metrics'
 import { storeMedia } from '../server/media-import'
 import { openDatabase, id, hash, passwordHash, type DB } from '../server/db'
@@ -25,6 +26,7 @@ assert(Number.isInteger(seconds) && seconds >= 5 && seconds <= 30)
 
 const headers = { Origin: origin, 'X-Quiz-Load-Key': key }
 const interactive = process.env.QA_LOAD_V13 === '1'
+const verified = process.env.QA_LOAD_VERIFIED === '1'
 const multimedia = process.env.QA_LOAD_MULTIMEDIA === '1'
 if (multimedia) assert(process.env.QA_LOAD_LOCAL_SQLITE === '1', 'Multimedia load testing requires isolated local SQLite')
 const baseQuestions: Question[] = Array.from({ length: 10 }, (_, i) => ({
@@ -113,11 +115,23 @@ async function fixture(db: DB, count: number) {
     const roster = Array.from({ length: count }, (_, i) => ({
       studentId: id(), code: Array.from(randomBytes(12), (byte) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[byte & 31]).join(''),
       name: 'Load Student ' + String(i + 1).padStart(3, '0'),
+      account: id(), raw: randomBytes(32).toString('base64url'),
     }))
     await db.run('INSERT INTO students VALUES ' + roster.map(() => '(?,?,?,?,?,?,?,0,?)').join(','),
       ...roster.flatMap(({ studentId, code, name }, i) => [studentId, owner, name, 'Synthetic', name, i % 20, hash(code), now]))
     await db.run('INSERT INTO memberships VALUES ' + roster.map(() => '(?,?,?,0)').join(','),
       ...roster.flatMap(({ studentId }) => [group, studentId, now]))
+    if (verified) {
+      await provisionPublicPractice(db)
+      await db.run('INSERT INTO students VALUES ' + roster.map(() => '(?,?,?,?,?,?,?,0,?)').join(','),
+        ...roster.flatMap(({ account, name }, i) => [account, learnerOwner, name, 'Synthetic', name, i % 20, hash(account), now]))
+      await db.run('INSERT INTO student_accounts(student_id,email,password,created) VALUES ' + roster.map(() => '(?,?,?,?)').join(','),
+        ...roster.flatMap(({ account }) => [account, account + '@example.invalid', 'load-only account', now]))
+      await db.run('INSERT INTO student_account_links VALUES ' + roster.map(() => '(?,?,?,?)').join(','),
+        ...roster.flatMap(({ account, studentId }) => [studentId, account, owner, now]))
+      await db.run('INSERT INTO student_sessions VALUES ' + roster.map(() => '(?,?,?)').join(','),
+        ...roster.flatMap(({ raw, account }) => [hash(raw), account, now + 60 * 60_000]))
+    }
     return roster
   })
   return { email, password, group, assignment, roster, questions }
@@ -164,7 +178,7 @@ async function run(db: DB, count: number) {
     const login = await api('/login', { email: f.email, password: f.password })
     hostCookie = login.cookie
     assert(hostCookie)
-    const game = (await api<{ id: string; pin: string }>('/games', { assignment_id: f.assignment, monitoring: interactive ? 'strict' : 'off', fullscreenMonitoring: interactive }, hostCookie)).data
+    const game = (await api<{ id: string; pin: string }>('/games', { assignment_id: f.assignment, accountOnly: verified, monitoring: interactive ? 'strict' : 'off', fullscreenMonitoring: interactive }, hostCookie)).data
     room = game.id
     const action = (action: HostAction) => api('/games/' + room + '/action', { action }, hostCookie)
     const host = connect(room, hostCookie, 'host')
@@ -174,9 +188,10 @@ async function run(db: DB, count: number) {
     })
     registerDrop(host)
     await reserveJoinBudget(count)
-    const joined = await Promise.allSettled(f.roster.map(async ({ code }, i) => {
+    const joined = await Promise.allSettled(f.roster.map(async ({ code, raw }, i) => {
       const start = performance.now()
-      const response = await api<{ id: string }>('/join', { pin: game.pin, code })
+      const response = await api<{ id: string }>('/join', verified ? { pin: game.pin, useAccount: true } : { pin: game.pin, code },
+        verified ? 'qa_student=' + raw : undefined)
       assert.equal(response.data.id, room)
       assert(response.cookie)
       const client = connect(game.id, response.cookie, 'student')
@@ -401,7 +416,7 @@ async function run(db: DB, count: number) {
     summary(acks).p95Ms <= 1000 && summary(acks).p99Ms <= 2000 &&
     summary(joins).maxMs <= 15_000 && summary(reconnects).maxMs <= 5000 && summary(ingressSpread).maxMs <= 250
   const pass = functionalPass && latencyPass
-  return { count, pass, audit, functionalPass, latencyPass, failure, failures, socketsDropped, plannedDisconnects, duplicateRejections, joins: summary(joins),
+  return { count, verified, pass, audit, functionalPass, latencyPass, failure, failures, socketsDropped, plannedDisconnects, duplicateRejections, joins: summary(joins),
     acks: summary(acks), reconnects: summary(reconnects), requests: summary(requests), dispatchSpread: summary(dispatchSpread),
     ingressSpread: summary(ingressSpread), answerRounds: summary(answerRounds), media: summary(mediaTimes), mediaBytes, signalAcks, signalMs: Math.round(signalMs), server }
 }

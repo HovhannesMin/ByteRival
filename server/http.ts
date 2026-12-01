@@ -37,11 +37,13 @@ import {
   textField,
   type Lecturer,
 } from '../shared/model'
+import { learnerOwner } from './learner-registration'
+import { practiceModes } from '../shared/practice'
 import type { GameEngine } from './game'
 import { Practice } from './practice'
 import { studentRouter } from './student-routes'
 import { studentSession, studentToken } from './student-auth'
-import { monthPeriod } from './student-portal'
+import { currentMonth, monthPeriod } from './student-portal'
 import { planImport } from './student-management'
 import { studentStaffRoutes } from './student-staff-routes'
 
@@ -102,9 +104,10 @@ export async function signedIn(db: DB, header?: string) {
   return raw
     ? (await db.one<LecturerRow>(
         `SELECT l.* FROM lecturers l JOIN auth_sessions a ON a.lecturer_id=l.id
-    WHERE a.token=? AND a.expires>? AND (?=0 OR l.demo=0)`,
+    WHERE a.token=? AND a.expires>? AND l.id<>? AND (?=0 OR l.demo=0)`,
         hash(raw),
         Date.now(),
+        learnerOwner,
         Number(production()),
       ))
     : undefined
@@ -362,8 +365,9 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       req.body,
     )
     const user = (await db.one<LecturerRow>(
-      'SELECT * FROM lecturers WHERE email=? AND (?=0 OR demo=0)',
+      'SELECT * FROM lecturers WHERE email=? AND id<>? AND (?=0 OR demo=0)',
       input.email.toLowerCase(),
+      learnerOwner,
       Number(production()),
     ))
     const authorized = verifyPassword(input.password, user?.password ?? dummyPassword)
@@ -378,13 +382,16 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         code: z.string().max(30).optional(),
         guest: textField(40).optional(),
         nickname: textField(40).optional(),
+        useAccount: z.boolean().default(false),
         avatar: z.number().int().refine(characterIsSelectable).optional(),
       }),
       req.body,
     )
     if (input.code && !groupCode.test(input.code.replace(/[\s-]/g, '').toUpperCase()))
       throw new Problem(403, 'This access code is invalid for the room.')
-    const { gameId, raw } = (await games.join(input, (room) => roomToken(req.headers.cookie, room)))
+    const account = input.useAccount ? await studentSession(db, studentToken(req.headers.cookie)) : undefined
+    if (input.useAccount && !account) throw new Problem(401, 'Sign in to your student account.')
+    const { gameId, raw } = await games.join(input, (room) => roomToken(req.headers.cookie, room), account?.digest)
     setCookie(res, playerCookie(gameId), raw, playerDuration)
     notify(gameId)
     res.json({ id: gameId })
@@ -405,9 +412,13 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       ))
     )
       throw new Problem(403, 'This group leaderboard is private.')
+    const group = required(await db.one<{ timezone: string }>('SELECT timezone FROM groups WHERE id=?', game.group_id))
+    const month = typeof req.query.month === 'string' ? req.query.month : null
+    const selected = month === 'current' ? currentMonth(group.timezone) : month
+    const [from, to] = selected && selected !== 'all' ? monthPeriod(selected, group.timezone) : [null,null] as const
     res.json({
-      group: game.group_name,
-      rows: (await leaderboard(db, game.group_id)).map(({ id, ...row }) => ({
+      group: game.group_name, month: selected,
+      rows: (await leaderboard(db, game.group_id, from, to)).map(({ id, ...row }) => ({
         ...row,
         id: hash(game.group_id + id).slice(0, 20),
         you: id === player.student_id,
@@ -933,13 +944,15 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         guests: z.boolean().default(false),
         arenaTheme: z.enum(arenaThemeIds).optional(),
         monitoring: z.enum(monitoringModes).default('monitoring'), fullscreenMonitoring: z.boolean().optional(),
+        gameMode: z.enum(practiceModes).optional(), lightningSeconds: z.number().int().optional(), accountOnly: z.boolean().optional(),
       }),
       req.body,
     )
     const teacher = lecturer(res.locals.user as LecturerRow)
     const result = await db.transaction(async () => {
       const room = await games.create(teacher.id, input.assignment_id, input.ranked, input.guests,
-        input.arenaTheme ?? teacher.preferences.arenaTheme, input.monitoring, input.fullscreenMonitoring)
+        input.arenaTheme ?? teacher.preferences.arenaTheme, input.monitoring, input.fullscreenMonitoring,
+        { mode: input.gameMode, lightningSeconds: input.lightningSeconds, accountOnly: input.accountOnly })
       if (input.arenaTheme && input.arenaTheme !== teacher.preferences.arenaTheme) {
         await db.run('UPDATE lecturers SET preferences=? WHERE id=?',
           JSON.stringify({ ...teacher.preferences, arenaTheme: input.arenaTheme }), teacher.id)

@@ -14,6 +14,8 @@ import {
 import { hash, id, Problem, required, token, type DB } from './db'
 import { roomBatch, type Outcome } from './room-batch'
 import { type ArenaTheme } from '../shared/arena-style'
+import { lightningTimes, type PracticeMode } from '../shared/practice'
+import { selectPracticeQuestions } from './practice'
 import { publicQuestion, playerQuestion } from './answer-order'
 import { buildAchievements } from './achievements'
 import type { MonitoringMode } from '../shared/integrity'
@@ -24,6 +26,9 @@ type Game = {
   monitoring: MonitoringMode
   fullscreen_monitoring: number
   assignment_id: string
+  game_mode: PracticeMode
+  lightning_seconds: number | null
+  account_only: number
   title: string
   course: string
   group_id: string
@@ -60,7 +65,7 @@ type Round = { question_index: number; skipped: number; is_poll: number }
 type Player = { id: string; role: 'host' | 'student' }
 
 type JoinInput = { pin: string; code?: string; guest?: string; nickname?: string; avatar?: number }
-type JoinRequest = { input: JoinInput; existingToken?: (room: string) => string | undefined }
+type JoinRequest = { input: JoinInput; accountDigest?: string; existingToken?: (room: string) => string | undefined }
 type JoinResult = { gameId: string; raw: string }
 type AnswerRequest = { digest: string; question: string; selected: string[]; received: number; retry: boolean }
 const normalizedCode = (code: string) => hash(code.replace(/[\s-]/g, '').toUpperCase())
@@ -111,7 +116,8 @@ export class GameEngine {
     ))
   }
 
-  async create(owner: string, assignment: string, ranked: boolean, guests: boolean, theme: ArenaTheme = 'cyberpunk', monitoring: MonitoringMode = 'monitoring', fullscreenMonitoring = false) {
+  async create(owner: string, assignment: string, ranked: boolean, guests: boolean, theme: ArenaTheme = 'cyberpunk', monitoring: MonitoringMode = 'monitoring', fullscreenMonitoring = false,
+    options: { mode?: PracticeMode; lightningSeconds?: number; accountOnly?: boolean } = {}) {
     return (await this.db.transaction(async () => {
       const quiz = required(
         (await this.db.one<{ id: string; title: string; questions: string; status: string }>(
@@ -125,16 +131,24 @@ export class GameEngine {
         )),
       )
       if (quiz.status !== 'published') throw new Problem(409, 'Publish the quiz before hosting.')
-      const questions = JSON.parse(quiz.questions) as Question[]
+      const mode = options.mode ?? 'classic'
+      const lightningSeconds = mode === 'lightning' ? options.lightningSeconds ?? 10 : null
+      if (lightningSeconds !== null && !lightningTimes.some((value) => value === lightningSeconds))
+        throw new Problem(422, 'Choose a supported Lightning duration.')
+      const source = JSON.parse(quiz.questions) as Question[]
+      const questions = mode === 'classic' ? source : selectPracticeQuestions(source, mode)
+        .map((question) => lightningSeconds === null ? question : { ...question, seconds: lightningSeconds })
+      const frozen = mode === 'classic' ? quiz.questions : JSON.stringify(questions)
       const issue = quizIssue({ questions })
       if (issue) throw new Problem(422, issue)
+      if (options.accountOnly && guests) throw new Problem(422, 'Verified-account rooms cannot admit guests.')
       if (ranked && guests) throw new Problem(422, 'Guest access is available in practice rooms.')
       const now = this.clock()
       const version = (await this.db.one<{ id: string }>(
         'SELECT id FROM quiz_versions WHERE quiz_id=? AND title=? AND questions=?',
         quiz.id,
         quiz.title,
-        quiz.questions,
+        frozen,
       ))
       const versionId = version?.id ?? id()
       if (!version)
@@ -143,7 +157,7 @@ export class GameEngine {
           versionId,
           quiz.id,
           quiz.title,
-          quiz.questions,
+          frozen,
           now,
         )
       await this.db.run(
@@ -168,7 +182,7 @@ export class GameEngine {
       if (!pin) throw new Problem(503, 'No game PINs are available. Try again.')
       const gameId = id()
       await this.db.run(
-        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?)`,
+        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring,game_mode,lightning_seconds,account_only) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?,?,?,?)`,
         gameId,
         assignment,
         versionId,
@@ -180,13 +194,14 @@ export class GameEngine {
         theme,
         monitoring,
         Number(fullscreenMonitoring && monitoring !== 'off'),
+        mode, lightningSeconds, Number(Boolean(options.accountOnly)),
       )
       return { id: gameId, pin }
     }))
   }
 
-  async join(input: JoinInput, existingToken?: (room: string) => string | undefined) {
-    return this.joinBatch(input.pin, { input, existingToken })
+  async join(input: JoinInput, existingToken?: (room: string) => string | undefined, accountDigest?: string) {
+    return this.joinBatch(input.pin, { input, existingToken, accountDigest })
   }
 
   private async joinMany(pin: string, requests: JoinRequest[]) {
@@ -210,6 +225,19 @@ export class GameEngine {
           )
         : []
       const studentsByCode = new Map(students.map((s) => [s.code_hash, s]))
+      const digests = [...new Set(requests.flatMap((request) => request.accountDigest ? [request.accountDigest] : []))]
+      const signedPlayers = digests.length ? await this.db.all<{ digest: string; id: string; display_name: string; avatar: number }>(
+        `SELECT ss.digest,s.id,s.display_name,s.avatar FROM student_sessions ss
+          JOIN students account ON account.id=ss.student_id AND account.archived=0
+          JOIN memberships m ON m.group_id=? AND m.archived=0
+          JOIN groups g ON g.id=m.group_id AND g.archived=0
+          JOIN courses c ON c.id=g.course_id AND c.archived=0
+          JOIN students s ON s.id=m.student_id AND s.owner=c.owner AND s.archived=0
+          WHERE c.owner=? AND ss.expires>? AND ss.digest IN (${digests.map(() => '?').join(',')})
+          AND (s.id=ss.student_id OR EXISTS (SELECT 1 FROM student_account_links l
+            WHERE l.student_id=s.id AND l.account_id=ss.student_id AND l.owner=c.owner))`,
+        game.group_id, game.owner, Date.now(), ...digests) : []
+      const studentsByAccount = new Map(signedPlayers.map((student) => [student.digest, student]))
       const participants = await this.db.all<Participant>('SELECT * FROM participants WHERE game_id=?', game.id)
       const byStudent = new Map(participants.filter((p) => p.student_id).map((p) => [p.student_id, p]))
       const byToken = new Map(participants.filter((p) => !p.removed).map((p) => [p.token_hash, p]))
@@ -217,10 +245,13 @@ export class GameEngine {
       const added = new Map<string, Participant>()
       const rotated = new Map<string, string>()
       const outcomes: Outcome<JoinResult>[] = []
-      for (const { input, existingToken } of requests) {
+      for (const { input, existingToken, accountDigest } of requests) {
         try {
           if (input.avatar !== undefined && !characterIsSelectable(input.avatar)) throw new Problem(422, 'Choose a character from the approved collection.')
-          const student = input.code ? studentsByCode.get(normalizedCode(input.code)) : undefined
+          const student = accountDigest ? studentsByAccount.get(accountDigest)
+            : input.code ? studentsByCode.get(normalizedCode(input.code)) : undefined
+          if ((accountDigest && !student) || (game.account_only && !accountDigest))
+            throw new Problem(403, 'Sign in with a student account verified for this group.')
           const nickname = input.nickname ?? (game.guests ? input.guest : undefined)
           if (input.code && !student) throw new Problem(403, 'This access code is invalid for the room.')
           if (!student && !nickname) {
@@ -553,7 +584,7 @@ export class GameEngine {
     const round = rounds.find((r) => r.question_index === game.question_index)
     const answers = history.filter((a) => a.question_index === game.question_index)
     const rankings = this.rankAnswers(players, rounds, history, showReveal ? game.question_index : game.question_index - 1)
-    return { questions, q, visible, showReveal, showRank, players, round, answers, rankings }
+    return { questions, q, visible, showReveal, showRank, players, round, rounds, history, answers, rankings }
   }
 
   async state(game: Game, viewer: Player, connected: Set<string>, joinOrigin?: string) {
@@ -562,15 +593,32 @@ export class GameEngine {
   }
 
   roomViews(game: Game, connected: Set<string>, snapshot: Awaited<ReturnType<GameEngine['snapshot']>>) {
-    const { questions, q, visible, showReveal, showRank, players, round, answers, rankings } = snapshot
+    const { questions, q, visible, showReveal, showRank, players, round, rounds, history, answers, rankings } = snapshot
     const counts = Object.fromEntries(q?.answers.map((a) => [a.id, 0]) ?? [])
     if (showReveal && !round?.skipped && !q?.interaction) {
       for (const a of answers)
         for (const selected of JSON.parse(a.selected) as string[]) counts[selected]++
     }
+    const levelProgress = game.game_mode === 'level' && q ? ['easy','medium','hard'].map((stage) => ({
+      difficulty: stage, total: questions.filter((question) => question.difficulty === stage).length,
+      completed: questions.slice(0, game.question_index + Number(showReveal)).filter((question) => question.difficulty === stage).length,
+      current: q.difficulty === stage,
+    })).filter((stage) => stage.total > 0) : undefined
+    const neural = new Map<string, number[]>()
+    if (game.game_mode === 'neural') {
+      const skipped = new Set(rounds.filter((item) => item.skipped || item.is_poll).map((item) => item.question_index))
+      for (const answer of history) {
+        if (!answer.correct || skipped.has(answer.question_index) || (!showReveal && answer.question_index === game.question_index)) continue
+        const active = neural.get(answer.participant_id) ?? []
+        active.push(answer.question_index)
+        neural.set(answer.participant_id, active)
+      }
+    }
     const safeRank = ({ student: _student, ...entry }: Ranking) => entry
     const state: GameState = {
       arenaTheme: game.arena_theme,
+      gameMode: game.game_mode,
+      levelProgress,
       monitoring: game.monitoring,
       fullscreenMonitoring: Boolean(game.fullscreen_monitoring),
       pollOnly: questions.every((question) => question.type === 'poll'),
@@ -630,6 +678,7 @@ export class GameEngine {
           rank: showReveal || game.question_index > 0 ? ownRank?.rank : undefined,
           streak: ownRank?.streak ?? 0,
           longestStreak: ownRank?.longestStreak ?? 0,
+          neuralNodes: game.game_mode === 'neural' ? neural.get(viewer.id) ?? [] : undefined,
           selected: ownAnswer ? JSON.parse(ownAnswer.selected) as string[] : undefined,
           correct: showReveal && !round?.skipped && q?.type !== 'poll' && ownAnswer ? Boolean(ownAnswer.correct) : undefined,
           latest: showReveal ? ownRank?.latest : undefined,

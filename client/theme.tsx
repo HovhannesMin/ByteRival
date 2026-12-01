@@ -6,6 +6,7 @@ const key = 'auriqade.theme'
 const scheme = matchMedia('(prefers-color-scheme: dark)')
 type ThemeChoice = 'system' | 'light' | 'dark'
 const listeners = new Set<() => void>()
+let finishTransition: number | undefined
 
 function choice(value: string | null | undefined): ThemeChoice {
   return value === 'light' || value === 'dark' ? value : 'system'
@@ -15,6 +16,15 @@ function current() {
 }
 function apply(value: ThemeChoice) {
   const theme = value === 'system' ? (scheme.matches ? 'dark' : 'light') : value
+  const root = document.documentElement
+  if (root.dataset.theme && root.dataset.theme !== theme &&
+    root.dataset.motion !== 'reduced' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    root.dataset.themeChanging = 'true'
+    clearTimeout(finishTransition)
+    finishTransition = window.setTimeout(() => { delete root.dataset.themeChanging }, 280)
+    // Commit transition rules before applying the new color tokens.
+    getComputedStyle(document.body).getPropertyValue('background-color')
+  }
   document.documentElement.dataset.themeChoice = value
   document.documentElement.dataset.theme = theme
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#131326' : '#F5F3FF')

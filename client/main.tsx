@@ -10,6 +10,7 @@ import './experience.css'
 import './v13.css'
 import './aurora.css'
 import './universe.css'
+import './universe-motion.css'
 import { BrandLoading } from './brand'
 import { Empty } from './ui'
 
@@ -66,6 +67,7 @@ function App() {
           <Route path="/student" element={<StudentShell />}>
             <Route index element={<StudentHome />} />
             <Route path="activate" element={<StudentHome />} />
+            <Route path="register" element={<StudentHome />} />
             <Route path="library" element={<StudentLibrary />} />
             <Route path="practice" element={<StudentLibrary arena />} />
             <Route path="join" element={<StudentJoin />} />

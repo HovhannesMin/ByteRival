@@ -913,7 +913,7 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     const course = (await read<Dashboard>(staff.request, '/dashboard')).courses[0]
     const group = await write<{ id: string }>(staff.request, '/groups', { course_id: course.id, name: 'Universe fictional class', color: '#6d48ec' })
     const group2 = await write<{ id: string }>(staff.request, '/groups', { course_id: course.id, name: 'Universe other class', color: '#6d48ec' })
-    const [_amina, boreal, other] = await Promise.all(['Amina', 'Boreal', 'Cedar'].map((first_name, i) =>
+    const [amina, boreal] = await Promise.all(['Amina', 'Boreal', 'Cedar'].map((first_name, i) =>
       write<{ id: string }>(staff.request, '/students', { first_name, last_name: 'Fictional', group_id: i === 2 ? group2.id : group.id })))
     const questions: Question[] = ['easy', 'medium', 'hard'].map((difficulty, index) => ({
       id: 'universe-q' + index, text: 'Select one', seconds: 30, points: 1000, mode: 'accuracy', type: 'single',
@@ -925,6 +925,14 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     const password = 'Fictional-Student-Password-1'
     await lecturer.goto('/')
     await expect(lecturer.getByRole('button', { name: 'Menu', exact: true })).toBeVisible()
+    await lecturer.bringToFront()
+    const wave = lecturer.locator('.welcome-hero .aurora-waves')
+    await expect(wave).toHaveCSS('animation-play-state', 'running')
+    const firstFrame = await wave.evaluate((element) => getComputedStyle(element).transform)
+    await expect.poll(() => wave.evaluate((element) => getComputedStyle(element).transform)).not.toBe(firstFrame)
+    await lecturer.getByRole('button', { name: 'Pause Aurora animation' }).click()
+    await expect(wave).toHaveCSS('animation-play-state', 'paused')
+    await lecturer.getByRole('button', { name: 'Resume Aurora animation' }).click()
     await shot(lecturer, 'lecturer-aurora-hero')
     await lecturer.getByRole('button', { name: 'Menu', exact: true }).click()
     await lecturer.getByText('Student Experience', { exact: true }).click()
@@ -933,17 +941,18 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     await expect(lecturer.getByRole('heading', { name: 'Student Accounts', exact: true })).toBeVisible()
     await expect(lecturer.getByText('Amina Fictional', { exact: true })).toBeVisible()
     await shot(lecturer, 'lecturer-student-accounts')
-    await lecturer.locator('li').filter({ hasText: 'Amina Fictional' }).getByRole('button', { name: 'Create invitation' }).click()
-    const invitation = lecturer.getByRole('textbox', { name: 'Activation link' })
-    await expect(invitation).toHaveValue(/\/student\/activate#code=/)
     await student.goto('/student')
     await expect(student.getByRole('heading', { name: 'Student sign in' })).toBeVisible()
+    await expect(student.locator('.aurora-waves')).toHaveCSS('animation-name', 'none')
     await shot(student, 'mobile-student-login')
-    await student.goto(await invitation.inputValue())
-    await shot(student, 'mobile-student-activation')
+    await student.getByRole('link', { name: 'Create a student account' }).click()
+    await expect(student.getByRole('heading', { name: 'Create your student account' })).toBeVisible()
+    await shot(student, 'mobile-student-registration')
+    await student.getByLabel('First name').fill('Amina')
+    await student.getByLabel('Last name').fill('Fictional')
     await student.getByLabel('Email address').fill('amina@fictional.invalid')
     await student.getByLabel('Password', { exact: true }).fill(password)
-    await student.getByRole('button', { name: 'Activate account' }).click()
+    await student.getByRole('button', { name: 'Create account', exact: true }).click()
     await expect(student.getByRole('heading', { name: 'Amina Fictional' })).toBeVisible()
     await student.getByRole('combobox', { name: 'Appearance' }).selectOption('light')
     await shot(student, 'mobile-student-dashboard-light')
@@ -953,23 +962,47 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     await student.getByRole('combobox', { name: 'Լեզու' }).selectOption('en')
     expect(await student.request.get('/api/dashboard').then((r) => r.status())).toBe(401)
     expect(await read(mobile.request, '/student/library')).toEqual([])
-    for (const [who, context, email] of [
-      [boreal, guest, 'boreal@fictional.invalid'], [other, staff, 'cedar@fictional.invalid'],
-    ] as const) {
-      const { code } = await write<{ code: string }>(staff.request, '/student-accounts/' + who.id + '/invitation', {})
-      expect(await status(context, '/student/activate', { code, email, password })).toBe(204)
-    }
+    const publicId = (await read<{ user: { id: string } }>(mobile.request, '/student/auth')).user.id
+    await expect(student.locator('.learner-id code')).toHaveText(publicId)
+    expect((await read<{ groups: unknown[] }>(mobile.request, '/student/home')).groups).toEqual([])
+    await lecturer.locator('li').filter({ hasText: 'Amina Fictional' }).getByRole('button', { name: 'Link student ID' }).click()
+    await lecturer.getByLabel('Student account ID').fill(publicId)
+    await lecturer.getByRole('button', { name: 'Verify student account' }).click()
+    await expect(lecturer.locator('li').filter({ hasText: 'Amina Fictional' })).toContainText('Verified account')
+    await shot(lecturer, 'lecturer-verified-student-id')
+    expect(await status(guest, '/student/register', { first_name: 'Boreal', last_name: 'Test',
+      email: 'boreal@fictional.invalid', password })).toBe(204)
+    const guestId = (await read<{ user: { id: string } }>(guest.request, '/student/auth')).user.id
+    expect(await status(staff, '/student-accounts/' + boreal.id + '/verification', { accountId: guestId }, 'PUT')).toBe(204)
+    expect(await status(staff, '/student-accounts/' + boreal.id + '/verification', { accountId: publicId }, 'PUT')).toBe(409)
+    expect(await status(staff, '/student/register', {
+      first_name: 'Cedar', last_name: 'Ungrouped', email: 'cedar@fictional.invalid', password,
+    })).toBe(204)
+    expect(await read(staff.request, '/student/library')).toEqual([])
+    expect(await status(staff, '/public-practice/' + quiz.id, { enabled: true }, 'PUT')).toBe(204)
+    const publicQuiz = (await read<{ id: string; groupId: string; solo: boolean; multiplayer: boolean }[]>(staff.request, '/student/library'))[0]
+    expect(publicQuiz).toMatchObject({ id: quiz.id, solo: true, multiplayer: false })
+    expect(await status(staff, '/student/practice', { quiz: quiz.id, group: publicQuiz.groupId, mode: 'classic', kind: 'solo' })).toBe(201)
+    expect(await status(staff, '/student/practice', { quiz: quiz.id, group: publicQuiz.groupId, mode: 'classic', kind: 'private' })).toBe(409)
+    expect(await status(staff, '/public-practice/' + quiz.id, { enabled: false }, 'PUT')).toBe(204)
     expect(await status(staff, '/practice-permissions/' + quiz.id + '/' + group.id, { solo: true, multiplayer: true }, 'PUT')).toBe(204)
+    await student.emulateMedia({ reducedMotion: 'no-preference' })
     await student.goto('/student/practice')
+    const modes = student.getByRole('region', { name: 'Choose a game mode' })
+    for (const name of [/Lightning Round/, /Level Up Challenge/, /Neural Challenge/]) {
+      await expect(modes.getByRole('button', { name })).toBeVisible()
+    }
     await expect(student.getByRole('heading', { name: 'Fictional Numbers' })).toBeVisible()
     await shot(student, 'mobile-practice-arena')
     await student.goto('/student/library')
     await expect(student.getByRole('heading', { name: 'Fictional Numbers' })).toBeVisible()
     await shot(student, 'mobile-quiz-library')
+    await student.goto('/student/practice')
+    await modes.getByRole('button', { name: /Neural Challenge/ }).click()
+    await expect(student.getByRole('heading', { name: 'Quizzes for Neural Challenge' })).toBeVisible()
     await student.getByRole('button', { name: 'Create Private Room' }).click()
-    await expect(student.getByRole('button', { name: /Neural Challenge/ })).toBeVisible()
+    await expect(student.getByRole('dialog').getByRole('button', { name: /Neural Challenge/ })).toHaveAttribute('aria-pressed', 'true')
     await shot(student, 'mobile-game-modes')
-    await student.getByRole('button', { name: /Neural Challenge/ }).click()
     await student.getByRole('button', { name: 'Create room' }).click()
     await expect(student.getByRole('heading', { name: 'Practice lobby' })).toBeVisible()
     await expect(student.getByRole('img', { name: 'Scan to join the private room' })).toBeVisible()
@@ -994,6 +1027,9 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     }
     await expect(student.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
     await expect(student.getByText('3/3 nodes activated', { exact: false })).toBeVisible()
+    await expect(student.getByText('Network complete', { exact: true })).toBeVisible()
+    await expect(student.locator('.neural-travel').first()).toHaveCSS('animation-name', 'neural-transmit')
+    await expect(student.locator('.practice-confetti i').first()).toHaveCSS('animation-name', 'practice-fall')
     await shot(student, 'mobile-practice-leaderboard')
     await student.reload()
     await expect(student.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
@@ -1006,14 +1042,76 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     await student.goto('/student/leaderboard')
     await expect(student.getByRole('heading', { name: 'No ranked results for this period' })).toBeVisible()
     await shot(student, 'mobile-monthly-board')
+    await lecturer.goto('/quizzes')
+    const quizCard = lecturer.locator('tr, .quiz-card').filter({ hasText: 'Fictional Numbers' }).first()
+    await expect(quizCard).toBeVisible()
+    await quizCard.getByRole('button', { name: 'Host live', exact: true }).click()
+    const setup = lecturer.getByRole('dialog')
+    await expect(setup.getByLabel('Game format')).toBeVisible()
+    await setup.getByLabel('Game format').selectOption('lightning')
+    await expect(setup.getByLabel('Seconds per question')).toBeVisible()
+    await setup.getByLabel('Require verified student accounts').check()
+    await shot(lecturer, 'lecturer-live-mode-selection')
+    await setup.getByRole('button', { name: 'Close dialog' }).click()
+    const assignment = await write<{ id: string }>(staff.request, '/quizzes/' + quiz.id + '/assign', { group_id: group.id })
+    for (const mode of ['lightning','level']) {
+      const special = await write<{ id: string }>(staff.request, '/games', {
+        assignment_id: assignment.id, gameMode: mode, lightningSeconds: 8, accountOnly: true,
+      })
+      await lecturer.goto('/host/' + special.id)
+      await expect(lecturer.locator('.game-page')).toHaveAttribute('data-game-mode', mode)
+      await write(staff.request, '/games/' + special.id + '/action', { action: 'cancel' })
+    }
+    const official = await write<{ id: string; pin: string }>(staff.request, '/games', {
+      assignment_id: assignment.id, ranked: true, gameMode: 'neural', accountOnly: true,
+    })
+    expect(await status(staff, '/join', { pin: official.pin, useAccount: true })).toBe(403)
+    expect(await status(guest, '/join', { pin: official.pin, nickname: 'Not linked to this request' })).toBe(403)
+    await student.goto('/join?pin=' + official.pin)
+    await expect(student.getByText('Join as Amina Fictional', { exact: true })).toBeVisible()
+    await student.getByRole('button', { name: 'Join game', exact: true }).click()
+    await expect(student.getByRole('heading', { name: 'Waiting for the lecturer' })).toBeVisible()
+    await write(staff.request, '/games/' + official.id + '/action', { action: 'start' })
+    await expect(student.getByRole('heading', { name: 'Select one' })).toBeVisible()
+    const officialHost = await observeSocket(staff, official.id, 'host')
+    let submitted = 0
+    officialHost.on('room:state', (state: GameState) => { submitted = state.submitted })
+    officialHost.connect()
+    try {
+      await student.getByRole('button', { name: 'One', exact: true }).click()
+      await expect.poll(() => submitted).toBe(1)
+      await write(staff.request, '/games/' + official.id + '/action', { action: 'finish' })
+    } finally { officialHost.close() }
+    await student.goto('/student/leaderboard')
+    await expect(student.getByText('Your rank #1', { exact: true })).toBeVisible()
+    const rows = await read<{ rows: (Leader & { you: boolean })[] }>(mobile.request, '/student/leaderboard/' + group.id)
+    expect(rows.rows.find((row) => row.you)?.score).toBe(1000)
+    const report = await read<SessionReport>(staff.request, '/reports/' + official.id)
+    expect(report.rankings[0]).toMatchObject({ student: amina.id, score: 1000 })
+    await shot(student, 'mobile-official-monthly-leaderboard')
+
     for (const [mode, name] of [['Lightning Round', 'mobile-lightning'], ['Level Up Challenge', 'mobile-level-up']]) {
       await student.goto('/student/practice')
+      await modes.getByRole('button', { name: new RegExp(mode) }).click()
       await student.getByRole('button', { name: 'Practice Alone' }).click()
-      await student.getByRole('button', { name: new RegExp(mode) }).click()
-      await student.getByRole('button', { name: 'Start practice' }).click()
+      await expect(student.getByRole('dialog').getByRole('button', { name: new RegExp(mode) })).toHaveAttribute('aria-pressed', 'true')
+      await student.getByRole('dialog').getByRole('button', { name: 'Start practice' }).click()
       await expect(student.getByRole('heading', { name: 'Practice lobby' })).toBeVisible()
       await student.getByRole('button', { name: 'Start practice' }).click()
       await expect(student.getByRole('heading', { name: 'Select one' })).toBeVisible()
+      if (mode === 'Lightning Round') {
+        const arc = student.locator('.timer-arc')
+        await expect(student.locator('.lightning-field path').first()).toHaveCSS('animation-name', 'lightning-track')
+        await expect(arc).toBeVisible()
+        const firstValue = await arc.getAttribute('stroke-dashoffset')
+        await expect.poll(() => arc.getAttribute('stroke-dashoffset')).not.toBe(firstValue)
+      } else {
+        await expect(student.locator('.practice-stages [data-stage=easy]')).toHaveAttribute('aria-current', 'step')
+        await student.getByRole('button', { name: 'One', exact: true }).click()
+        await expect(student.getByText('Stage complete', { exact: true })).toBeVisible()
+        await student.getByRole('button', { name: 'Next question', exact: true }).click()
+        await expect(student.locator('.practice-stages [data-stage=medium]')).toHaveAttribute('aria-current', 'step')
+      }
       await shot(student, name)
     }
     await lecturer.goto('/monthly-leaderboard')

@@ -2,6 +2,12 @@
 
 Updated 2026-12-01.
 
+## Student registration, Live Host formats and motion
+
+- Added independent student registration, private roster-ID verification, and verified-account classroom admission with automatic official score attribution. Public solo practice is an explicit permission.
+- Added Classic, Lightning Round, Level Up Challenge and Neural Challenge to the lecturer's Live Host choices. Preserved the official first-attempt rules and made the authenticated student's monthly leaderboard available from game results.
+- Completed the motion pass across the Aurora banner, logo/loading, menu, page navigation, counters, hover/press states, charts, countdown, streaks, rank changes, podium, confetti/awards and appearance switching.
+
 ## Student Universe local release
 
 - Preserved `3767408cf806397de3178ad0bb43fdbdd015adff` at `backup/pre-student-universe` and `pre-student-universe-stable`. The approved source is on `feature/auriqade-student-universe`.

@@ -1,8 +1,9 @@
 import express, { type Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
-import { gameIdSchema, identifiers } from '../shared/model'
+import { gameIdSchema, identifiers, textField } from '../shared/model'
 import { practiceModes } from '../shared/practice'
+import { studentPreviewDatabase } from '../shared/student-preview'
 import { hash, type DB } from './db'
 import { body, limit } from './http'
 import type { Practice } from './practice'
@@ -10,6 +11,7 @@ import {
   activateStudent, changeStudentPassword, publicStudent, requireStudentSession,
   studentCookie, studentLogin, studentSession, studentToken, type StudentAccount,
 } from './student-auth'
+import { registerLearner } from './learner-registration'
 import { privateBoard, studentHome } from './student-portal'
 
 const email = z.email().max(200).transform((value) => value.toLowerCase())
@@ -25,7 +27,16 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
   const joinLimit = limit(125, 60_000, 'Too many practice room attempts.')
   api.get('/auth', async (req, res) => {
     const user = await studentSession(db, studentToken(req.headers.cookie))
-    res.json({ user: user ? publicStudent(user) : null })
+    res.json({
+      user: user ? publicStudent(user) : null,
+      preview: process.env.NODE_ENV === 'development' && process.env.DATABASE_BACKEND === 'sqlite'
+        && process.env.DATABASE_PATH === studentPreviewDatabase,
+    })
+  })
+  api.post('/register', limit(35, 60 * 60_000, 'Too many registration attempts.'), attempt('email'), async (req, res) => {
+    const input = body(z.object({ first_name: textField(60), last_name: textField(60), email, password }).strict(), req.body)
+    studentCookie(res, await registerLearner(db, input), true)
+    res.sendStatus(204)
   })
   api.post('/activate', access, attempt('code'), async (req, res) => {
     const input = body(z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{43}$/), email, password }), req.body)

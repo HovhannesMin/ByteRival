@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Maximize, ChevronLeft, ChevronRight, Trophy } from 'lucide-react'
 import type { Achievement, PersonalResult, SessionReport } from '../shared/model'
 import { number, percent } from './api'
+import { PracticeConfetti } from './practice-effects'
 import { useTranslation } from './i18n'
 import { useResource } from './state'
 import { Alert, Avatar, Modal } from './ui'
@@ -27,7 +28,8 @@ export function PersonalAwards({ room }: { room: string }) {
   const row = report.data
   if (!row) return <Alert>{report.error}</Alert>
   const items = row.performance?.achievements ?? []
-  return <section className="personal-awards">
+  return <section className="personal-awards aurora-award-scene">
+    {items.length > 0 && <PracticeConfetti />}
     <div className="personal-awards-title">
       <Avatar value={row.avatar} size={86} reaction="win" />
       <div><span className="eyebrow">{t('Your final result')}</span><h2>{row.name}</h2></div>
@@ -92,7 +94,8 @@ export function LecturerAwards({ report }: { report: SessionReport }) {
       setPresent(undefined)
     }}>
       <section className="arena award-presentation" ref={full} key="presenter">
-        <div key={picked.id} className="award-reveal">
+        <div key={picked.id} className="award-reveal aurora-award-scene">
+          {items(picked).length > 0 && <PracticeConfetti />}
           <Avatar value={picked.avatar} size={122} reaction="win" />
           <h2>#{picked.rank} · {picked.name}</h2>
           <p>{number(picked.score)} {t('pts')} · {picked.correct}/{eligible} · {t('Longest streak')}: {picked.performance?.longestStreak ?? '—'}</p>

@@ -33,32 +33,35 @@ export function monthPeriod(month: string, zone: string) {
 }
 
 export async function privateBoard(db: DB, user: StudentAccount, groupId: string, selection?: string) {
-  const group = required((await studentGroups(db, user.id, user.owner)).find((g) => g.id === groupId), 'This group leaderboard is private.')
+  const group = required((await studentGroups(db, user.id)).find((g) => g.id === groupId), 'This group leaderboard is private.')
   const month = selection ?? currentMonth(group.timezone)
   const rows = await leaderboard(db, group.id, ...(month === 'all' ? [null, null] as const : monthPeriod(month, group.timezone)))
-  return { month, zone: group.timezone, rows: rows.map((row) => ({ ...row, you: row.id === user.id, id: hash(group.id + row.id).slice(0, 24) })) }
+  return { month, zone: group.timezone, rows: rows.map((row) => ({ ...row, you: row.id === group.rosterId, id: hash(group.id + row.id).slice(0, 24) })) }
 }
 const official = `FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
  JOIN games x ON x.id=r.game_id JOIN quiz_versions v ON v.id=x.version_id
  JOIN assignments a ON a.id=x.assignment_id JOIN groups g ON g.id=a.group_id
  JOIN courses c ON c.id=g.course_id
- WHERE coalesce(p.student_id,p.linked_student_id)=? AND c.owner=? AND x.completed IS NOT NULL
+ WHERE (coalesce(p.student_id,p.linked_student_id)=? OR EXISTS (
+  SELECT 1 FROM student_account_links l WHERE l.student_id=coalesce(p.student_id,p.linked_student_id)
+  AND l.account_id=? AND l.owner=c.owner)) AND x.completed IS NOT NULL
  AND x.invalidated=0 AND x.ranked=1 AND x.phase!='CANCELLED' AND r.questions>0`
 
 export async function studentHome(db: DB, user: StudentAccount): Promise<StudentHome> {
-  const groups = await studentGroups(db, user.id, user.owner)
+  const groups = await studentGroups(db, user.id)
   const groupTotals = []
   for (const group of groups) {
-    const entry = (await leaderboard(db, group.id)).find((row) => row.id === user.id)
-    const monthly = (await leaderboard(db, group.id, ...monthPeriod(currentMonth(group.timezone), group.timezone))).find((row) => row.id === user.id)
-    groupTotals.push({ ...group, total: entry?.score ?? 0, monthly: monthly?.score ?? 0, rank: monthly?.rank ?? null })
+    const entry = (await leaderboard(db, group.id)).find((row) => row.id === group.rosterId)
+    const monthly = (await leaderboard(db, group.id, ...monthPeriod(currentMonth(group.timezone), group.timezone))).find((row) => row.id === group.rosterId)
+    const { rosterId: _rosterId, ...safeGroup } = group
+    groupTotals.push({ ...safeGroup, total: entry?.score ?? 0, monthly: monthly?.score ?? 0, rank: monthly?.rank ?? null })
   }
   const records = await db.all<StudentHome['history'][number] & { snapshot: string | null }>(
     `SELECT x.id,v.title,a.group_id,g.name AS "group",x.completed,r.score,r.rank,r.correct,r.questions,0 AS streak,
     (SELECT sa.snapshot FROM session_achievements sa WHERE sa.game_id=r.game_id AND sa.participant_id=r.participant_id) AS snapshot
-    ${official} ORDER BY x.completed DESC,x.id DESC LIMIT 100`, user.id, user.owner)
+    ${official} ORDER BY x.completed DESC,x.id DESC LIMIT 100`, user.id, user.id)
   const totals = required(await db.one<{ total: number; correct: number; questions: number }>(
-    'SELECT count(*) AS total,coalesce(sum(r.correct),0) AS correct,coalesce(sum(r.questions),0) AS questions ' + official, user.id, user.owner))
+    'SELECT count(*) AS total,coalesce(sum(r.correct),0) AS correct,coalesce(sum(r.questions),0) AS questions ' + official, user.id, user.id))
   const achievements = records.flatMap(({ id, title, snapshot }) => {
     if (!snapshot) return []
     const result = JSON.parse(snapshot) as AchievementSnapshot
