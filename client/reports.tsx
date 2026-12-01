@@ -6,7 +6,7 @@ import { ShareLeaderboard } from './leaderboard-share'
 import { useTranslation } from './i18n'
 import { useState } from 'react'
 import { ChevronRight, Download, Radio, Trophy } from 'lucide-react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { type SessionReport, type SessionSummary, type Student } from '../shared/model'
 import { api, date, number, percent } from './api'
 import { SessionRows } from './admin'
@@ -148,6 +148,10 @@ export function ReportPage() {
   const { t } = useTranslation()
   const { id } = useParams()
   const { refresh } = useWorkspace()
+  const navigate = useNavigate()
+  const [rematch, setRematch] = useState(false)
+  const [rematchBusy, setRematchBusy] = useState(false)
+  const [rematchError, setRematchError] = useState('')
   const result = useResource<SessionReport>(`/reports/${id}`)
   const [eligibility, setEligibility] = useState(false)
   const [linking, setLinking] = useState<string | null>(null)
@@ -192,12 +196,31 @@ export function ReportPage() {
             <Link className="button secondary" to={`/host/${session.id}`}>
               <Trophy size={17} /> {t(rankings.length ? 'View podium' : 'View completion')}
             </Link>
+            <button className="button secondary" onClick={() => setRematch(true)}>{t('Rematch')}</button>
             <a className="button primary" href={`/api/reports/${session.id}.csv`}>
               <Download size={17} /> {t('Export CSV')}
             </a>
           </>
         }
       />
+      {rematch && <Modal title={t('Rematch')} close={() => { setRematch(false); setRematchError('') }}>
+        <form className="form-stack" onSubmit={async (event) => {
+          event.preventDefault()
+          setRematchBusy(true)
+          setRematchError('')
+          const rank = new FormData(event.currentTarget).get('rematchRank') === 'on'
+          try {
+            const room = await api<{ id: string }>('/games/' + session.id + '/rematch', 'POST', { ranked: rank })
+            navigate('/host/' + room.id)
+          } catch (error) { setRematchError((error as Error).message) }
+          finally { setRematchBusy(false) }
+        }}>
+          <p>{t('Start a new session for this assignment using the current published quiz.')}</p>
+          {!pollOnly && <label className="checkbox-label"><input type="checkbox" name="rematchRank" />{t('Enable official ranking for this rematch')}</label>}
+          <Alert>{rematchError}</Alert>
+          <button className="button primary" disabled={rematchBusy}>{t('Create room')}</button>
+        </form>
+      </Modal>}
       {pollOnly ? (
         <section className="panel">
           <h2>{t('Poll session complete')}</h2>

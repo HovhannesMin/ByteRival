@@ -339,7 +339,7 @@ async function run(db: DB, count: number) {
       const analytics = (await api<{ total: { eligible: number; submitted: number }; rows: { kind: string; perPair: unknown[] }[] }>('/question-analytics?session=' + room, undefined, hostCookie)).data
       assert.equal(analytics.total.eligible, count * competitiveCount)
       assert.equal(analytics.total.submitted, count * competitiveCount)
-      assert.equal(analytics.rows.find((row) => row.kind === 'match')?.perPair.length, 2)
+      if (multimedia) assert.equal(analytics.rows.find((row) => row.kind === 'match')?.perPair.length, 2)
     }
     const board = (await api<Leader[]>('/groups/' + f.group + '/leaderboard', undefined, hostCookie)).data
     const persisted = await db.all<{ participant_id: string; question_index: number; selected: string; points: number; correct: number; elapsed: number }>(

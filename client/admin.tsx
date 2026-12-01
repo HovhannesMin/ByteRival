@@ -1,6 +1,7 @@
 import { useTranslation } from './i18n'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
+  Archive,
   ArrowUpRight,
   BookOpen,
   ChartNoAxesCombined,
@@ -9,6 +10,7 @@ import {
   CirclePlay,
   ClipboardList,
   FilePlus2,
+  FileUp,
   GraduationCap,
   LayoutDashboard,
   LogOut,
@@ -51,6 +53,18 @@ const pages = [
   { title: 'Question Analytics', to: '/question-analytics', icon: ChartNoAxesCombined },
   { title: 'Reports & Analytics', to: '/reports', icon: ChartNoAxesCombined },
   { title: 'Settings', to: '/settings', icon: Settings2 },
+  { title: 'Student Accounts', to: '/student-accounts', icon: GraduationCap },
+  { title: 'Practice Permissions', to: '/practice-permissions', icon: BookOpen },
+  { title: 'Practice Rooms', to: '/practice-rooms', icon: Radio },
+  { title: 'Monthly Leaderboard', to: '/monthly-leaderboard', icon: Trophy },
+  { title: 'Archive & Trash', to: '/archive', icon: Archive },
+  { title: 'Import Students', to: '/import-students', icon: FileUp },
+]
+const navigationGroups = [
+  { title: 'Quizzes', paths: ['/quizzes/new', '/quizzes', '/question-bank', '/sessions', '/question-analytics'] },
+  { title: 'Student Experience', paths: ['/student-accounts', '/practice-permissions', '/practice-rooms'] },
+  { title: 'Analytics', paths: ['/leaderboards', '/monthly-leaderboard', '/reports'] },
+  { title: 'Management', paths: ['/archive', '/import-students', '/settings'] },
 ]
 
 function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
@@ -78,6 +92,7 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
         <div className="aurora-nav-tools">
           <LanguageSelector />
           <ThemeControl />
+          <Link className="button secondary" to="/student">{t('Student Portal')}</Link>
           <Link className="button secondary landing-nav-join" to="/join">{t('Join a Quiz')} <ArrowUpRight size={16} /></Link>
         </div>
       </header>
@@ -185,6 +200,27 @@ function Shell({
   const [menu, setMenu] = useState(false)
   const [account, setAccount] = useState(false)
   const location = useLocation()
+  const menuButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setMenu(false); menuButton.current?.focus() }
+    }
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest('.grouped-nav')) setMenu(false)
+    }
+    document.addEventListener('keydown', escape)
+    document.addEventListener('pointerdown', outside)
+    return () => {
+      document.removeEventListener('keydown', escape)
+      document.removeEventListener('pointerdown', outside)
+    }
+  }, [menu])
+  const navLink = ({ title, to, icon: Icon }: typeof pages[number]) =>
+    <NavLink key={to} to={to} end={to === '/' || to === '/quizzes'} onClick={() => {
+      setMenu(false)
+      menuButton.current?.focus()
+    }}><Icon size={17} /> {t(title)}</NavLink>
   const page =
     pages.find((p) => p.to === location.pathname) ??
     pages.filter((p) => p.to !== '/').find((p) => location.pathname.startsWith(p.to + '/'))
@@ -198,72 +234,28 @@ function Shell({
     update({ ...user, preferences: saved })
   }
   return (
-    <div className="app-shell">
+    <div className="app-shell workspace-top-shell">
       <a href="#main" className="skip-link">
         {t('Skip to content')}
       </a>
-      {menu && (
-        <button
-          className="sidebar-backdrop"
-          aria-label={t('Close navigation')}
-          onClick={() => setMenu(false)}
-        />
-      )}
-      <aside className={`sidebar ${menu ? 'open' : ''}`}>
-        <Brand />
-        <div className="workspace-name">
-          <span className="workspace-icon">
-            <GraduationCap size={19} />
-          </span>
-          <span>
-            <strong>{t('Academy Workspace')}</strong>
-            <small>{t('Lecturer workspace')}</small>
-          </span>
-        </div>
-        <nav aria-label={t('Main navigation')}>
-          <div className="nav-label">{t('Workspace')}</div>
-          {pages.slice(0, 6).map(({ title, to, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/' || to === '/quizzes'}
-              onClick={() => setMenu(false)}
-            >
-              <Icon size={18} />
-              {t(title)}
-            </NavLink>
-          ))}
-          <div className="nav-label split-nav">{t('Classroom')}</div>
-          {pages.slice(6).map(({ title, to, icon: Icon }) => (
-            <NavLink key={to} to={to} onClick={() => setMenu(false)}>
-              <Icon size={18} />
-              {t(title)}
-            </NavLink>
-          ))}
-        </nav>
-        <aside className="sidebar-bottom">
-          <Link className="join-shortcut" to="/join">
-            <span>
-              <Zap size={16} />
-            </span>
-            <span>
-              <strong>{t('Student join')}</strong>
-              <small>{t('Open the PIN entry screen')}</small>
-            </span>
-            <ChevronRight size={15} />
-          </Link>
-        </aside>
-      </aside>
       <div className="shell-main">
         <div className="topbar">
           <div className="topbar-left">
-            <button
-              className="icon-button menu-toggle"
-              aria-label={t('Open navigation')}
-              onClick={() => setMenu(!menu)}
-            >
-              <Menu size={22} />
-            </button>
+            <div className="grouped-nav">
+              <button type="button" className="button secondary workspace-menu-button" ref={menuButton}
+                aria-expanded={menu} aria-controls="workspace-navigation" onClick={() => setMenu(!menu)}>
+                <Menu size={18} /> {t('Menu')}
+              </button>
+              {menu && <nav className="panel grouped-nav-panel" id="workspace-navigation" aria-label={t('Main navigation')}>
+                <div className="grouped-nav-direct">{pages.slice(0, 4).map(navLink)}</div>
+                {navigationGroups.map((group) => <details key={group.title}>
+                  <summary>{t(group.title)} <ChevronDown size={16} /></summary>
+                  <div>{group.paths.map((path) => navLink(pages.find((item) => item.to === path)!))}</div>
+                </details>)}
+                <Link to="/join" onClick={() => setMenu(false)}><Zap size={17} /> {t('Student join')}</Link>
+              </nav>}
+            </div>
+            <Brand />
             <span>{t('Workspace')}</span>
             <ChevronRight size={13} />
             <strong>{t(page?.title ?? 'Overview')}</strong>

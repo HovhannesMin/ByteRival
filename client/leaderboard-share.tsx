@@ -8,22 +8,22 @@ import { useTranslation } from './i18n'
 import { useResource } from './state'
 import { Alert, Avatar, Copy, LanguageSelector, Modal } from './ui'
 
-type Share = { url: string | null; showAll: boolean }
+type Share = { url: string | null; showAll: boolean; month: string | null }
 type Row = { rank: number; name: string; avatar: number; score: number; played: number }
-type SharedBoard = { group: string; course: string; checkedAt: number; showAll: boolean; rows: Row[] }
+type SharedBoard = { group: string; course: string; month: string | null; checkedAt: number; showAll: boolean; rows: Row[] }
 
-export function ShareLeaderboard({ group, name, course }: { group: string; name?: string; course?: string }) {
+export function ShareLeaderboard({ group, name, course, month }: { group: string; name?: string; course?: string; month?: string }) {
   const { t } = useTranslation()
   const [opened, setOpened] = useState(false)
   return <>
     <button type="button" className="button secondary" onClick={() => setOpened(true)}>
       <QrCode size={17} /> {t('Share leaderboard')}
     </button>
-    {opened && <ShareDialog group={group} name={name} course={course} close={() => setOpened(false)} />}
+    {opened && <ShareDialog group={group} name={name} course={course} month={month} close={() => setOpened(false)} />}
   </>
 }
 
-function ShareDialog({ group, name, course, close }: { group: string; name?: string; course?: string; close: () => void }) {
+function ShareDialog({ group, name, course, month, close }: { group: string; name?: string; course?: string; month?: string; close: () => void }) {
   const { t } = useTranslation()
   const path = '/groups/' + group + '/leaderboard-share'
   const initial = useResource<Share>(path)
@@ -43,10 +43,10 @@ function ShareDialog({ group, name, course, close }: { group: string; name?: str
       .catch(() => { if (current) setError('QR code could not be generated.') })
     return () => { current = false }
   }, [share?.url])
-  async function update(enabled: boolean, showAll = false, rotate = false) {
+  async function update(enabled: boolean, showAll = false, rotate = false, scope?: string | null) {
     setBusy(true)
     setError('')
-    try { setChanged(await api<Share>(path, 'PUT', { enabled, showAll, rotate })) }
+    try { setChanged(await api<Share>(path, 'PUT', { enabled, showAll, rotate, month: scope })) }
     catch (error) { setError((error as Error).message) }
     finally { setBusy(false) }
   }
@@ -56,8 +56,11 @@ function ShareDialog({ group, name, course, close }: { group: string; name?: str
       <strong>{[course, name].filter(Boolean).join(' · ')}</strong>
       <p>{t('Anyone with the active link can view this group’s shared rankings.')}</p>
       <Alert>{error || initial.error}</Alert>
-      {share && !share.url && <button className="button primary" disabled={busy} onClick={() => void update(true)}>{t('Enable sharing')}</button>}
+      {share && !share.url && <button className="button primary" disabled={busy} onClick={() => void update(true, false, false, month ?? null)}>{t('Enable sharing')}</button>}
       {share?.url && <>
+        <p>{share.month || t('All-time')}</p>
+        {(month ?? null) !== share.month && <button className="button secondary" disabled={busy}
+          onClick={() => void update(true, share.showAll, true, month ?? null)}>{t(month ? 'Share selected month' : 'Share all-time rankings')}</button>}
         <div ref={code} className={present ? 'share-qr share-qr-full' : 'share-qr'}>
           {image && <img src={image} alt={t('Scan to open the group leaderboard')} />}
           {present && <button className="button secondary" onClick={() => {
@@ -106,7 +109,7 @@ export function SharedLeaderboard() {
       <h1>{source.data?.group ?? t('Group leaderboard')}</h1>
       <Alert>{source.error}</Alert>
       {source.data && <>
-        <p>{t(source.data.showAll ? 'Full rankings' : 'Top 5 students')} · {t('Last checked {0}', date(source.data.checkedAt))}</p>
+        <p>{t(source.data.showAll ? 'Full rankings' : 'Top 5 students')} · {t('Last checked {0}', date(source.data.checkedAt))}{source.data.month && ' · ' + source.data.month}</p>
         <ol className="shared-board-rows">
           {source.data.rows.map((row) => <li key={row.rank} className={`shared-rank shared-rank-${row.rank}`}>
             <b>#{row.rank}</b><Avatar value={row.avatar} />

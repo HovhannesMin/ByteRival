@@ -1,0 +1,373 @@
+import { randomInt } from 'node:crypto'
+import { playerQuestion, publicQuestion } from './answer-order'
+import { hash, id, Problem, required, type DB } from './db'
+import { scoreAnswer, quizIssue, quizSchema, questionAssets, type Question } from '../shared/model'
+import { lightningTimes, type PracticeKind, type PracticeMode, type PracticeQuiz, type PracticeStanding, type PracticeState } from '../shared/practice'
+import type { StudentAccount } from './student-auth'
+
+const lifetime = 2 * 60 * 60_000
+const levels = ['easy', 'medium', 'hard']
+const active = "('lobby','question','reveal')"
+type Room = {
+  id: string; group_id: string; version_id: string; host_id: string; pin: string | null
+  kind: PracticeKind; mode: PracticeMode; seconds: number | null; phase: PracticeState['phase']
+  round_index: number; question_ids: string; created: number; started: number | null
+  deadline: number | null; expires: number; quiz_id: string; title: string
+  questions: string; group_name: string; owner: string; granted_version: string
+}
+type Grant = {
+  quiz_id: string; group_id: string; version_id: string; title: string; questions: string
+  group_name: string; course: string; solo: number; multiplayer: number
+}
+type Player = { student_id: string; name: string; avatar: number }
+type Answer = { student_id: string; round_index: number; selected: string; correct: number; points: number; elapsed: number }
+type NewRoom = { quiz: string; group: string; kind: PracticeKind; mode: PracticeMode; seconds?: number; topic?: string; retry?: string }
+const grantQuery = `SELECT p.*,v.title,v.questions,g.name AS group_name,c.title AS course FROM practice_permissions p
+ JOIN quiz_versions v ON v.id=p.version_id AND v.quiz_id=p.quiz_id JOIN quizzes q ON q.id=p.quiz_id
+ JOIN groups g ON g.id=p.group_id AND q.course_id=g.course_id JOIN courses c ON c.id=g.course_id
+ JOIN memberships m ON m.group_id=g.id AND m.student_id=?
+ WHERE c.owner=? AND m.archived=0 AND g.archived=0 AND c.archived=0 AND q.status='published'
+ AND q.owner=c.owner AND q.title=v.title AND q.questions=v.questions`
+const roomQuery = `SELECT r.*,v.quiz_id,v.title,v.questions,g.name AS group_name,c.owner,p.version_id AS granted_version
+ FROM practice_rooms r JOIN quiz_versions v ON v.id=r.version_id JOIN quizzes q ON q.id=v.quiz_id
+ JOIN groups g ON g.id=r.group_id AND g.course_id=q.course_id JOIN courses c ON c.id=g.course_id
+ JOIN practice_permissions p ON p.group_id=g.id AND p.quiz_id=q.id
+ JOIN memberships m ON m.group_id=g.id AND m.student_id=?
+ WHERE c.owner=? AND q.owner=c.owner AND m.archived=0 AND g.archived=0 AND c.archived=0 AND q.status='published'
+ AND ((r.kind='solo' AND p.solo=1) OR (r.kind='private' AND p.multiplayer=1))`
+const questionsOf = (raw: string) => quizSchema.shape.questions.parse(JSON.parse(raw))
+const lightningCompatible = (q: Question) =>
+  ['single', 'boolean', 'poll'].includes(q.type) && !q.code && q.text.length <= 140
+  && q.answers.every((a) => a.text.length <= 65) && !questionAssets(q).some(Boolean)
+const difficulty = (q: Question) => q.difficulty ?? 'unspecified'
+function compatible(questions: Question[]): PracticeQuiz['modes'] {
+  return {
+    classic: questions.length ? null : 'No questions are available.',
+    lightning: questions.some(lightningCompatible) ? null : 'Needs short single-choice, true/false, or poll questions without media.',
+    level: questions.some((q) => q.type !== 'poll') && questions.every((q) => q.type === 'poll' || levels.includes(difficulty(q)))
+      ? null : 'Set the difficulty of every scored question to use this mode.',
+    neural: questions.some((q) => q.type !== 'poll') ? null : 'Needs at least one scored question.',
+  }
+}
+function selectQuestions(questions: Question[], mode: PracticeMode) {
+  const unavailable = compatible(questions)[mode]
+  if (unavailable) throw new Problem(422, unavailable)
+  if (mode === 'lightning') return questions.filter(lightningCompatible)
+  if (mode === 'level') return questions.filter((q) => q.type !== 'poll')
+    .sort((a, b) => levels.indexOf(difficulty(a)) - levels.indexOf(difficulty(b)))
+  if (mode === 'neural') return questions.filter((q) => q.type !== 'poll')
+  return questions
+}
+export async function setPracticePermission(db: DB, owner: string, quiz: string, group: string, solo: boolean, multiplayer: boolean) {
+  await db.transaction(async () => {
+    const row = required(await db.one<{ title: string; questions: string; status: string; archived: number; closed: number }>(
+      `SELECT q.title,q.questions,q.status,g.archived,c.archived AS closed FROM quizzes q
+      JOIN courses c ON c.id=q.course_id JOIN groups g ON g.course_id=c.id WHERE q.owner=? AND c.owner=? AND q.id=? AND g.id=?`,
+      owner, owner, quiz, group))
+    if (!solo && !multiplayer) {
+      await db.run('DELETE FROM practice_permissions WHERE quiz_id=? AND group_id=?', quiz, group)
+      return
+    }
+    if (row.status !== 'published' || row.archived || row.closed) throw new Problem(409, 'Choose a published quiz and an active group.')
+    const issue = quizIssue({ questions: questionsOf(row.questions) })
+    if (issue) throw new Problem(422, issue)
+    const previous = await db.one<{ id: string }>('SELECT id FROM quiz_versions WHERE quiz_id=? AND title=? AND questions=?',
+      quiz, row.title, row.questions)
+    const version = previous?.id ?? id()
+    if (!previous) await db.run('INSERT INTO quiz_versions VALUES (?,?,?,?,?)', version, quiz, row.title, row.questions, Date.now())
+    await db.run(`INSERT INTO practice_permissions VALUES (?,?,?,?,?) ON CONFLICT(quiz_id,group_id)
+      DO UPDATE SET version_id=excluded.version_id,solo=excluded.solo,multiplayer=excluded.multiplayer`,
+      quiz, group, version, Number(solo), Number(multiplayer))
+  })
+}
+export class Practice {
+  constructor(private readonly db: DB, private readonly clock = Date.now, private readonly joinOrigin?: string) {}
+
+  async library(user: StudentAccount): Promise<PracticeQuiz[]> {
+    const grants = await this.db.all<Grant>(grantQuery + ' ORDER BY v.title,g.name', user.id, user.owner)
+    return grants.map((grant) => {
+      const questions = questionsOf(grant.questions)
+      return {
+        id: grant.quiz_id, groupId: grant.group_id, group: grant.group_name, course: grant.course,
+        title: grant.title, questions: questions.length, seconds: questions.reduce((sum, q) => sum + q.seconds, 0),
+        topics: [...new Set(questions.map((q) => q.topic).filter((topic): topic is string => Boolean(topic)))].sort(),
+        solo: Boolean(grant.solo), multiplayer: Boolean(grant.multiplayer), modes: compatible(questions),
+      }
+    })
+  }
+  private async room(user: StudentAccount, room: string, admitted = true) {
+    const member = admitted ? ' AND EXISTS (SELECT 1 FROM practice_players pp WHERE pp.room_id=r.id AND pp.student_id=m.student_id)' : ''
+    return required(await this.db.one<Room>(roomQuery + ' AND r.id=?' + member, user.id, user.owner, room), 'Practice room unavailable.')
+  }
+  private questions(room: Room) {
+    const indexed = new Map(questionsOf(room.questions).map((q) => [q.id, q]))
+    return (JSON.parse(room.question_ids) as string[]).map((key) => {
+      const q = required(indexed.get(key))
+      return room.mode === 'lightning' ? { ...q, seconds: room.seconds ?? 10 } : q
+    })
+  }
+  private async pin() {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const pin = String(randomInt(100000, 1000000))
+      if (!await this.db.one(`SELECT 1 FROM practice_rooms WHERE pin=? AND phase IN ${active}
+        UNION ALL SELECT 1 FROM games WHERE pin=? AND phase NOT IN ('COMPLETED','CANCELLED','FINAL_PODIUM') LIMIT 1`, pin, pin)) return pin
+    }
+    throw new Problem(503, 'A room PIN is temporarily unavailable.')
+  }
+  async create(user: StudentAccount, input: NewRoom, rematch?: string) {
+    return this.db.transaction(async () => {
+      const previous = rematch ? await this.room(user, rematch) : undefined
+      if (previous && (previous.host_id !== user.id || previous.phase !== 'completed'))
+        throw new Problem(403, 'Only the host of a completed session can start its rematch.')
+      if (previous) input = {
+        quiz: previous.quiz_id, group: previous.group_id, kind: previous.kind, mode: previous.mode,
+        seconds: previous.seconds ?? undefined,
+      }
+      const grant = required(await this.db.one<Grant>(grantQuery + ' AND q.id=? AND g.id=?',
+        user.id, user.owner, input.quiz, input.group), 'This quiz is unavailable for practice.')
+      if (!grant[input.kind === 'solo' ? 'solo' : 'multiplayer'] || (previous && previous.version_id !== grant.version_id))
+        throw new Problem(409, 'This quiz version is no longer available for this practice activity.')
+      if (previous) {
+        const match = await this.db.one<{ id: string }>('SELECT id FROM practice_rooms WHERE rematch_of=?', previous.id)
+        if (match) return match.id
+      }
+      if (input.retry && input.kind !== 'solo') throw new Problem(422, 'Retry incorrect questions in solo practice.')
+      const all = questionsOf(grant.questions)
+      let selection = all.filter((q) => !input.topic || q.topic === input.topic)
+      if (input.retry) {
+        const source = await this.room(user, input.retry)
+        if (source.phase !== 'completed' || source.version_id !== grant.version_id || source.group_id !== grant.group_id)
+          throw new Problem(409, 'Incorrect questions are unavailable for retry.')
+        const correct = await this.db.all<{ round_index: number }>(
+          'SELECT round_index FROM practice_answers WHERE room_id=? AND student_id=? AND correct=1', source.id, user.id)
+        const solved = new Set(correct.map((row) => row.round_index))
+        const missed = new Set(this.questions(source).filter((q, i) => q.type !== 'poll' && !solved.has(i)).map((q) => q.id))
+        selection = selection.filter((q) => missed.has(q.id))
+      }
+      const chosen = previous ? this.questions(previous) : selectQuestions(selection, input.mode)
+      const seconds = input.mode === 'lightning' ? input.seconds ?? 10 : null
+      if (seconds !== null && !lightningTimes.some((value) => value === seconds)) throw new Problem(422, 'Choose a supported Lightning duration.')
+      const now = this.clock()
+      const ongoing = await this.db.one<{ total: number }>(
+        'SELECT count(*) AS total FROM practice_rooms WHERE host_id=? AND expires>? AND phase IN ' + active, user.id, now)
+      if ((ongoing?.total ?? 0) >= 5) throw new Problem(409, 'Close an existing practice room first.')
+      const room = id()
+      await this.db.run(`INSERT INTO practice_rooms
+        (id,group_id,version_id,host_id,kind,mode,seconds,question_ids,pin,phase,created,expires,rematch_of)
+        VALUES (?,?,?,?,?,?,?,?,?,'lobby',?,?,?)`, room, grant.group_id, grant.version_id, user.id, input.kind, input.mode,
+        seconds, JSON.stringify(chosen.map((q) => q.id)), input.kind === 'private' ? await this.pin() : null,
+        now, now + lifetime, previous?.id ?? null)
+      await this.addPlayer(room, user)
+      return room
+    })
+  }
+  async rematch(user: StudentAccount, room: string) {
+    return this.create(user, { quiz: '', group: '', kind: 'solo', mode: 'classic' }, room)
+  }
+  private async addPlayer(room: string, user: StudentAccount) {
+    await this.db.run('INSERT INTO practice_players VALUES (?,?,?,?,?) ON CONFLICT(room_id,student_id) DO NOTHING',
+      room, user.id, user.name, user.avatar, this.clock())
+  }
+  async join(user: StudentAccount, pin: string) {
+    return this.db.transaction(async () => {
+      const row = required(await this.db.one<{ id: string }>(
+        'SELECT id FROM practice_rooms WHERE pin=? AND expires>? AND phase IN ' + active, pin, this.clock()), 'Practice room unavailable.')
+      const room = await this.room(user, row.id, false)
+      if (await this.db.one('SELECT 1 FROM practice_players WHERE room_id=? AND student_id=?', room.id, user.id)) return room.id
+      if (room.phase !== 'lobby' || room.version_id !== room.granted_version) throw new Problem(409, 'This room is no longer accepting participants.')
+      const count = await this.db.one<{ total: number }>('SELECT count(*) AS total FROM practice_players WHERE room_id=?', room.id)
+      if ((count?.total ?? 0) >= 60) throw new Problem(409, 'This practice room is full.')
+      await this.addPlayer(room.id, user)
+      return room.id
+    })
+  }
+  private async begin(room: Room, index: number, q: Question) {
+    const now = this.clock()
+    await this.db.run("UPDATE practice_rooms SET phase='question',round_index=?,started=?,deadline=?,expires=? WHERE id=?",
+      index, now, now + q.seconds * 1_000, now + lifetime, room.id)
+  }
+  async action(user: StudentAccount, roomId: string, action: 'start' | 'next' | 'close', index: number) {
+    await this.db.transaction(async () => {
+      const room = await this.room(user, roomId)
+      if (room.host_id !== user.id) throw new Problem(403, 'Only the host can manage this room.')
+      if (room.expires <= this.clock() || room.phase === 'completed' || room.phase === 'cancelled')
+        throw new Problem(409, 'This practice session has ended.')
+      if (index !== room.round_index) throw new Problem(409, 'This round has already changed.')
+      if (action === 'close') {
+        await this.db.run("UPDATE practice_rooms SET phase='cancelled',deadline=NULL WHERE id=?", roomId)
+        return
+      }
+      const questions = this.questions(room)
+      if (room.phase === 'lobby' && action === 'start') {
+        if (room.granted_version !== room.version_id) throw new Problem(409, 'This practice version has changed. Create a new room.')
+        await this.begin(room, 0, questions[0])
+        return
+      }
+      if (action !== 'next' || (room.phase !== 'reveal' && !(room.phase === 'question' && this.clock() >= (room.deadline ?? 0))))
+        throw new Problem(409, 'Wait until the round finishes.')
+      const next = room.round_index + 1
+      if (questions[next]) await this.begin(room, next, questions[next])
+      else await this.finish(room, questions)
+    })
+  }
+  async answer(user: StudentAccount, roomId: string, question: string, selected: string[], received: number) {
+    return this.db.transaction(async () => {
+      const room = await this.room(user, roomId)
+      const q = this.questions(room)[room.round_index]
+      if (q?.id !== question || room.expires <= received)
+        throw new Problem(409, 'This practice question has changed.')
+      const prior = await this.db.one<{ selected: string }>(
+        'SELECT selected FROM practice_answers WHERE room_id=? AND student_id=? AND round_index=?', roomId, user.id, room.round_index)
+      const encoded = JSON.stringify(selected)
+      if (prior?.selected === encoded) return false
+      if (prior) throw new Problem(409, 'Your answer is already locked.')
+      if (room.phase !== 'question' || room.deadline === null || room.started === null || received >= room.deadline || received < room.started)
+        throw new Problem(409, 'This practice question is closed.')
+      const elapsed = received - room.started
+      let score: ReturnType<typeof scoreAnswer>
+      try { score = scoreAnswer(q, selected, elapsed) }
+      catch (error) { throw new Problem(422, (error as Error).message) }
+      await this.db.run('INSERT INTO practice_answers VALUES (?,?,?,?,?,?,?)',
+        roomId, user.id, room.round_index, encoded, Number(score.correct), score.points, elapsed)
+      const outstanding = await this.db.one(`SELECT 1 FROM practice_players p WHERE p.room_id=? AND NOT EXISTS
+       (SELECT 1 FROM practice_answers a WHERE a.room_id=p.room_id AND a.student_id=p.student_id AND a.round_index=?) LIMIT 1`,
+        roomId, room.round_index)
+      if (!outstanding) await this.db.run("UPDATE practice_rooms SET phase='reveal',deadline=NULL WHERE id=?", roomId)
+      return !outstanding
+    })
+  }
+  private standings(room: Room, questions: Question[], players: Player[], answers: Answer[], last: number, viewer: string) {
+    const byPlayer = new Map<string, Map<number, Answer>>()
+    for (const answer of answers) {
+      if (!byPlayer.has(answer.student_id)) byPlayer.set(answer.student_id, new Map())
+      byPlayer.get(answer.student_id)!.set(answer.round_index, answer)
+    }
+    const rows = players.map((player) => {
+      const records = byPlayer.get(player.student_id)
+      let correct = 0, score = 0, questionsCount = 0, streak = 0, longest = 0, time = 0
+      const nodes: number[] = []
+      const stages = levels.map((key) => ({ difficulty: key, total: 0, correct: 0 }))
+      for (let i = 0; i <= last; i++) {
+        const question = questions[i]
+        if (question.type === 'poll') continue
+        questionsCount++
+        const answer = records?.get(i)
+        const stage = stages.find((s) => s.difficulty === difficulty(question))
+        if (stage) stage.total++
+        if (answer?.correct) {
+          if (stage) stage.correct++
+          correct++
+          score += answer.points
+          time += answer.elapsed
+          longest = Math.max(longest, ++streak)
+          if (room.mode === 'neural') nodes.push(i)
+        } else streak = 0
+      }
+      return { id: hash(room.id + player.student_id).slice(0, 24), name: player.name, avatar: player.avatar,
+        student: player.student_id, rank: 0, you: player.student_id === viewer, correct, score, questions: questionsCount,
+        streak: longest, nodes, stages: stages.filter((stage) => stage.total > 0), time }
+    })
+    const compare = (a: typeof rows[number], b: typeof rows[number]) => room.mode === 'neural'
+      ? b.correct - a.correct || b.score - a.score
+      : b.score - a.score || b.correct - a.correct || a.time - b.time
+    rows.sort((a, b) => compare(a, b) || a.id.localeCompare(b.id))
+    rows.forEach((row, i) => { row.rank = i && compare(row, rows[i - 1]) === 0 ? rows[i - 1].rank : i + 1 })
+    return rows
+  }
+  private players(room: string) {
+    return this.db.all<Player>('SELECT student_id,name,avatar FROM practice_players WHERE room_id=? ORDER BY joined,student_id', room)
+  }
+  private answers(room: string, last: number) {
+    return this.db.all<Answer>('SELECT * FROM practice_answers WHERE room_id=? AND round_index<=?', room, last)
+  }
+  private async finish(room: Room, questions: Question[]) {
+    const rows = await this.standings(room, questions, await this.players(room.id),
+      await this.answers(room.id, room.round_index), room.round_index, room.host_id)
+    for (const row of rows) {
+      await this.db.run('INSERT INTO practice_results VALUES (?,?,?,?,?,?,?)',
+        room.id, row.student, row.rank, row.score, row.correct, row.questions, row.streak)
+    }
+    await this.db.run("UPDATE practice_rooms SET phase='completed',completed=?,deadline=NULL WHERE id=?", this.clock(), room.id)
+  }
+  async advance() {
+    const now = this.clock()
+    const due = await this.db.all<{ id: string }>(`SELECT id FROM practice_rooms WHERE
+      (phase='question' AND deadline<=?) OR (phase IN ${active} AND expires<=?)`, now, now)
+    if (!due.length) return []
+    return this.db.transaction(async () => {
+      const changed: string[] = []
+      for (const { id } of due) {
+        const updated = await this.db.run(`UPDATE practice_rooms SET
+          phase=CASE WHEN expires<=? THEN 'cancelled' ELSE 'reveal' END,deadline=NULL WHERE id=?
+          AND ((phase='question' AND deadline<=?) OR (phase IN ${active} AND expires<=?))`, now, id, now, now)
+        if (updated.changes) changed.push(id)
+      }
+      return changed
+    })
+  }
+  async state(user: StudentAccount, roomId: string): Promise<PracticeState> {
+    return this.db.exclusive(async () => {
+      const room = await this.room(user, roomId)
+      const players = await this.players(room.id)
+      const questions = this.questions(room)
+      const now = this.clock()
+      const phase = room.phase === 'completed' || room.phase === 'cancelled' ? room.phase
+        : room.expires <= now ? 'cancelled'
+          : room.phase === 'question' && now >= (room.deadline ?? 0) ? 'reveal' : room.phase
+      const reveal = phase === 'reveal'
+      const visible = phase === 'question' || reveal
+      const q = visible ? questions[room.round_index] : undefined
+      const answers = q || phase === 'completed' ? await this.answers(room.id, room.round_index) : []
+      const own = q && answers.find((a) => a.student_id === user.id && a.round_index === room.round_index)
+      const standings = reveal || phase === 'completed' || (visible && room.round_index > 0)
+        ? await this.standings(room, questions, players, answers, room.round_index - Number(phase === 'question'), user.id) : []
+      const safe = ({ student: _student, time: _time, ...row }: typeof standings[number]): PracticeStanding => row
+      const personal = standings.find((row) => row.you)
+      const match = phase === 'completed' ? await this.db.one<{ id: string }>(
+        'SELECT id FROM practice_rooms WHERE rematch_of=?', room.id) : undefined
+      return {
+        id: room.id, title: room.title, mode: room.mode, kind: room.kind, group: room.group_name, quizId: room.quiz_id, groupId: room.group_id,
+        joinOrigin: this.joinOrigin, pin: phase === 'lobby' ? room.pin : null, phase, index: room.round_index, total: questions.length,
+        serverTime: now, deadline: phase === 'question' ? room.deadline : null, host: room.host_id === user.id,
+        players: players.map(({ student_id, ...player }) => ({ ...player, id: hash(room.id + student_id).slice(0, 24) })),
+        question: q && playerQuestion(publicQuestion(q), room.id, user.id),
+        difficulty: q && room.mode === 'level' ? difficulty(q) : undefined,
+        selected: own ? JSON.parse(own.selected) as string[] : undefined,
+        reveal: q && reveal ? {
+          correct: q.type === 'poll' ? [] : q.answers.filter((a) => a.correct).map((a) => a.id),
+          explanation: q.explanation, interaction: q.interaction, yourCorrect: q.type !== 'poll' && own ? Boolean(own.correct) : undefined,
+        } : undefined,
+        me: personal ? safe(personal) : undefined,
+        standings: reveal || phase === 'completed' ? (questions.every((q) => q.type === 'poll') ? [] : standings.map(safe)) : undefined,
+        rematch: match?.id ?? null, canReview: phase === 'completed' && room.version_id === room.granted_version,
+      }
+    })
+  }
+  async authorize(user: StudentAccount, roomId: string) {
+    await this.room(user, roomId)
+  }
+  async review(user: StudentAccount, roomId: string) {
+    const room = await this.room(user, roomId)
+    if (room.phase !== 'completed' || room.granted_version !== room.version_id)
+      throw new Problem(403, 'Review is unavailable for this quiz version.')
+    const own = new Map((await this.answers(room.id, room.round_index)).filter((a) => a.student_id === user.id).map((a) => [a.round_index, a]))
+    return this.questions(room).map((q, index) => ({
+      question: playerQuestion(publicQuestion(q), room.id, user.id),
+      selected: own.get(index) ? JSON.parse(own.get(index)!.selected) as string[] : [],
+      correct: q.type === 'poll' ? [] : q.answers.filter((a) => a.correct).map((a) => a.id),
+      explanation: q.explanation, interaction: q.interaction, solved: Boolean(own.get(index)?.correct),
+    }))
+  }
+  async permitsMedia(user: StudentAccount, reference: string, owner: string, roomId: string) {
+    if (user.owner !== owner) return false
+    try {
+      const room = await this.room(user, roomId)
+      if (room.phase === 'cancelled' || (room.phase !== 'completed' && room.expires <= this.clock())
+        || (room.phase === 'completed' && room.granted_version !== room.version_id)) return false
+      return this.questions(room).slice(0, room.round_index + 1).some((q) => questionAssets(q).includes(reference))
+    } catch (error) {
+      if (error instanceof Problem) return false
+      throw error
+    }
+  }
+}

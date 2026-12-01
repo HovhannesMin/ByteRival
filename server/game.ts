@@ -157,7 +157,9 @@ export class GameEngine {
         const candidate = String(randomInt(0, 1_000_000)).padStart(6, '0')
         if (
           !(await this.db.one(
-            `SELECT id FROM games WHERE pin=? AND phase NOT IN ('COMPLETED','CANCELLED','FINAL_PODIUM')`,
+            `SELECT id FROM games WHERE pin=? AND phase NOT IN ('COMPLETED','CANCELLED','FINAL_PODIUM')
+             UNION ALL SELECT id FROM practice_rooms WHERE pin=? AND phase IN ('lobby','question','reveal') LIMIT 1`,
+            candidate,
             candidate,
           ))
         )

@@ -1,0 +1,110 @@
+import express, { type Response } from 'express'
+import { rateLimit } from 'express-rate-limit'
+import { z } from 'zod'
+import { gameIdSchema, identifiers } from '../shared/model'
+import { practiceModes } from '../shared/practice'
+import { hash, type DB } from './db'
+import { body, limit } from './http'
+import type { Practice } from './practice'
+import {
+  activateStudent, changeStudentPassword, publicStudent, requireStudentSession,
+  studentCookie, studentLogin, studentSession, studentToken, type StudentAccount,
+} from './student-auth'
+import { privateBoard, studentHome } from './student-portal'
+
+const email = z.email().max(200).transform((value) => value.toLowerCase())
+const password = z.string().min(12).max(128)
+export function studentRouter(db: DB, practice: Practice, notify: (room: string) => void) {
+  const api = express.Router()
+  const access = limit(150, 60_000, 'Too many attempts. Try again in a minute.')
+  const attempt = (field: 'email' | 'code') => rateLimit({
+    windowMs: 60_000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator: (req) => hash(String(typeof req.body?.[field] === 'string' ? req.body[field] : '').slice(0, 200).toLowerCase()),
+    message: { error: 'Too many attempts. Try again in a minute.' },
+  })
+  const joinLimit = limit(125, 60_000, 'Too many practice room attempts.')
+  api.get('/auth', async (req, res) => {
+    const user = await studentSession(db, studentToken(req.headers.cookie))
+    res.json({ user: user ? publicStudent(user) : null })
+  })
+  api.post('/activate', access, attempt('code'), async (req, res) => {
+    const input = body(z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{43}$/), email, password }), req.body)
+    studentCookie(res, await activateStudent(db, input.code, input.email, input.password), true)
+    res.sendStatus(204)
+  })
+  api.post('/login', access, attempt('email'), async (req, res) => {
+    const input = body(z.object({ email, password: z.string().min(1).max(128) }), req.body)
+    studentCookie(res, await studentLogin(db, input.email, input.password, studentToken(req.headers.cookie)), true)
+    res.sendStatus(204)
+  })
+  api.use(async (req, res, next) => {
+    res.locals.received = Date.now()
+    res.locals.student = await requireStudentSession(db, studentToken(req.headers.cookie))
+    next()
+  })
+  const user = (res: Response) => res.locals.student as StudentAccount
+  api.post('/logout', async (req, res) => {
+    const raw = studentToken(req.headers.cookie)
+    if (raw) await db.run('DELETE FROM student_sessions WHERE digest=?', hash(raw))
+    studentCookie(res, '', false)
+    res.sendStatus(204)
+  })
+  api.put('/preferences', async (req, res) => {
+    const preferences = body(z.object({ reduceMotion: z.boolean() }).strict(), req.body)
+    await db.run('UPDATE student_accounts SET preferences=? WHERE student_id=?', JSON.stringify(preferences), user(res).id)
+    res.json(preferences)
+  })
+  api.put('/password', access, rateLimit({ windowMs: 60_000, limit: 12, keyGenerator: (_req, res) => user(res).id, message: { error: 'Too many attempts.' } }), async (req, res) => {
+    const input = body(z.object({ current: z.string().min(1).max(128), password }), req.body)
+    studentCookie(res, await changeStudentPassword(db, user(res), input.current, input.password), true)
+    res.sendStatus(204)
+  })
+  api.get('/home', async (_req, res) => res.json(await studentHome(db, user(res))))
+  api.get('/leaderboard/:group', async (req, res) => {
+    const group = body(identifiers, req.params.group)
+    const { month } = body(z.object({ month: z.string().max(7).optional() }), req.query)
+    res.json(await privateBoard(db, user(res), group, month))
+  })
+  api.get('/library', async (_req, res) => res.json(await practice.library(user(res))))
+  api.post('/practice', joinLimit, async (req, res) => {
+    const input = body(z.object({
+      quiz: identifiers, group: identifiers, kind: z.enum(['solo', 'private']),
+      mode: z.enum(practiceModes), seconds: z.number().int().optional(),
+      topic: z.string().trim().max(120).optional(), retry: gameIdSchema.optional(),
+    }).strict(), req.body)
+    res.status(201).json({ id: await practice.create(user(res), input) })
+  })
+  api.post('/practice/join', joinLimit, async (req, res) => {
+    const { pin } = body(z.object({ pin: z.string().regex(/^\d{6}$/) }), req.body)
+    const id = await practice.join(user(res), pin)
+    notify(id)
+    res.json({ id })
+  })
+  api.get('/practice/:room', async (req, res) => {
+    res.json(await practice.state(user(res), body(gameIdSchema, req.params.room)))
+  })
+  api.get('/practice/:room/review', async (req, res) => {
+    res.json(await practice.review(user(res), body(gameIdSchema, req.params.room)))
+  })
+  api.post('/practice/:room/answer', rateLimit({ windowMs: 10_000, limit: 30,
+    keyGenerator: (_req, res) => user(res).id, message: { error: 'Too many answer requests.' } }), async (req, res) => {
+    const room = body(gameIdSchema, req.params.room)
+    const input = body(z.object({ question: identifiers, selected: z.array(z.string().max(501)).min(1).max(16) }), req.body)
+    if (await practice.answer(user(res), room, input.question, input.selected, res.locals.received as number)) notify(room)
+    res.sendStatus(204)
+  })
+  api.post('/practice/:room/action', async (req, res) => {
+    const room = body(gameIdSchema, req.params.room)
+    const { action, index } = body(z.object({ action: z.enum(['start','next','close']), index: z.number().int().min(-1).max(500) }), req.body)
+    await practice.action(user(res), room, action, index)
+    notify(room)
+    res.sendStatus(204)
+  })
+  api.post('/practice/:room/rematch', joinLimit, async (req, res) => {
+    const room = body(gameIdSchema, req.params.room)
+    const id = await practice.rematch(user(res), room)
+    notify(room)
+    res.status(201).json({ id })
+  })
+  return api
+}

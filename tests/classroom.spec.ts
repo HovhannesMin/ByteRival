@@ -271,7 +271,8 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await write(teacher.request, `/courses/${course.id}/archive`, { archived: true }, 'PATCH')
     await write(teacher.request, `/courses/${course.id}/archive`, { archived: false }, 'PATCH')
     const [mainCourse] = initial.courses
-    await host.getByRole('link', { name: 'Courses', exact: true }).click()
+    await host.getByRole('button', { name: 'Menu', exact: true }).click()
+    await host.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Courses', exact: true }).click()
     await host.screenshot({ path: testInfo.outputPath('courses.png') })
     await host.getByRole('link', { name: `Open ${mainCourse.title}` }).click()
     await expect(
@@ -891,5 +892,157 @@ test('interactive gameplay, private fair play, bank and analytics', async ({ bro
     await host.screenshot({ path: output('per-question-analytics'), fullPage: true })
   } finally {
     await Promise.all([staff.close(), phone.close()])
+  }
+})
+
+test('Student Universe connects lecturer permissions, mobile practice and monthly history', async ({ browser }, testInfo) => {
+  const staff = await browser.newContext({ viewport: { width: 1440, height: 950 } })
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', isMobile: true, hasTouch: true })
+  const guest = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+  const lecturer = await staff.newPage()
+  const student = await mobile.newPage()
+  const peer = await guest.newPage()
+  const status = async (context: BrowserContext, path: string, data: unknown, method = 'POST') =>
+    (await context.request.fetch(origin + '/api' + path, { method, headers, data })).status()
+  const shot = async (page: Page, name: string) => {
+    await expectNoOverflow(page)
+    await page.screenshot({ path: testInfo.outputPath(name + '.png'), fullPage: true, animations: 'disabled' })
+  }
+  try {
+    await write(staff.request, '/login', { email: 'teacher@test.invalid', password: lecturerPassword })
+    const course = (await read<Dashboard>(staff.request, '/dashboard')).courses[0]
+    const group = await write<{ id: string }>(staff.request, '/groups', { course_id: course.id, name: 'Universe fictional class', color: '#6d48ec' })
+    const group2 = await write<{ id: string }>(staff.request, '/groups', { course_id: course.id, name: 'Universe other class', color: '#6d48ec' })
+    const [_amina, boreal, other] = await Promise.all(['Amina', 'Boreal', 'Cedar'].map((first_name, i) =>
+      write<{ id: string }>(staff.request, '/students', { first_name, last_name: 'Fictional', group_id: i === 2 ? group2.id : group.id })))
+    const questions: Question[] = ['easy', 'medium', 'hard'].map((difficulty, index) => ({
+      id: 'universe-q' + index, text: 'Select one', seconds: 30, points: 1000, mode: 'accuracy', type: 'single',
+      difficulty: difficulty as Question['difficulty'], code: '', explanation: 'Practice solution', shuffle: true, topic: 'Numbers',
+      answers: [{ id: 'correct', text: 'One', correct: true }, { id: 'wrong', text: 'Two', correct: false }],
+    }))
+    const quiz = await write<{ id: string }>(staff.request, '/quizzes', { title: 'Fictional Numbers', description: '', course_id: course.id, questions })
+    await write(staff.request, '/quizzes/' + quiz.id + '/publish', { published: true }, 'PATCH')
+    const password = 'Fictional-Student-Password-1'
+    await lecturer.goto('/')
+    await expect(lecturer.getByRole('button', { name: 'Menu', exact: true })).toBeVisible()
+    await shot(lecturer, 'lecturer-aurora-hero')
+    await lecturer.getByRole('button', { name: 'Menu', exact: true }).click()
+    await lecturer.getByText('Student Experience', { exact: true }).click()
+    await shot(lecturer, 'grouped-menu')
+    await lecturer.getByRole('link', { name: 'Student Accounts', exact: true }).click()
+    await expect(lecturer.getByRole('heading', { name: 'Student Accounts', exact: true })).toBeVisible()
+    await expect(lecturer.getByText('Amina Fictional', { exact: true })).toBeVisible()
+    await shot(lecturer, 'lecturer-student-accounts')
+    await lecturer.locator('li').filter({ hasText: 'Amina Fictional' }).getByRole('button', { name: 'Create invitation' }).click()
+    const invitation = lecturer.getByRole('textbox', { name: 'Activation link' })
+    await expect(invitation).toHaveValue(/\/student\/activate#code=/)
+    await student.goto('/student')
+    await expect(student.getByRole('heading', { name: 'Student sign in' })).toBeVisible()
+    await shot(student, 'mobile-student-login')
+    await student.goto(await invitation.inputValue())
+    await shot(student, 'mobile-student-activation')
+    await student.getByLabel('Email address').fill('amina@fictional.invalid')
+    await student.getByLabel('Password', { exact: true }).fill(password)
+    await student.getByRole('button', { name: 'Activate account' }).click()
+    await expect(student.getByRole('heading', { name: 'Amina Fictional' })).toBeVisible()
+    await student.getByRole('combobox', { name: 'Appearance' }).selectOption('light')
+    await shot(student, 'mobile-student-dashboard-light')
+    await student.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
+    await student.getByRole('combobox', { name: 'Language' }).selectOption('hy')
+    await shot(student, 'mobile-student-dashboard-dark-hy')
+    await student.getByRole('combobox', { name: 'Լեզու' }).selectOption('en')
+    expect(await student.request.get('/api/dashboard').then((r) => r.status())).toBe(401)
+    expect(await read(mobile.request, '/student/library')).toEqual([])
+    for (const [who, context, email] of [
+      [boreal, guest, 'boreal@fictional.invalid'], [other, staff, 'cedar@fictional.invalid'],
+    ] as const) {
+      const { code } = await write<{ code: string }>(staff.request, '/student-accounts/' + who.id + '/invitation', {})
+      expect(await status(context, '/student/activate', { code, email, password })).toBe(204)
+    }
+    expect(await status(staff, '/practice-permissions/' + quiz.id + '/' + group.id, { solo: true, multiplayer: true }, 'PUT')).toBe(204)
+    await student.goto('/student/practice')
+    await expect(student.getByRole('heading', { name: 'Fictional Numbers' })).toBeVisible()
+    await shot(student, 'mobile-practice-arena')
+    await student.goto('/student/library')
+    await expect(student.getByRole('heading', { name: 'Fictional Numbers' })).toBeVisible()
+    await shot(student, 'mobile-quiz-library')
+    await student.getByRole('button', { name: 'Create Private Room' }).click()
+    await expect(student.getByRole('button', { name: /Neural Challenge/ })).toBeVisible()
+    await shot(student, 'mobile-game-modes')
+    await student.getByRole('button', { name: /Neural Challenge/ }).click()
+    await student.getByRole('button', { name: 'Create room' }).click()
+    await expect(student.getByRole('heading', { name: 'Practice lobby' })).toBeVisible()
+    await expect(student.getByRole('img', { name: 'Scan to join the private room' })).toBeVisible()
+    await shot(student, 'mobile-private-lobby-qr')
+    const id = student.url().split('/').at(-1)!
+    const lobby = await read<{ pin: string }>(mobile.request, '/student/practice/' + id)
+    expect(await status(staff, '/student/practice/join', { pin: lobby.pin })).toBe(404)
+    await peer.goto('/student/join?pin=' + lobby.pin)
+    await peer.getByRole('button', { name: 'Join room' }).click()
+    await expect(peer.getByRole('heading', { name: 'Practice lobby' })).toBeVisible()
+    expect(await status(guest, '/student/practice/' + id + '/action', { action: 'start', index: -1 })).toBe(403)
+    await student.getByRole('button', { name: 'Start practice' }).click()
+    for (let i = 0; i < questions.length; i++) {
+      await expect(student.getByRole('heading', { name: 'Select one' })).toBeVisible()
+      await expect(student.getByRole('button', { name: 'One', exact: true })).toBeEnabled()
+      await expect(peer.getByRole('button', { name: i ? 'One' : 'Two', exact: true })).toBeEnabled()
+      await student.getByRole('button', { name: 'One', exact: true }).click()
+      await peer.getByRole('button', { name: i ? 'One' : 'Two', exact: true }).click()
+      await expect(student.getByText('Practice solution', { exact: false })).toBeVisible()
+      if (i === 0) await shot(student, 'mobile-neural-reveal')
+      await student.getByRole('button', { name: i === questions.length - 1 ? 'Finish practice' : 'Next question' }).click()
+    }
+    await expect(student.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
+    await expect(student.getByText('3/3 nodes activated', { exact: false })).toBeVisible()
+    await shot(student, 'mobile-practice-leaderboard')
+    await student.reload()
+    await expect(student.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
+    await student.getByRole('button', { name: 'Review answers' }).click()
+    await expect(student.locator('.universe-review li')).toHaveCount(3)
+    await student.getByRole('button', { name: 'Rematch' }).click()
+    await expect(student.getByRole('heading', { name: 'Practice lobby' })).toBeVisible()
+    expect(student.url().endsWith('/' + id)).toBe(false)
+    await shot(student, 'mobile-rematch')
+    await student.goto('/student/leaderboard')
+    await expect(student.getByRole('heading', { name: 'No ranked results for this period' })).toBeVisible()
+    await shot(student, 'mobile-monthly-board')
+    for (const [mode, name] of [['Lightning Round', 'mobile-lightning'], ['Level Up Challenge', 'mobile-level-up']]) {
+      await student.goto('/student/practice')
+      await student.getByRole('button', { name: 'Practice Alone' }).click()
+      await student.getByRole('button', { name: new RegExp(mode) }).click()
+      await student.getByRole('button', { name: 'Start practice' }).click()
+      await expect(student.getByRole('heading', { name: 'Practice lobby' })).toBeVisible()
+      await student.getByRole('button', { name: 'Start practice' }).click()
+      await expect(student.getByRole('heading', { name: 'Select one' })).toBeVisible()
+      await shot(student, name)
+    }
+    await lecturer.goto('/monthly-leaderboard')
+    await expect(lecturer.getByRole('heading', { name: 'Monthly Leaderboard' })).toBeVisible()
+    await shot(lecturer, 'lecturer-monthly-board')
+    await lecturer.goto('/practice-permissions')
+    await expect(lecturer.getByRole('heading', { name: 'Practice Permissions' })).toBeVisible()
+    await shot(lecturer, 'lecturer-practice-permissions')
+    const spare = await write<{ id: string }>(staff.request, '/students', { first_name: 'Unused', last_name: 'Fictional' })
+    await write(staff.request, '/students/' + spare.id + '/archive', { archived: true }, 'PATCH')
+    await lecturer.goto('/archive')
+    await expect(lecturer.getByRole('heading', { name: 'Archive & Trash' })).toBeVisible()
+    await expect(lecturer.getByText('Unused Fictional')).toBeVisible()
+    await shot(lecturer, 'lecturer-archive')
+    await lecturer.getByRole('button', { name: 'Permanent Delete' }).click()
+    await lecturer.getByRole('textbox', { name: 'Type DELETE to confirm' }).fill('DELETE')
+    await lecturer.getByRole('dialog').getByRole('button', { name: 'Permanent Delete' }).click()
+    await expect(lecturer.getByText('Unused Fictional')).toHaveCount(0)
+    await lecturer.goto('/import-students')
+    await lecturer.getByRole('combobox', { name: 'Group', exact: true }).selectOption(group.id)
+    await lecturer.getByRole('button', { name: 'Import CSV' }).click()
+    await lecturer.getByLabel('Roster CSV').setInputFiles({
+      name: 'fictional.csv', mimeType: 'text/csv',
+      buffer: Buffer.from('first_name,last_name\\nAmina,Fictional\\nDelta,Fictional\\nDelta,Fictional\\n'.replaceAll('\\n', '\n')),
+    })
+    await lecturer.getByRole('button', { name: 'Preview import' }).click()
+    await expect(lecturer.getByRole('heading', { name: 'CSV import preview' })).toBeVisible()
+    await shot(lecturer, 'lecturer-csv-preview')
+  } finally {
+    await Promise.all([staff.close(), mobile.close(), guest.close()])
   }
 })

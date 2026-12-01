@@ -36,6 +36,16 @@ Local development defaults to SQLite WAL mode. Production requires PostgreSQL in
 
 The production path, SQLite backup and restore procedures, and the PostgreSQL port are in [deployment](DEPLOYMENT.md) and the [README](README.md).
 
+## Student Universe
+
+Student identity links to the lecturer's existing roster ID. Hashed expiring invitations, salted password digests, hashed sessions and role-specific cookies protect activation, reset, and the student API. Both REST and the practice Socket.IO namespace validate room membership and the granted quiz snapshot. Socket notifications prompt clients to fetch an authorized view. The room host sees the same question and reveal data as participants.
+
+Migration `011_student_universe.sql` adds `student_accounts`, `student_activations`, `student_sessions`, `practice_permissions`, `practice_rooms`, `practice_players`, `practice_answers`, `practice_results` and `student_import_identities`. Indexes cover session lookup and expiry, group permissions, active PINs, room timing, student practice history and import identities. The result and answer keys include the participant and room. Migration `012_student_universe_operations.sql` adds an official-rematch link and an optional calendar month on revocable group shares.
+
+Practice rooms reference immutable quiz content, with server-validated targets, timing, and mode scoring. The roster and quiz version are shared with classroom play. Practice finalization writes exclusively to the practice tables. The official aggregate retains the existing first-attempt eligibility and calendar views filter completed sessions after resolving attempts. Student private history stays within the student's identity and current group boards require active enrollment. CSV preview and commit apply the same normalization and transaction checks. Archived records keep their relationships, and deletion checks them again inside the transaction.
+
+See the [verified behaviors and runbook](docs/STUDENT_UNIVERSE.md) and [duplicate maintenance instructions](docs/STUDENT_DUPLICATES.md).
+
 ## Functional and topic references
 
 The PIN lobby, host controls and podium flow drew on Kahoot’s public support material. The six course categories and their links come from the Academy course pages. Auriqade includes original local course covers, branding, avatar art and synthesized sounds. [Kahoot live hosting](https://support.kahoot.com/hc/en-us/articles/360039422694-How-to-host-a-live-kahoot), [Kahoot live game tips](https://support.kahoot.com/hc/en-us/articles/360039900153-Tips-for-hosting-a-live-game), [Picsart Academy AI Modern Software Developer](https://picsartacademy.am/en/courses/modern-ai-software-developer)

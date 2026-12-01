@@ -9,6 +9,7 @@ import './arena.css'
 import './experience.css'
 import './v13.css'
 import './aurora.css'
+import './universe.css'
 import { BrandLoading } from './brand'
 import { Empty } from './ui'
 
@@ -34,6 +35,20 @@ const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
 const SharedLeaderboard = lazy(() => import('./leaderboard-share').then((m) => ({ default: m.SharedLeaderboard })))
 const Join = lazy(() => import('./game').then((m) => ({ default: m.Join })))
 
+const StudentShell = lazy(() => import('./student').then((m) => ({ default: m.StudentShell })))
+const StudentHome = lazy(() => import('./student').then((m) => ({ default: m.StudentHomePage })))
+const StudentLibrary = lazy(() => import('./student').then((m) => ({ default: m.PracticeLibrary })))
+const StudentJoin = lazy(() => import('./student').then((m) => ({ default: m.StudentJoin })))
+const StudentLeaderboard = lazy(() => import('./student').then((m) => ({ default: m.StudentLeaderboard })))
+const StudentSettings = lazy(() => import('./student').then((m) => ({ default: m.StudentSettings })))
+const StudentRoom = lazy(() => import('./practice-room').then((m) => ({ default: m.StudentPracticeRoom })))
+const StudentAccounts = lazy(() => import('./student-staff').then((m) => ({ default: m.StudentAccounts })))
+const PracticePermissions = lazy(() => import('./student-staff').then((m) => ({ default: m.PracticePermissions })))
+const PracticeRooms = lazy(() => import('./student-staff').then((m) => ({ default: m.PracticeRooms })))
+const StaffMonthly = lazy(() => import('./student-staff').then((m) => ({ default: m.StaffMonthly })))
+const ArchiveTrash = lazy(() => import('./student-staff').then((m) => ({ default: m.ArchiveTrash })))
+const ImportStudents = lazy(() => import('./student-staff').then((m) => ({ default: m.ImportStudents })))
+
 function App() {
   const { t } = useTranslation()
   return (
@@ -48,7 +63,24 @@ function App() {
           <Route path="/join" element={<Join />} />
           <Route path="/play/:id" element={<Arena role="student" />} />
           <Route path="/host/:id" element={<Arena role="host" />} />
+          <Route path="/student" element={<StudentShell />}>
+            <Route index element={<StudentHome />} />
+            <Route path="activate" element={<StudentHome />} />
+            <Route path="library" element={<StudentLibrary />} />
+            <Route path="practice" element={<StudentLibrary arena />} />
+            <Route path="join" element={<StudentJoin />} />
+            <Route path="room/:room" element={<StudentRoom />} />
+            <Route path="leaderboard" element={<StudentLeaderboard />} />
+            <Route path="results" element={<StudentHome results />} />
+            <Route path="settings" element={<StudentSettings />} />
+          </Route>
           <Route element={<Admin />}>
+            <Route path="/student-accounts" element={<StudentAccounts />} />
+            <Route path="/practice-permissions" element={<PracticePermissions />} />
+            <Route path="/practice-rooms" element={<PracticeRooms />} />
+            <Route path="/monthly-leaderboard" element={<StaffMonthly />} />
+            <Route path="/archive" element={<ArchiveTrash />} />
+            <Route path="/import-students" element={<ImportStudents />} />
             <Route index element={<Overview />} />
             <Route path="/courses" element={<Courses />} />
             <Route path="/courses/:id" element={<CoursePage />} />

@@ -38,6 +38,12 @@ import {
   type Lecturer,
 } from '../shared/model'
 import type { GameEngine } from './game'
+import { Practice } from './practice'
+import { studentRouter } from './student-routes'
+import { studentSession, studentToken } from './student-auth'
+import { monthPeriod } from './student-portal'
+import { planImport } from './student-management'
+import { studentStaffRoutes } from './student-staff-routes'
 
 const authCookie = 'qa_staff'
 const playerCookie = (room: string) => `qa_p_${room}`
@@ -109,7 +115,7 @@ async function makeAuth(db: DB, res: Response, owner: string) {
   await db.run('INSERT INTO auth_sessions VALUES (?,?,?)', hash(raw), owner, Date.now() + signInDuration)
   setCookie(res, authCookie, raw, signInDuration)
 }
-function limit(max: number, windowMs: number, message: string) {
+export function limit(max: number, windowMs: number, message: string) {
   return rateLimit({
     limit: max,
     windowMs,
@@ -328,7 +334,7 @@ function exportCsv(res: Response, file: string, rows: (string | number | null | 
     .send('\ufeff' + csv(rows))
 }
 
-export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set()) {
+export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set(), practice = new Practice(db), practiceNotify: (room: string) => void = () => {}) {
   const api = express.Router()
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -340,6 +346,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     next()
   })
   api.use(express.json({ limit: '4mb' }))
+  api.use('/student', studentRouter(db, practice, practiceNotify))
   api.get('/health', async (_req, res) => {
     try { await db.one('SELECT 1 AS ok'); res.json({ ok: true }) }
     catch { res.status(503).json({ ok: false }) }
@@ -429,14 +436,14 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const key = req.params.token
     if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(key)) throw new Problem(404, 'This leaderboard link is unavailable.')
     const board = await db.transaction(async () => {
-      const share = required(await db.one<{ group_id: string; name: string; course: string; show_all: number; created: number }>(
-        `SELECT s.group_id,s.show_all,s.created,g.name,c.title AS course
+      const share = required(await db.one<{ group_id: string; name: string; course: string; show_all: number; timezone: string; month: string | null }>(
+        `SELECT s.group_id,s.show_all,s.month,g.name,g.timezone,c.title AS course
         FROM leaderboard_shares s JOIN groups g ON g.id=s.group_id JOIN courses c ON c.id=g.course_id
         WHERE s.token=? AND g.archived=0 AND c.archived=0`, key,
       ), 'This leaderboard link is unavailable.')
-      const rows = await leaderboard(db, share.group_id)
+      const rows = await leaderboard(db, share.group_id, ...(share.month ? monthPeriod(share.month, share.timezone) : [null, null] as const))
       return {
-        group: share.name, course: share.course, showAll: Boolean(share.show_all), checkedAt: Date.now(),
+        group: share.name, course: share.course, month: share.month, showAll: Boolean(share.show_all), checkedAt: Date.now(),
         rows: rows.slice(0, share.show_all ? rows.length : 5).map(({ name, avatar, rank, score, played }) => ({
           name, avatar, rank, score, played,
         })),
@@ -454,6 +461,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     next()
   })
   const owner = (res: Response) => (res.locals.user as LecturerRow).id
+  studentStaffRoutes(staff, db, games, owner, access)
   staff.post('/logout', async (req, res) => {
     const raw = appCookie(req.headers.cookie, authCookie)
     if (raw) await db.run('DELETE FROM auth_sessions WHERE token=?', hash(raw))
@@ -572,30 +580,32 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   const shareLink = (req: express.Request, key: string) =>
     new URL('/leaderboard/share/' + key, sharedOrigin ?? process.env.PUBLIC_ORIGIN ?? `http://${req.headers.host}`).href
   const shareState = async (req: express.Request, group: string) => {
-    const share = await db.one<{ token: string; show_all: number }>(
-      'SELECT token,show_all FROM leaderboard_shares WHERE group_id=?', group,
+    const share = await db.one<{ token: string; show_all: number; month: string | null }>(
+      'SELECT token,show_all,month FROM leaderboard_shares WHERE group_id=?', group,
     )
-    return { url: share ? shareLink(req, share.token) : null, showAll: Boolean(share?.show_all) }
+    return { url: share ? shareLink(req, share.token) : null, showAll: Boolean(share?.show_all), month: share?.month ?? null }
   }
   staff.get('/groups/:id/leaderboard-share', async (req, res) => {
     const group = await getGroup(db, owner(res), req.params.id)
     res.json(await shareState(req, group.id))
   })
   staff.put('/groups/:id/leaderboard-share', async (req, res) => {
-    const input = body(z.object({ enabled: z.boolean(), showAll: z.boolean().default(false), rotate: z.boolean().default(false) }), req.body)
+    const input = body(z.object({ enabled: z.boolean(), showAll: z.boolean().default(false), rotate: z.boolean().default(false), month: z.string().max(7).nullable().optional() }), req.body)
     const status = await db.transaction(async () => {
       const group = await getGroup(db, owner(res), req.params.id)
       if (!input.enabled) await db.run('DELETE FROM leaderboard_shares WHERE group_id=?', group.id)
       else {
         if (group.archived || group.closed) throw new Problem(409, 'Restore the group before sharing.')
-        const existing = await db.one<{ token: string }>('SELECT token FROM leaderboard_shares WHERE group_id=?', group.id)
+        if (input.month) monthPeriod(input.month, group.timezone)
+        const existing = await db.one<{ token: string; month: string | null }>('SELECT token,month FROM leaderboard_shares WHERE group_id=?', group.id)
+        const month = input.month === undefined ? existing?.month ?? null : input.month
         if (existing && !input.rotate) {
-          await db.run('UPDATE leaderboard_shares SET show_all=? WHERE group_id=?', Number(input.showAll), group.id)
+          await db.run('UPDATE leaderboard_shares SET show_all=?,month=? WHERE group_id=?', Number(input.showAll), month, group.id)
         } else {
           await db.run(
-            `INSERT INTO leaderboard_shares (group_id,token,show_all,created) VALUES (?,?,?,?)
-              ON CONFLICT(group_id) DO UPDATE SET token=excluded.token,show_all=excluded.show_all,created=excluded.created`,
-            group.id, token(), Number(input.showAll), Date.now(),
+            `INSERT INTO leaderboard_shares (group_id,token,show_all,created,month) VALUES (?,?,?,?,?)
+              ON CONFLICT(group_id) DO UPDATE SET token=excluded.token,show_all=excluded.show_all,created=excluded.created,month=excluded.month`,
+            group.id, token(), Number(input.showAll), Date.now(), month,
           )
         }
       }
@@ -605,7 +615,8 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   })
   staff.get('/groups/:id/leaderboard', async (req, res) => {
     const group = (await getGroup(db, owner(res), req.params.id))
-    const [from, to] = boardPeriod(req.query, group.timezone)
+    const [from, to] = typeof req.query.month === 'string'
+      ? monthPeriod(req.query.month, group.timezone) : boardPeriod(req.query, group.timezone)
     res.json((await leaderboard(db, group.id, from, to)))
   })
   staff.get('/groups/:id/leaderboard.csv', async (req, res) => {
@@ -644,17 +655,30 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const info = body(studentInput, req.body)
     res.status(201).json((await db.transaction(async () => (await createStudent(db, owner(res), info)))))
   })
+  const rosterImport = z.object({ group_id: identifiers, students: z.array(z.unknown()).min(1).max(500), report: z.boolean().optional() })
+  staff.post('/students/import/preview', async (req, res) => {
+    const input = body(rosterImport, req.body)
+    await getGroup(db, owner(res), input.group_id)
+    const plan = await planImport(db, owner(res), input.students)
+    res.json({ counts: plan.counts, rows: plan.rows.map(({ row, status }) => ({ row, status })) })
+  })
   staff.post('/students/import', async (req, res) => {
-    const info = body(
-      z.object({ group_id: identifiers, students: z.array(studentInput).min(1).max(500) }),
-      req.body,
-    )
-    const added = await db.transaction(async () => {
-      const rows = []
-      for (const student of info.students) rows.push(await createStudent(db, owner(res), { ...student, group_id: info.group_id }))
-      return rows
+    const input = body(rosterImport, req.body)
+    const result = await db.transaction(async () => {
+      const staffId = owner(res)
+      const group = await getGroup(db, staffId, input.group_id)
+      if (group.archived || group.closed) throw new Problem(409, 'Choose an active group.')
+      const plan = await planImport(db, staffId, input.students)
+      const added = []
+      for (const row of plan.rows) {
+        if (row.status !== 'new') continue
+        const student = await createStudent(db, staffId, { ...row.student, group_id: group.id })
+        if (row.external) await db.run('INSERT INTO student_import_identities VALUES (?,?,?)', staffId, row.external, student.id)
+        added.push(student)
+      }
+      return { added, counts: plan.counts, rows: plan.rows.map(({ row, status }) => ({ row, status })) }
     })
-    res.status(201).json(added)
+    res.status(201).json(input.report ? result : result.added)
   })
   staff.get('/students/:id', async (req, res) => {
     res.json((await studentProfile(db, owner(res), req.params.id)))
@@ -1078,7 +1102,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   return api
 }
 
-export async function media(db: DB, games: GameEngine, req: Request, res: Response) {
+export async function media(db: DB, games: GameEngine, req: Request, res: Response, practice = new Practice(db)) {
   const fileId = body(gameIdSchema, req.params.id)
   const media = required(
     (await db.one<{ owner: string; mime: string }>(
@@ -1102,6 +1126,10 @@ export async function media(db: DB, games: GameEngine, req: Request, res: Respon
         .slice(0, game.phase === 'QUESTION_INTRO' ? game.question_index : game.question_index + 1)
         .some((q) => questionAssets(q).includes(reference))
       if (allowed) break
+    }
+    if (!allowed && typeof req.query.practice === 'string' && gameIdSchema.safeParse(req.query.practice).success) {
+      const student = await studentSession(db, studentToken(req.headers.cookie))
+      allowed = Boolean(student && await practice.permitsMedia(student, reference, media.owner, req.query.practice))
     }
     if (!allowed) throw new Problem(404, 'Image unavailable.')
   }

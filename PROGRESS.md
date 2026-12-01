@@ -1,6 +1,13 @@
 # Auriqade progress
 
-Updated 2026-11-30.
+Updated 2026-12-01.
+
+## Student Universe local release
+
+- Preserved `3767408cf806397de3178ad0bb43fdbdd015adff` at `backup/pre-student-universe` and `pre-student-universe-stable`. The approved source is on `feature/auriqade-student-universe`.
+- Added secure roster-linked accounts, group-scoped practice access, solo and private multiplayer, three practice modes, rematch, monthly official leaderboards, CSV preview, and dependency-protected Archive & Trash.
+- Tested upgrade and the official score boundary on isolated SQLite and loopback PostgreSQL. Load tests verified 50 and 60 official students on SQLite, 50 practice students across ten rooms, and 50 official students alongside 15 practice students. See [local testing and deployment](docs/STUDENT_UNIVERSE.md) for measurements and [duplicate management](docs/STUDENT_DUPLICATES.md) for the separate maintenance procedure.
+- The preview uses `data/auriqade-student-universe-preview.sqlite`. This release stays in the local checkout for owner review.
 
 ## Infrastructure naming
 

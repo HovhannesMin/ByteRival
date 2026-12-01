@@ -1,0 +1,370 @@
+import { createContext, useContext, useEffect, useState, type FormEvent } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowRight, BookOpen, BrainCircuit, GraduationCap, Layers, LogOut, Radio, Trophy, Zap } from 'lucide-react'
+import { type PracticeQuiz, type PracticeMode, type StudentBoard, type StudentHome, type StudentIdentity, lightningTimes, practiceModes } from '../shared/practice'
+import { api, date, number, percent } from './api'
+import { AuroraArtwork } from './aurora'
+import { Brand, BrandLoading } from './brand'
+import { useTranslation } from './i18n'
+import { useResource } from './state'
+import { ThemeControl } from './theme'
+import { Alert, Avatar, Empty, Header, LanguageSelector } from './ui'
+
+const StudentContext = createContext<StudentIdentity | null>(null)
+export const useStudent = () => useContext(StudentContext)!
+export const modeName: Record<PracticeMode, string> = {
+  classic: 'Classic', lightning: 'Lightning Round', level: 'Level Up Challenge', neural: 'Neural Challenge',
+}
+const modeDescriptions: Record<PracticeMode, string> = {
+  classic: 'Play the quiz with its original rules.',
+  lightning: 'Answer short questions against a faster timer.',
+  level: 'Progress through the available difficulty stages.',
+  neural: 'Activate a network node with each correct answer.',
+}
+const modeIcons = { classic: BookOpen, lightning: Zap, level: Layers, neural: BrainCircuit }
+
+export function StudentShell() {
+  const { t } = useTranslation()
+  const auth = useResource<{ user: StudentIdentity | null }>('/student/auth')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const user = auth.data?.user
+  const [navOpen, setNavOpen] = useState(false)
+  const activating = location.pathname === '/student/activate'
+  const invite = new URLSearchParams(location.hash.slice(1)).get('code') ?? ''
+  useEffect(() => {
+    if (!user) return
+    document.documentElement.dataset.motion = user.reduceMotion ? 'reduced' : 'full'
+    return () => { document.documentElement.dataset.motion = 'full' }
+  }, [user])
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await api('/student/' + (activating ? 'activate' : 'login'), 'POST', Object.fromEntries(new FormData(event.currentTarget)))
+      if (activating) navigate('/student', { replace: true })
+      auth.refresh()
+    } catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
+  if (auth.error) return <Empty title={t('Auriqade could not connect')} description={auth.error}>
+    <button className="button secondary" onClick={auth.refresh}>{t('Retry')}</button>
+  </Empty>
+  if (!auth.data) return <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
+  return <div className="universe">
+    <a className="skip-link" href="#student-main">{t('Skip to content')}</a>
+    <header className="universe-bar">
+      <Brand to={user ? '/student' : '/'} />
+      <div className="universe-tools"><LanguageSelector /><ThemeControl />
+        {user && <button type="button" className="button secondary" onClick={async () => {
+          try { await api('/student/logout', 'POST'); auth.refresh() }
+          catch (error) { setError((error as Error).message) }
+        }}><LogOut size={16} /> {t('Sign out')}</button>}
+      </div>
+    </header>
+    {(!user || activating) ? <main id="student-main" className="universe-content universe-entry">
+      <section className="universe-hero">
+        <AuroraArtwork mark />
+        <div><span className="eyebrow">{t('Student Universe')}</span>
+          <h1>{t('Learn Together. Grow Together.')}</h1>
+          <p>{t('Practice at your pace, study with classmates, and follow your classroom progress.')}</p>
+        </div>
+      </section>
+      <section className="panel universe-auth">
+        <GraduationCap size={30} />
+        <h2>{t(activating ? 'Activate student account' : 'Student sign in')}</h2>
+        {activating && <p>{t('Use the one-time invitation from your lecturer to set your password.')}</p>}
+        <form className="form-stack" onSubmit={submit}>
+          {activating && <label>{t('Invitation code')}<input name="code" required defaultValue={invite} autoComplete="off" /></label>}
+          <label>{t('Email address')}<input type="email" name="email" required autoComplete="username" /></label>
+          <label>{t('Password')}<input type="password" name="password" required maxLength={128}
+            minLength={activating ? 12 : undefined} autoComplete={activating ? 'new-password' : 'current-password'} /></label>
+          <Alert>{error}</Alert>
+          <button className="button primary" disabled={busy}>{t(activating ? 'Activate account' : 'Sign in')}</button>
+        </form>
+        <div className="universe-tools">
+          <Link to={activating ? '/student' : '/student/activate'}>{t(activating ? 'Student sign in' : 'I have an invitation')}</Link>
+          <Link to="/join">{t('Join a Quiz')}</Link>
+          <Link to="/">{t('Lecturer workspace')}</Link>
+        </div>
+      </section>
+    </main> : <main id="student-main" className="universe-content">
+      {!location.pathname.startsWith('/student/room/') && <div className="universe-navigation" onKeyDown={(event) => {
+        if (event.key === 'Escape' && navOpen) { setNavOpen(false); event.currentTarget.querySelector('button')?.focus() }
+      }}>
+        <button type="button" className="button secondary universe-nav-toggle" onClick={() => setNavOpen(!navOpen)}
+          aria-expanded={navOpen} aria-controls="student-navigation">{t('Student navigation')}</button>
+        <nav id="student-navigation" className={'universe-tabs' + (navOpen ? ' expanded' : '')} aria-label={t('Student navigation')}>
+        {[
+          ['Overview', '/student'], ['Quiz Library', '/student/library'], ['Practice Arena', '/student/practice'],
+          ['Join private room', '/student/join'], ['Monthly Leaderboard', '/student/leaderboard'],
+          ['My Results', '/student/results'], ['Settings', '/student/settings'],
+        ].map(([label, path]) => <NavLink key={path} to={path} end onClick={() => setNavOpen(false)}>{t(label)}</NavLink>)}
+        </nav>
+      </div>}
+      <Alert>{error}</Alert>
+      <StudentContext.Provider value={user}><Outlet context={auth.refresh} /></StudentContext.Provider>
+    </main>}
+  </div>
+}
+
+export function StudentHomePage({ results = false }: { results?: boolean }) {
+  const { t } = useTranslation()
+  const user = useStudent()
+  const source = useResource<StudentHome>('/student/home')
+  const data = source.data
+  if (!data) return source.error ? <Alert>{source.error}</Alert> : <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
+  return <div className="universe-stack">
+    {results ? <Header title={t('My Results')} /> : <>
+      <section className="universe-hero">
+        <AuroraArtwork mark />
+        <div><span className="universe-avatar"><Avatar value={user.avatar} size={48} /> {t('Student Universe')}</span>
+          <h1>{user.name}</h1>
+          <p>{t('Learn Together. Grow Together.')}</p>
+          <div className="universe-tools">
+            <Link className="button primary" to="/student/practice">{t('Start practice')} <ArrowRight size={16} /></Link>
+            <Link className="button secondary" to="/student/join">{t('Join private room')}</Link>
+          </div>
+        </div>
+      </section>
+      <div className="universe-grid universe-metrics">
+        {[
+          ['Official Total Points', number(data.groups.reduce((sum, group) => sum + group.total, 0))],
+          ['Official Quizzes Completed', number(data.officialCount)],
+          ['Official Accuracy', data.questions ? percent(data.correct / data.questions) : '—'],
+          ['Practice Sessions Completed', number(data.practiceCount)],
+        ].map(([label, value]) => <article key={label} className="panel universe-card"><span>{t(label)}</span><strong>{value}</strong></article>)}
+      </div>
+      <section><h2>{t('My Courses and Groups')}</h2>
+        <div className="universe-grid">{data.groups.map((group) => <Link className="panel universe-card" key={group.id} to={'/student/leaderboard?group=' + group.id}>
+          <BookOpen size={22} /><strong>{group.name}</strong><span>{group.course}</span>
+          <span>{number(group.monthly)} {t('monthly points')} {group.rank ? ' · #' + group.rank : ''}</span>
+        </Link>)}</div>
+        {!data.groups.length && <Empty title={t('No active groups')} />}
+      </section>
+    </>}
+    <section className="panel universe-card">
+      <h2>{t('Official Results')}</h2>
+      {data.history.length ? <ul className="universe-list">
+        {data.history.slice(0, results ? undefined : 5).map((row) => <li key={row.id}>
+          <div><strong>{row.title}</strong><small>{row.group} · {date(row.completed)}</small></div>
+          <span>{number(row.score)} {t('points')}</span>
+        </li>)}
+      </ul> : <p>{t('Your classroom results will appear here.')}</p>}
+      {!!data.streak && <p>{t('Best recent official streak')} <strong>{data.streak}</strong></p>}
+    </section>
+    {results && <section className="panel universe-card">
+      <h2>{t('Official Achievements')}</h2>
+      {data.achievements.length ? <ul className="universe-list">{data.achievements.map((row) =>
+        <li key={row.id}><strong>{row.title}</strong><span>{row.awarded.map((title) => t(title)).join(' · ')}</span></li>)}</ul>
+        : <p>{t('Your classroom awards will appear here.')}</p>}
+    </section>}
+    <section className="panel universe-card">
+      <h2>{t('Practice History')}</h2>
+      <p>{t('Practice results do not affect official academic points.')}</p>
+      {data.practice.length ? <ul className="universe-list">
+        {data.practice.slice(0, results ? undefined : 5).map((row) => <li key={row.id}>
+          <Link to={'/student/room/' + row.id}><strong>{row.title}</strong><small>{t(modeName[row.mode])} · {row.group} · {date(row.completed)}</small></Link>
+          <span>{number(row.score)} {t('practice points')}</span>
+        </li>)}
+      </ul> : <Link className="button secondary" to="/student/practice">{t('Start practice')}</Link>}
+    </section>
+  </div>
+}
+
+export function PracticeLibrary({ arena = false }: { arena?: boolean }) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const source = useResource<PracticeQuiz[]>('/student/library')
+  const [search, setSearch] = useState('')
+  const [course, setCourse] = useState('')
+  const [topic, setTopic] = useState('')
+  const [choice, setChoice] = useState<{ quiz: PracticeQuiz; kind: 'solo' | 'private' }>()
+  const [mode, setMode] = useState<PracticeMode>('classic')
+  const [seconds, setSeconds] = useState<number>(10)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const quizzes = source.data ?? []
+  const filtered = quizzes.filter((q) =>
+    (!params.get('quiz') || q.id === params.get('quiz')) && (!params.get('group') || q.groupId === params.get('group'))
+    && (!params.get('retry') || q.solo)
+    && (!course || q.course === course) && (!topic || q.topics.includes(topic))
+    && [q.title, q.group, q.course].join(' ').toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+  function choose(quiz: PracticeQuiz, kind: 'solo' | 'private') {
+    setChoice({ quiz, kind })
+    setMode('classic')
+    setError('')
+  }
+  async function create() {
+    if (!choice) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api<{ id: string }>('/student/practice', 'POST', {
+        quiz: choice.quiz.id, group: choice.quiz.groupId, kind: choice.kind, mode,
+        seconds: mode === 'lightning' ? seconds : undefined, topic: topic || undefined, retry: params.get('retry') || undefined,
+      })
+      navigate('/student/room/' + result.id)
+    } catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <div className="universe-stack">
+    <Header title={t(arena ? 'Practice Arena' : 'Quiz Library')} description={t('Practice results do not affect official academic points.')}
+      actions={<Link className="button secondary" to="/student/join"><Radio size={17} /> {t('Join private room')}</Link>} />
+    {params.get('retry') && <p>{t('Choose the same authorized quiz to retry missed questions.')}</p>}
+    <div className="universe-filters">
+      <label>{t('Search')}<input value={search} onChange={(e) => setSearch(e.target.value)} /></label>
+      <label>{t('Course')}<select value={course} onChange={(e) => { setCourse(e.target.value); setTopic('') }}>
+        <option value="">{t('All courses')}</option>
+        {[...new Set(quizzes.map((q) => q.course))].map((name) => <option key={name}>{name}</option>)}
+      </select></label>
+      <label>{t('Topic')}<select value={topic} onChange={(e) => setTopic(e.target.value)}>
+        <option value="">{t('All topics')}</option>
+        {[...new Set(quizzes.filter((q) => !course || course === q.course).flatMap((q) => q.topics))].sort().map((name) => <option key={name}>{name}</option>)}
+      </select></label>
+    </div>
+    <Alert>{source.error}</Alert>
+    <div className="universe-grid">{filtered.map((quiz) => <article className="panel universe-card" key={quiz.id + ':' + quiz.groupId}>
+      <BookOpen size={24} /><span>{quiz.course} · {quiz.group}</span><h2>{quiz.title}</h2>
+      <p>{quiz.questions} {t('questions')} · {Math.ceil(quiz.seconds / 60)} {t('min')}</p>
+      <div className="universe-tools">
+        {quiz.solo && <button className="button primary" onClick={() => choose(quiz, 'solo')}>{t('Practice Alone')}</button>}
+        {quiz.multiplayer && !params.get('retry') && <button className="button secondary" onClick={() => choose(quiz, 'private')}>{t('Create Private Room')}</button>}
+      </div>
+    </article>)}</div>
+    {source.data && !filtered.length && <Empty title={t('No quizzes available')} description={t('Your lecturer chooses which published quizzes your group can practice.')} />}
+    {choice && <section className="panel universe-card" aria-label={t('Game mode')} key={choice.quiz.id + choice.kind}>
+      <h2>{choice.quiz.title} · {t('Game mode')}</h2>
+      <div className="universe-grid" role="group" aria-label={t('Game mode')}>
+        {practiceModes.map((key) => {
+          const Icon = modeIcons[key]
+          const issue = choice.quiz.modes[key]
+          return <button type="button" className="universe-mode" key={key} aria-pressed={mode === key} disabled={Boolean(issue)} onClick={() => setMode(key)}>
+            <Icon size={23} /><strong>{t(modeName[key])}</strong><span>{t(issue ?? modeDescriptions[key])}</span>
+          </button>
+        })}
+      </div>
+      {mode === 'lightning' && <label>{t('Seconds per question')}<select value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
+        {lightningTimes.map((value) => <option key={value}>{value}</option>)}
+      </select></label>}
+      <Alert>{error}</Alert>
+      <div className="universe-tools">
+        <button className="button primary" disabled={busy} onClick={() => void create()}>{t(choice.kind === 'solo' ? 'Start practice' : 'Create room')}</button>
+        <button className="button secondary" onClick={() => setChoice(undefined)}>{t('Cancel')}</button>
+      </div>
+    </section>}
+  </div>
+}
+
+export function StudentJoin() {
+  const { t } = useTranslation()
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  return <section className="panel universe-card universe-auth">
+    <Radio size={30} /><h1>{t('Join private room')}</h1>
+    <p>{t('Enter the room PIN shared by a classmate in your group.')}</p>
+    <form className="form-stack" onSubmit={async (event) => {
+      event.preventDefault()
+      setBusy(true)
+      setError('')
+      try {
+        const input = Object.fromEntries(new FormData(event.currentTarget))
+        const result = await api<{ id: string }>('/student/practice/join', 'POST', input)
+        navigate('/student/room/' + result.id)
+      } catch (error) { setError((error as Error).message) }
+      finally { setBusy(false) }
+    }}>
+      <label>{t('Room PIN')}<input name="pin" inputMode="numeric" autoComplete="off" required pattern="[0-9]{6}" maxLength={6} defaultValue={params.get('pin') ?? ''} /></label>
+      <Alert>{error}</Alert>
+      <button className="button primary" disabled={busy}>{t('Join room')}</button>
+    </form>
+  </section>
+}
+
+export function StudentLeaderboard() {
+  const { t } = useTranslation()
+  const [params, setParams] = useSearchParams()
+  const source = useResource<StudentHome>('/student/home')
+  const group = params.get('group') ?? source.data?.groups[0]?.id ?? ''
+  const month = params.get('month')
+  return <div className="universe-stack">
+    <Header title={t('Monthly Leaderboard')} description={t('Points are credited to the month the classroom session finishes.')} />
+    <label>{t('Group')}<select value={group} onChange={(event) => setParams({ group: event.target.value })}>
+      {(source.data?.groups ?? []).map((g) => <option key={g.id} value={g.id}>{g.course} · {g.name}</option>)}
+    </select></label>
+    {group && <Board group={group} month={month} setMonth={(value) => setParams({ group, ...(value ? { month: value } : {}) })} />}
+    {source.data && !group && <Empty title={t('No active groups')} />}
+    <Alert>{source.error}</Alert>
+  </div>
+}
+function Board({ group, month, setMonth }: { group: string; month: string | null; setMonth: (month: string) => void }) {
+  const { t } = useTranslation()
+  const path = '/student/leaderboard/' + group + (month ? '?month=' + encodeURIComponent(month) : '')
+  const source = useResource<StudentBoard>(path)
+  const rows = source.data?.rows ?? []
+  const own = rows.find((row) => row.you)
+  return <div className="universe-stack">
+    <div className="universe-filters">
+      <label>{t('Month')}<input type="month" value={month === 'all' ? '' : month ?? source.data?.month ?? ''}
+        onChange={(event) => setMonth(event.target.value)} /></label>
+      <div className="universe-tools">
+        <button className="button secondary" onClick={() => setMonth('')}>{t('Current month')}</button>
+        <button className="button secondary" onClick={() => setMonth('all')}>{t('All-time')}</button>
+      </div>
+    </div>
+    <Alert>{source.error}</Alert>
+    {own && <div className="panel universe-card"><strong>{t('Your rank')} #{own.rank}</strong><span>{number(own.score)} {t('points')}</span></div>}
+    <div className="universe-grid">{rows.slice(0, 3).map((row) => <article key={row.id} className="panel universe-card universe-podium">
+      <Trophy size={24} /><Avatar value={row.avatar} size={50} /><strong>#{row.rank} {row.name}</strong><span>{number(row.score)} {t('points')}</span>
+    </article>)}</div>
+    {rows.length > 0 && <ol className="panel universe-list universe-card">{rows.map((row) =>
+      <li key={row.id}><div><Avatar value={row.avatar} size={32} /> <strong>#{row.rank} {row.name}{row.you ? ' · ' + t('You') : ''}</strong></div><span>{number(row.score)}</span></li>)}</ol>}
+    {source.data && !rows.length && <Empty title={t('No ranked results for this period')} />}
+  </div>
+}
+
+export function StudentSettings() {
+  const { t } = useTranslation()
+  const user = useStudent()
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [reduced, setReduced] = useState(user.reduceMotion)
+  const [busy, setBusy] = useState(false)
+  return <div className="universe-stack">
+    <Header title={t('Settings')} />
+    <section className="panel universe-card">
+      <div className="universe-avatar"><Avatar value={user.avatar} size={48} /><div><h2>{user.name}</h2><p>{user.email}</p></div></div>
+      <label className="checkbox-label"><input type="checkbox" checked={reduced} onChange={async (event) => {
+        const enabled = event.target.checked
+        try {
+          await api('/student/preferences', 'PUT', { reduceMotion: enabled })
+          setReduced(enabled)
+          document.documentElement.dataset.motion = enabled ? 'reduced' : 'full'
+        } catch (error) { setError((error as Error).message) }
+      }} />{t('Reduce motion')}</label>
+    </section>
+    <section className="panel universe-card"><h2>{t('Change password')}</h2>
+      <form className="form-stack" onSubmit={async (event) => {
+        event.preventDefault()
+        const form = event.currentTarget
+        setBusy(true)
+        setError('')
+        setMessage('')
+        try { await api('/student/password', 'PUT', Object.fromEntries(new FormData(form))); form.reset(); setMessage(t('Password changed.')) }
+        catch (error) { setError((error as Error).message) }
+        finally { setBusy(false) }
+      }}>
+        <label>{t('Current password')}<input type="password" name="current" required autoComplete="current-password" maxLength={128} /></label>
+        <label>{t('New password')}<input type="password" name="password" required autoComplete="new-password" minLength={12} maxLength={128} /></label>
+        <button className="button primary" disabled={busy}>{t('Change password')}</button>
+      </form>
+      <p role="status">{message}</p><Alert>{error}</Alert>
+    </section>
+  </div>
+}

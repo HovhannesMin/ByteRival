@@ -20,7 +20,7 @@ export function verifyPassword(password: string, digest: string) {
   return timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(expected, 'hex'))
 }
 
-export async function openDatabase(path?: string, metrics?: LoadMetrics): Promise<DB> {
+export async function openDatabase(path?: string, metrics?: LoadMetrics, migrate = true): Promise<DB> {
   // Explicit paths are SQLite test fixtures. Production never falls back.
   const usePostgres = path === undefined && (process.env.DATABASE_BACKEND === 'postgres' || process.env.NODE_ENV === 'production')
   const url = usePostgres ? process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL : undefined
@@ -84,6 +84,7 @@ export async function openDatabase(path?: string, metrics?: LoadMetrics): Promis
       async close() { connection.close() },
     })
   }
+  if (!migrate) return db
   try {
     await db.transaction(async () => {
       if (url) await db.exec(`CREATE SCHEMA IF NOT EXISTS "${schemaName(process.env.PG_SCHEMA || '')}"`)

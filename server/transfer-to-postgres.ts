@@ -17,7 +17,9 @@ const source = new DatabaseSync(filename, { readOnly: true })
 const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10000 })
 const files = readdirSync('migrations').filter((file) => file.endsWith('.sql')).sort()
 const tables = ['lecturers', 'auth_sessions', 'courses', 'groups', 'students', 'memberships',
-  'quizzes', 'quiz_versions', 'assignments', 'games', 'participants', 'rounds', 'answers', 'results', 'audit_logs', 'uploads', 'leaderboard_shares', 'session_achievements', 'integrity_events', 'integrity_reviews', 'fair_play_events', 'question_bank']
+  'quizzes', 'quiz_versions', 'assignments', 'games', 'participants', 'rounds', 'answers', 'results', 'audit_logs', 'uploads', 'leaderboard_shares', 'session_achievements', 'integrity_events', 'integrity_reviews', 'fair_play_events', 'question_bank',
+  'student_accounts', 'student_activations', 'student_sessions', 'practice_permissions', 'practice_rooms',
+  'practice_players', 'practice_answers', 'practice_results', 'student_import_identities', 'official_rematches']
 
 // Compare canonical content, not just row counts. PG bigint is returned as a
 // string by default; normalize the corresponding SQLite numbers, and binary data.

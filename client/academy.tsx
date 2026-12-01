@@ -704,7 +704,7 @@ export function Students() {
     </>
   )
 }
-function RosterImport({
+export function RosterImport({
   group,
   close,
   done,
@@ -717,6 +717,9 @@ function RosterImport({
   const [error, setError] = useState('')
   const [file, setFile] = useState<File>()
   const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<unknown[]>()
+  const [preview, setPreview] = useState<{counts: Record<string, number>; rows: { row: number; status: string }[]}>()
+  const [saved, setSaved] = useState<{ counts: Record<string, number>; added: StudentCode[] }>()
   return (
     <Modal title={t('Import students')} close={close}>
       <form
@@ -727,6 +730,13 @@ function RosterImport({
           setError('')
           setBusy(true)
           try {
+            if (pending) {
+              const result = await api<{ counts: Record<string, number>; added: StudentCode[] }>('/students/import', 'POST', {
+                group_id: group.id, students: pending, report: true,
+              })
+              setSaved(result)
+              return
+            }
             if (file.size > 1_000_000) throw new Error(t('Choose a CSV under 1 MB.'))
             const parsed = Papa.parse(await file.text(), {
               header: true,
@@ -734,12 +744,11 @@ function RosterImport({
               transformHeader: (header) => header.trim(),
             })
             if (parsed.errors.length) throw new Error(parsed.errors[0].message)
-            const students = await api<StudentCode[]>('/students/import', 'POST', {
-              group_id: group.id,
-              students: parsed.data,
+            const summary = await api<NonNullable<typeof preview>>('/students/import/preview', 'POST', {
+              group_id: group.id, students: parsed.data,
             })
-            close()
-            done(students)
+            setPreview(summary)
+            setPending(parsed.data)
           } catch (error) {
             setError((error as Error).message)
           } finally {
@@ -766,13 +775,23 @@ function RosterImport({
             type="file"
             accept=".csv,text/csv"
             required
-            onChange={(e) => setFile(e.target.files?.[0])}
+            onChange={(e) => { setFile(e.target.files?.[0]); setPending(undefined); setPreview(undefined); setSaved(undefined) }}
           />
         </label>
         <Alert>{error}</Alert>
-        <button className="button primary" disabled={busy || !file}>
-          <FileUp size={17} /> {busy ? t('Importing…') : t('Import roster')}
-        </button>
+        {(saved || preview) && <section aria-label={t('CSV import preview')}>
+          <h3>{t(saved ? 'Import complete' : 'CSV import preview')}</h3>
+          <ul>{Object.entries((saved ?? preview)!.counts).map(([key, count]) => <li key={key}>
+            {t(key === 'new' ? saved ? 'Created' : 'New students' : key === 'existing' ? 'Existing students' : key === 'repeated' ? 'Repeated rows' : key === 'review' ? 'Needs review' : 'Invalid rows')} · {count}
+          </li>)}</ul>
+          {!saved && preview?.rows.some((row) => row.status === 'review' || row.status === 'invalid') && <p>
+            {t('Review CSV rows {0}.', preview.rows.filter((row) => row.status === 'review' || row.status === 'invalid').map((row) => row.row).join(', '))}
+          </p>}
+        </section>}
+        {saved ? <button type="button" className="button primary" onClick={() => { close(); done(saved.added) }}>{t('Done')}</button>
+          : <button className="button primary" disabled={busy || !file || Boolean(preview && !preview.counts.new)}>
+            <FileUp size={17} /> {busy ? t('Please wait…') : t(preview ? 'Import roster' : 'Preview import')}
+          </button>}
       </form>
     </Modal>
   )

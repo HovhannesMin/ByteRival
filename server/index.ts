@@ -7,6 +7,8 @@ import { Server } from 'socket.io'
 import { z } from 'zod'
 import { hash, openDatabase, Problem } from './db'
 import { GameEngine } from './game'
+import { Practice } from './practice'
+import { requireStudentSession, studentToken } from './student-auth'
 import { body, buildApi, media, roomToken, signedIn } from './http'
 import { clientIntegrityKinds } from '../shared/integrity'
 import { integrityRecorder } from './integrity'
@@ -35,6 +37,7 @@ if (allowedJoin && !['http:', 'https:'].includes(new URL(allowedJoin).protocol))
 const loadMetrics = setupLoadMetrics()
 const db = await openDatabase(undefined, loadMetrics)
 const games = new GameEngine(db)
+const practice = new Practice(db, Date.now, allowedJoin)
 const observe = integrityRecorder(db)
 const app = express()
 app.disable('x-powered-by')
@@ -232,9 +235,46 @@ app.use('/leaderboard/share', (_req, res, next) => {
   res.set({ 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Referrer-Policy': 'no-referrer' })
   next()
 })
-app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers))
+const practiceSockets = io.of('/practice')
+const signalPractice = (room: string) => practiceSockets.to(room).emit('changed')
+practiceSockets.use(async (socket, next) => {
+  try {
+    const room = body(gameIdSchema, socket.handshake.auth.room)
+    const user = await requireStudentSession(db, studentToken(socket.handshake.headers.cookie))
+    await practice.authorize(user, room)
+    socket.data.room = room
+    next()
+  } catch {
+    next(new Error('Practice room unavailable.'))
+  }
+})
+practiceSockets.on('connection', (socket) => {
+  const room = socket.data.room as string
+  void socket.join(room)
+  let pending = false
+  let budget = 30
+  let lastAnswer = Date.now()
+  socket.on('answer', async (payload: unknown, ack: unknown) => {
+    if (typeof ack !== 'function' || pending) return
+    const received = Date.now()
+    budget = Math.min(30, budget + (received - lastAnswer) * .004)
+    lastAnswer = received
+    if (budget < 1) { ack({ ok: false, error: 'Too many answer requests.' }); return }
+    budget--
+    pending = true
+    try {
+      const input = body(z.object({ question: identifiers, selected: z.array(z.string().max(501)).min(1).max(16) }), payload)
+      const user = await requireStudentSession(db, studentToken(socket.handshake.headers.cookie))
+      if (await practice.answer(user, room, input.question, input.selected, received)) signalPractice(room)
+      ack({ ok: true })
+    } catch (error) { ack({ ok: false, error: errorMessage(error) }) }
+    finally { pending = false }
+  })
+})
+
+app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers, practice, signalPractice))
 app.get('/media/:id', async (req, res) => {
-  await media(db, games, req, res)
+  await media(db, games, req, res, practice)
 })
 if (production) {
   const directory = resolve('dist/web')
@@ -269,14 +309,19 @@ app.use(
 )
 let ticking = false
 let lastTick = 0
+let lastPracticeTick = 0
 const timer = setInterval(async () => {
   if (ticking) return
   const now = Date.now()
-  if (!connections.size && now - lastTick < 5_000) return
+  if (!connections.size && !practiceSockets.sockets.size && now - lastTick < 5_000) return
   ticking = true
   lastTick = now
   try {
     for (const room of (await games.advance())) broadcast(room)
+    if (practiceSockets.sockets.size || now - lastPracticeTick >= 5_000) {
+      lastPracticeTick = now
+      for (const room of await practice.advance()) signalPractice(room)
+    }
   } catch (error) {
     console.error(JSON.stringify({ event: 'game_tick_error', type: (error as Error).name }))
   } finally { ticking = false }

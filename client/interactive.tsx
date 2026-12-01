@@ -182,7 +182,8 @@ function MatchItem({ item }: { item: { text: string; image?: string | null; imag
 }
 
 export function InteractivePlay({ state, q, disabled, host, submit }: {
-  state: GameState; q: PublicQuestion; disabled: boolean; host: boolean; submit?: (answer: string[]) => void
+  state: { id: string; me?: Pick<NonNullable<GameState['me']>, 'selected'>; reveal?: Pick<NonNullable<GameState['reveal']>, 'interaction'> };
+  q: PublicQuestion; disabled: boolean; host: boolean; submit?: (answer: string[]) => void
 }) {
   const { t } = useTranslation()
   const value = q.interaction!

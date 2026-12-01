@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
       host: '0.0.0.0',
       port: Number(env.WEB_PORT || 5173),
       strictPort: true,
+      watch: { ignored: ['**/data/**', '**/test-results/**', '**/playwright-report/**'] },
       fs: {
         deny: [
           '.env',
@@ -21,6 +22,8 @@ export default defineConfig(({ mode }) => {
           '**/.neon',
           '**/*.sqlite*',
           '**/server/**',
+          '**/scripts/**',
+          '**/*.dump',
           '**/migrations/**',
           '**/tests/**',
           '**/test-results/**',

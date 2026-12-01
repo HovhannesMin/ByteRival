@@ -8,6 +8,9 @@
   },
   "scripts": {
     "dev": "concurrently -k -n api,web 'node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/index.ts' 'vite --host 0.0.0.0'",
+    "preview:student-universe": "bash scripts/preview-student-universe.sh",
+    "test:load:student-universe": "bash scripts/load-student-universe.sh",
+    "students:duplicates": "node --import tsx scripts/student-duplicates.ts",
     "preview:auriqade": "bash scripts/preview-auriqade.sh",
     "preview:v13": "bash scripts/preview-v13.sh",
     "db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/migrate.ts",
