@@ -2,6 +2,12 @@
 
 Updated 2026-12-03.
 
+## Neural Digital Arena production release
+
+- Render Free serves `072ab60e16d2eeb6e70ed780ff101190b13da14a` at [ByteRival](https://byterival.onrender.com/). The previous live commit was `b5fd81ea0866fb4558bc86ad22324293bbf0b5a6`.
+- A private Neon backup was verified by restoring 36 tables into an isolated local PostgreSQL database. Rehearsed migrations 015 and 016 preserved the original columns. The production deployment applied both, and the 15 checked academic and account tables still matched the recovered backup.
+- Verified live health, the new join page and motion controls, Guest Workspace, private-by-default guest quizzes, legacy PIN links and Student Sign In in Chrome. Render remains on the Free plan with manual deploys.
+
 ## Neural Digital Arena
 
 - Rebuilt the single join page with responsive binary streams, neural traces, a perspective grid and flowing Aurora waves. The segmented PIN field and accessible character picker reuse the established join contract and avatar IDs.
