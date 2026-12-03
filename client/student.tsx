@@ -2,7 +2,7 @@ import { BoardMetricControl, BoardValue, RankingModeBadge } from './ranking'
 import type { LeaderboardMetric } from '../shared/ranking'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, BookOpen, BrainCircuit, Eye, EyeOff, GraduationCap, Layers, LogOut, Radio, Trophy, Zap } from 'lucide-react'
+import { ArrowRight, BookOpen, BrainCircuit, Eye, EyeOff, GraduationCap, Layers, LogOut, Presentation, Radio, Trophy, Zap } from 'lucide-react'
 import { type PracticeQuiz, type PracticeMode, type StudentBoard, type StudentHome, type StudentIdentity, lightningTimes, practiceModes } from '../shared/practice'
 import { demoStudent } from '../shared/student-preview'
 import { api, date, number, percent } from './api'
@@ -132,14 +132,14 @@ export function StudentShell() {
         </form>
         <div className="access-actions student-access-actions">
           {activating || registering ? <Link to={'/student' + liveQuery}>{t('Student sign in')}</Link> : <>
-            <GuestEntryButton to={livePin ? '/join?pin=' + livePin + '&guest=1' : '/guest'} />
+            <GuestEntryButton to={livePin ? '/join?pin=' + livePin + '&guest=1' : '/guest'} description="No account needed. Explore and play." />
             <div className="access-grid">
               <AccessLink to={'/student/activate' + liveQuery} title="Create Account" description="Activate your student access." icon={GraduationCap} />
               <AccessLink to={livePin ? '/join?pin=' + livePin : '/join'} title="Join a Quiz" description="Enter a game PIN." icon={Radio} />
             </div>
             <Link className="access-staff-link" to={'/student/register' + liveQuery}>{t('Create a student account')}</Link>
           </>}
-          <Link className="access-staff-link" to="/#lecturer-login">{t('Lecturer workspace')}</Link>
+          <AccessLink to="/#lecturer-login" title="Lecturer workspace" description="Manage your classroom." icon={Presentation} />
         </div>
       </section>
     </main> : <main id="student-main" className="universe-content">

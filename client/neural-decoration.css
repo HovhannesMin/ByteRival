@@ -1,0 +1,20 @@
+.neural-constellation { color: var(--purple); pointer-events: none; overflow: visible; }
+.neural-constellation line { stroke: currentColor; stroke-width: .7; opacity: .38; }
+.neural-constellation .neural-trace {
+  stroke: currentColor; stroke-width: 1.9; opacity: .83; stroke-linecap: round; stroke-dasharray: 10 90; stroke-dashoffset: 12;
+  animation: neural-trace 5.6s linear infinite paused; animation-delay: calc(var(--neural-step) * -.23s);
+}
+.neural-dot > circle { fill: currentColor; }
+.neural-dot > .neural-node-ring {
+  fill: none; stroke: currentColor; stroke-width: .8; opacity: .4;
+  animation: neural-node-breathe 4.8s ease-in-out infinite paused; animation-delay: calc(var(--neural-step) * -.25s);
+  transform-box: fill-box; transform-origin: center;
+}
+[data-aurora-running='true'] :is(.neural-trace, .neural-node-ring) { animation-play-state: running; }
+@keyframes neural-trace { to { stroke-dashoffset: -88; } }
+@keyframes neural-node-breathe {
+  0%, 100% { opacity: .27; scale: .88; }
+  50% { opacity: .72; scale: 1.26; }
+}
+@media (max-width: 700px) { .neural-trace-extra { display: none; } }
+@media (prefers-reduced-motion: reduce) { .neural-constellation :is(.neural-trace, .neural-node-ring) { animation: none; } }

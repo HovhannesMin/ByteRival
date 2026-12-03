@@ -1257,3 +1257,22 @@
 .award-presentation:fullscreen h2 { font-size: clamp(1.75rem, 3vw, 3.5rem); margin: .35em 0; }
 .award-presentation:fullscreen .award-list { width: min(100%, 1120px); margin-inline: auto; }
 .award-presentation:fullscreen .header-actions { padding: .55rem 0; border-top: 1px solid var(--stroke); }
+
+.neural-arrival {
+  position: fixed; inset: 0; z-index: 30; display: grid; justify-items: center; align-content: start; pointer-events: none;
+  padding-top: max(5.25rem, calc(env(safe-area-inset-top) + 4.25rem));
+  background: radial-gradient(ellipse at center, #8af1d657, #8c7df045 26%, transparent 66%);
+  animation: neural-arrival-clear 430ms ease-out both;
+}
+.neural-arrival-pulse {
+  display: grid; place-items: center; width: 4.4rem; height: 4.4rem; border: 1px solid #a5f1df;
+  border-radius: 32%; background: var(--panel); box-shadow: 0 0 2rem #81e9cc65;
+  animation: neural-arrival-open 420ms var(--ease) both;
+}
+@keyframes neural-arrival-clear {
+  0% { opacity: .86; }
+  100% { opacity: 0; visibility: hidden; }
+}
+@keyframes neural-arrival-open { from { scale: .82; } to { scale: 1.38; } }
+@media (prefers-reduced-motion: reduce) { .neural-arrival { display: none; } }
+[data-motion=reduced] .neural-arrival { display: none; }

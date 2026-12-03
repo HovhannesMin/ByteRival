@@ -36,7 +36,7 @@ const Reports = lazy(() => import('./reports').then((m) => ({ default: m.Reports
 const ReportPage = lazy(() => import('./reports').then((m) => ({ default: m.ReportPage })))
 const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
 const SharedLeaderboard = lazy(() => import('./leaderboard-share').then((m) => ({ default: m.SharedLeaderboard })))
-const Join = lazy(() => import('./game').then((m) => ({ default: m.Join })))
+const Join = lazy(() => import('./arena-entry').then((m) => ({ default: m.Join })))
 
 const GuestShell = lazy(() => import('./guest').then((m) => ({ default: m.GuestShell })))
 const GuestWorkspace = lazy(() => import('./guest').then((m) => ({ default: m.GuestWorkspace })))

@@ -7,6 +7,12 @@ ByteRival is a modular Node and Express application. Vite builds a split React c
 The ByteRival UI uses bundled brand vectors, themed role-based surfaces and a shared CSS palette. A small same-origin startup script applies the system or saved browser preference before rendering. The interface theme is independent of the six persisted room themes. Existing lecturer audio and motion preferences, room palettes, character mappings, QR paths and session identities remain compatible. The rebrand renames the existing production database and schema in place. Startup checks their identities and the existing migration history before applying updates. The fictional review launcher explicitly uses its own SQLite file.
 
 
+## Neural Digital Arena
+
+The single lazy join route accepts manual PINs, QR prefills and guest link redirects through the existing join API. Six visual cells share one native text input. The character picker reuses the canonical IDs and native dialog focus management. A successful join can show a brief arrival effect in the existing lobby while the normal Socket.IO handshake runs.
+
+The arena and Guest Workspace share a visibility-aware motion controller, resolution-capped wave rendering and original SVG neural decoration. Their decorative preference is local to the browser and independent of application timers and authority. See the [Neural Digital Arena guide](docs/NEURAL_DIGITAL_ARENA.md) for verification and rollback.
+
 ## Authority and identity
 
 - Lecturer password digests use individually salted scrypt. The server stores digests of opaque browser and participant tokens. Cookies are HttpOnly and same-site, with Secure enabled in production.

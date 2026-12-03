@@ -2,6 +2,14 @@
 
 Updated 2026-12-03.
 
+## Neural Digital Arena
+
+- Rebuilt the single join page with responsive binary streams, neural traces, a perspective grid and flowing Aurora waves. The segmented PIN field and accessible character picker reuse the established join contract and avatar IDs.
+- Shared the motion controller and Canvas layers with Guest Workspace. The arena links to existing student and guest access and uses real admission before the short lobby transition.
+- Baseline `fa51944` is preserved in `backup/pre-neural-digital-arena` and `pre-neural-digital-arena-stable`. The [local review and release guide](docs/NEURAL_DIGITAL_ARENA.md) includes the before and after measurements and rollback instructions.
+
+- Passed 38 automated tests and six browser workflows per database on SQLite and isolated PostgreSQL, including motion lifecycle, PIN editing, mobile layouts and successful joining. Type checking, lint and production build passed. In the 50-student trial all 500 answers persisted, with 21 ms p95 answer acknowledgment and zero unexpected disconnects.
+
 ## Guest Experience and animated Aurora
 
 - Added Guest Mode entry, a lecturer-approved public quiz catalog, four compatible solo practice modes, private review and temporary guest results. Added explicit PIN/QR admission for unranked live rooms and kept guest results out of student records.

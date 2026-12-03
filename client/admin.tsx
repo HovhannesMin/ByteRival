@@ -106,7 +106,7 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
             <h1>{t('Learn. Compete.')}<br /><em>{t('Level Up.')}</em></h1>
             <p>{t('Bring live quizzes, programming questions, and student progress into one classroom workspace.')}</p>
             <div className="access-actions">
-              <GuestEntryButton />
+              <GuestEntryButton description="No account needed. Explore and play." />
               <div className="access-grid">
                 <AccessLink title="Student Portal" description="Practice with your student account." to="/student/practice" icon={GraduationCap} />
                 <AccessLink title="Join a Quiz" description="Enter a game PIN." to="/join" icon={Radio} />

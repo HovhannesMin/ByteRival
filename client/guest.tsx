@@ -72,7 +72,7 @@ export function GuestShell() {
 export function GuestWorkspace() {
   const { t } = useTranslation()
   return <div className="guest-stack">
-    <AnimatedGuestAuroraHero title="Challenge your mind" description="Explore quizzes. Test your knowledge. No account required." />
+    <AnimatedGuestAuroraHero label="Discover · Learn · Compete" title="Challenge your mind" description="Explore quizzes. Test your knowledge. No account required." />
     <div className="guest-actions">
       {([
         [library, 'Play Solo', 'Choose a public quiz, pick a game mode, and practice at your pace.', CirclePlay, 'lavender'],

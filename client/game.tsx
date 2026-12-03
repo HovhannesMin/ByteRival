@@ -2,14 +2,13 @@ import { BoardMetricControl, BoardValue, RankingModeBadge } from './ranking'
 import { accuracyRatio, type RankingMode, type LeaderboardMetric } from '../shared/ranking'
 import { Brand, BrandLogo } from './brand'
 import { ThemeControl } from './theme'
-import { characterGroups, characterNames } from '../shared/characters'
 import { useFocusSignals } from './integrity'
 import { InteractivePlay } from './interactive'
 import { PersonalAwards } from './awards'
 import { ShareLeaderboard } from './leaderboard-share'
 import { arenaThemes } from '../shared/arena-style'
 import { useTranslation } from './i18n'
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeft,
   Check,
@@ -32,12 +31,11 @@ import {
   WifiOff,
   X,
 } from 'lucide-react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { io, type Socket } from 'socket.io-client'
 import { api, number, percent } from './api'
 import { Alert, Avatar, Badge, Copy, LanguageSelector, QuestionCode, QuizMedia } from './ui'
 import { useResource } from './state'
-import type { StudentIdentity } from '../shared/practice'
 import { LightningField, NeuralNetwork, PracticeStages } from './practice-effects'
 import { modeName } from './student'
 import {
@@ -83,129 +81,6 @@ function useRoom(room: string, role: 'host' | 'student') {
   }, [room, role])
   return { state, connection, error, offset, socket: ref }
 }
-export function Join() {
-  const { t } = useTranslation()
-  const [params] = useSearchParams()
-  const navigate = useNavigate()
-  const supplied = params.get('pin') ?? ''
-  const guestLink = params.get('guest') === '1'
-  const [pin, setPin] = useState(/^\d{6}$/.test(supplied) ? supplied : '')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [avatar, setAvatar] = useState<number>()
-  const [category, setCategory] = useState(0)
-  const account = useResource<{ user: StudentIdentity | null }>('/student/auth')
-  const [nicknameOnly, setNicknameOnly] = useState(guestLink)
-  const verified = nicknameOnly ? null : account.data?.user
-  const resume = localStorage.getItem('qa.lastRoom')
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setError('')
-    setBusy(true)
-    const fields = new FormData(e.currentTarget)
-    try {
-      if (guestLink && !verified) await api('/guest/session', 'POST')
-      const result = await api<{ id: string }>('/join', 'POST', {
-        pin,
-        nickname: verified ? undefined : fields.get('nickname'),
-        useAccount: Boolean(verified),
-        avatar: verified ? undefined : avatar,
-      })
-      localStorage.setItem('qa.lastRoom', result.id)
-      navigate(`/play/${result.id}`)
-    } catch (error) {
-      setError((error as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <main className="join-page arena">
-      <header className="arena-top">
-        <Brand to="/join" />
-        <div className="arena-top-right">
-          <LanguageSelector />
-          <ThemeControl />
-          <Link className="button translucent" to="/">
-            {t('Lecturer sign in')}
-          </Link>
-        </div>
-      </header>
-      <div className="join-characters" aria-hidden="true">
-        <Avatar value={0} size={124} animate />
-        <Avatar value={2} size={149} animate />
-        <Avatar value={12} size={115} animate />
-        <Avatar value={5} size={132} animate />
-      </div>
-      <section className="join-card">
-        <span className="join-icon">
-          <BrandLogo symbol />
-        </span>
-        <h1>{t('Join the arena')}</h1>
-        <p>{verified ? t('Join as {0}', verified.name) : t('Enter the game PIN and choose a nickname.')}</p>
-        {!account.data?.user && <Link className="button translucent" to={'/student' + (pin.length === 6 ? '?livePin=' + pin : '')}>
-          {t('Sign in with a student account')}
-        </Link>}
-        {account.data?.user && <button type="button" className="button translucent" onClick={() => setNicknameOnly(!nicknameOnly)}>
-          {t(nicknameOnly ? 'Use my student account' : 'Join with a nickname')}
-        </button>}
-        <form className="form-stack" onSubmit={submit}>
-          <label>
-            {t('Game PIN')}
-            <input
-              className="pin-input"
-              value={pin}
-              inputMode="numeric"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              required
-              autoComplete="off"
-              onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))}
-              placeholder="000000"
-            />
-          </label>
-          {!verified && <><label>
-            {t('Nickname')}
-            <input
-              name="nickname"
-              required
-              maxLength={40}
-              autoComplete="nickname"
-              placeholder={t('Enter your nickname')}
-            />
-          </label>
-          <details className="character-picker">
-            <summary><Avatar value={avatar ?? 0} size={32} /> {t('Choose your character')}</summary>
-            <div className="character-categories" role="group" aria-label={t('Character categories')}>
-              {characterGroups.map((group, index) => <button type="button" key={group.label} aria-pressed={index === category}
-                onClick={() => setCategory(index)}>{t(group.label)}</button>)}
-            </div>
-            <div className="character-options" role="group" aria-label={t('Characters')}>
-              {characterGroups[category].ids.map((id) => (
-                <button type="button" key={id} aria-label={t(characterNames[id])} aria-pressed={id === avatar}
-                  title={t(characterNames[id])} onClick={() => setAvatar(id)}>
-                  <Avatar key={id === avatar ? 'selected' : 'rest'} value={id} size={42} reaction={id === avatar ? 'join' : undefined} />
-                </button>
-              ))}
-            </div>
-            {avatar !== undefined && <p role="status">{t('Selected')}: {t(characterNames[avatar])}</p>}
-          </details></>}
-          <Alert>{t(error)}</Alert>
-          <button className="button arena-primary" disabled={busy}>
-            {busy ? t('Joining…') : t('Join game')}
-            <ChevronRight size={18} />
-          </button>
-        </form>
-        {resume && (
-          <Link className="join-resume" to={`/play/${resume}`}>
-            {t('Resume your last game')}
-          </Link>
-        )}
-      </section>
-    </main>
-  )
-}
-
 function useClock(deadline: number | null, offset: number) {
   const [tick, setTick] = useState(Date.now)
   useEffect(() => {
@@ -755,6 +630,7 @@ function Lobby({
 export function Arena({ role }: { role: 'host' | 'student' }) {
   const { t } = useTranslation()
   const { id = '' } = useParams()
+  const location = useLocation()
   const { state, connection, error, offset, socket } = useRoom(id, role)
   const host = role === 'host'
   const { warning, dismiss } = useFocusSignals(socket, host ? 'off' : state?.monitoring ?? 'off', state?.phase ?? '', state?.index ?? -1, Boolean(state?.fullscreenMonitoring), id, !host)
@@ -913,6 +789,9 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
       style={{ '--arena-glow': palette.glow, '--arena-edge': palette.edge, '--arena-base': palette.base, '--arena-accent': palette.accent } as React.CSSProperties}
       onPointerDown={sound.unlock}
     >
+      {!host && location.state?.arenaAdmission === id && <div className="neural-arrival" aria-hidden="true">
+        <div className="neural-arrival-pulse"><BrandLogo symbol /></div>
+      </div>}
       <header className="arena-top">
         <Brand to={host ? '/sessions' : '/join'} />
         <div className="arena-top-right">

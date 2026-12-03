@@ -39,6 +39,10 @@
 }
 .guest-hero[data-aurora-running='true'] .guest-aura { animation-play-state: running; }
 .guest-waves { inset: 0; width: 100%; height: 100%; }
+.guest-constellation {
+  position: absolute; inset-inline-end: 3%; top: 4%; width: min(45%, 31rem); height: 86%;
+  z-index: -1; color: var(--green); opacity: .48;
+}
 .guest-hero-shade {
   inset: 0;
   background: linear-gradient(90deg, var(--guest-shade) 4%, color-mix(in srgb, var(--guest-shade) 94%, transparent) 28%, transparent 78%);
@@ -179,6 +183,13 @@
 .access-actions { display: grid; gap: .65rem; margin-block-start: 1rem; }
 .access-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
 .guest-entry-action .button { width: 100%; min-height: 48px; }
+.guest-entry-action .access-guest-button {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .65rem; text-align: start;
+  color: var(--purple-strong); background: var(--purple-soft); border: 1px solid var(--stroke); padding: .58rem .75rem;
+}
+.access-guest-button:hover { border-color: var(--purple); }
+.access-guest-label strong, .access-guest-label small { display: block; line-height: 1.35; overflow-wrap: anywhere; }
+.access-guest-label small { color: var(--ink-soft); margin-top: .16rem; font-weight: 500; }
 .aurora-intro-copy .access-actions .button { margin-top: 0; }
 .access-staff-link { width: fit-content; display: inline-flex; gap: .35rem; min-height: 30px; align-items: center; }
 .student-access-actions { padding-top: 1rem; border-top: 1px solid var(--stroke); }
