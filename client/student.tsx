@@ -132,7 +132,7 @@ export function StudentShell() {
         </form>
         <div className="access-actions student-access-actions">
           {activating || registering ? <Link to={'/student' + liveQuery}>{t('Student sign in')}</Link> : <>
-            <GuestEntryButton to={livePin ? '/guest/join?pin=' + livePin : '/guest'} />
+            <GuestEntryButton to={livePin ? '/join?pin=' + livePin + '&guest=1' : '/guest'} />
             <div className="access-grid">
               <AccessLink to={'/student/activate' + liveQuery} title="Create Account" description="Activate your student access." icon={GraduationCap} />
               <AccessLink to={livePin ? '/join?pin=' + livePin : '/join'} title="Join a Quiz" description="Enter a game PIN." icon={Radio} />

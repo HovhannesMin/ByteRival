@@ -88,13 +88,14 @@ export function Join() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const supplied = params.get('pin') ?? ''
+  const guestLink = params.get('guest') === '1'
   const [pin, setPin] = useState(/^\d{6}$/.test(supplied) ? supplied : '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [avatar, setAvatar] = useState<number>()
   const [category, setCategory] = useState(0)
   const account = useResource<{ user: StudentIdentity | null }>('/student/auth')
-  const [nicknameOnly, setNicknameOnly] = useState(false)
+  const [nicknameOnly, setNicknameOnly] = useState(guestLink)
   const verified = nicknameOnly ? null : account.data?.user
   const resume = localStorage.getItem('qa.lastRoom')
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -103,6 +104,7 @@ export function Join() {
     setBusy(true)
     const fields = new FormData(e.currentTarget)
     try {
+      if (guestLink && !verified) await api('/guest/session', 'POST')
       const result = await api<{ id: string }>('/join', 'POST', {
         pin,
         nickname: verified ? undefined : fields.get('nickname'),
@@ -188,7 +190,7 @@ export function Join() {
             </div>
             {avatar !== undefined && <p role="status">{t('Selected')}: {t(characterNames[avatar])}</p>}
           </details></>}
-          <Alert>{error}</Alert>
+          <Alert>{t(error)}</Alert>
           <button className="button arena-primary" disabled={busy}>
             {busy ? t('Joining…') : t('Join game')}
             <ChevronRight size={18} />
@@ -653,7 +655,7 @@ function Lobby({
 }) {
   const { t } = useTranslation()
   const [image, setImage] = useState('')
-  const joinUrl = host ? `${state.joinOrigin || location.origin}${state.guestAccess ? '/guest/join' : '/join'}?pin=${state.pin}` : ''
+  const joinUrl = host ? `${state.joinOrigin || location.origin}/join?pin=${state.pin}${state.guestAccess ? '&guest=1' : ''}` : ''
   useEffect(() => {
     if (!joinUrl) return
     let active = true
@@ -695,7 +697,7 @@ function Lobby({
             <p>{t('Game PIN')}</p>
             <strong data-testid="room-pin">{state.pin}</strong>
             {state.guestAccess
-              ? <a className="guest-invite-link" href={joinUrl}>{new URL(joinUrl).host}/guest/join</a>
+              ? <a className="guest-invite-link" href={joinUrl}>{new URL(joinUrl).host}/join</a>
               : <span>{new URL(joinUrl).host}/join</span>}
             <div className="invite-actions">
               <Copy value={joinUrl} label={t('Copy join link')} />

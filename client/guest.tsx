@@ -41,7 +41,7 @@ export function GuestShell() {
       <nav className="guest-nav" aria-label={t('Guest navigation')}>
         <NavLink to="/guest" end>{t('Guest Workspace')}</NavLink>
         <NavLink to={library}>{t('Quiz Library')}</NavLink>
-        <NavLink to="/guest/join">{t('Join Friends')}</NavLink>
+        <NavLink to="/join?guest=1">{t('Join Friends')}</NavLink>
       </nav>
       <div className="universe-tools"><LanguageSelector /><ThemeControl /></div>
     </header>
@@ -76,7 +76,7 @@ export function GuestWorkspace() {
     <div className="guest-actions">
       {([
         [library, 'Play Solo', 'Choose a public quiz, pick a game mode, and practice at your pace.', CirclePlay, 'lavender'],
-        ['/guest/join', 'Join Friends', 'Enter a PIN or follow a QR link to join a guest-enabled practice room.', Radio, 'mint'],
+        ['/join?guest=1', 'Join Friends', 'Enter a PIN or follow a QR link to join a guest-enabled practice room.', Radio, 'mint'],
         ['/student/activate', 'Create a Student Account', 'Activate your access to your classroom and academic results.', GraduationCap, 'pink'],
       ] as const).map(([to, title, description, Icon, color], index) =>
         <Link className="guest-action" key={to} to={to} data-accent={color} style={{ '--guest-order': index } as CSSProperties}>
@@ -149,7 +149,7 @@ export function GuestLibrary() {
       : !source.data.quizzes.length ? <Empty title={t(filters.size ? 'No quizzes match your filters' : 'No public quizzes yet')}
         description={t(filters.size ? 'Try a different search or clear your filters.' : 'Quizzes approved for Guest Mode will appear here. You can still join a friend with a PIN.')}>
         {filters.size ? <button className="button secondary" onClick={() => setFilters({})}>{t('Clear filters')}</button>
-          : <Link className="button secondary" to="/guest/join">{t('Join Friends')}</Link>}
+          : <Link className="button secondary" to="/join?guest=1">{t('Join Friends')}</Link>}
       </Empty> : <>
         <div className="guest-quiz-grid">{source.data.quizzes.map((quiz, index) =>
           <Link className="panel guest-quiz-card" key={quiz.id} to={library + '/' + quiz.id} style={{ '--guest-order': index } as CSSProperties}>
@@ -310,39 +310,5 @@ export function GuestSolo() {
         })}</ol>
       </section>}
     </>}
-  </div>
-}
-
-export function GuestJoin() {
-  const { t } = useTranslation()
-  const [params] = useSearchParams()
-  const [pin, setPin] = useState(() => (params.get('pin') ?? '').replace(/\D/g, '').slice(0, 6))
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const navigate = useNavigate()
-  return <div className="guest-stack guest-join">
-    <section className="guest-page-heading">
-      <Link className="guest-back" to="/guest"><ArrowLeft size={17} />{t('Guest Workspace')}</Link>
-      <h1>{t('Join Friends')}</h1><p>{t('Enter the six-digit PIN from the host, or scan their QR code with your camera.')}</p>
-    </section>
-    <form className="panel guest-join-card form-stack" onSubmit={async (event) => {
-      event.preventDefault()
-      const nickname = new FormData(event.currentTarget).get('nickname')
-      setBusy(true)
-      setError('')
-      try {
-        const { id } = await api<{ id: string }>('/guest/join', 'POST', { pin, nickname })
-        navigate('/play/' + id)
-      } catch (failure) { setError((failure as Error).message) }
-      finally { setBusy(false) }
-    }}>
-      <Radio size={26} aria-hidden="true" />
-      <label>{t('Room PIN')}<input value={pin} required inputMode="numeric" autoComplete="off" pattern="[0-9]{6}" maxLength={8}
-        onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
-      <label>{t('Nickname')}<input name="nickname" required maxLength={40} autoComplete="nickname" /></label>
-      <Alert>{t(error)}</Alert>
-      <button className="button primary" disabled={busy}>{t('Join game')}<ArrowRight size={17} aria-hidden="true" /></button>
-      <Link to={'/student' + (pin.length === 6 ? '?livePin=' + pin : '')}>{t('Sign in with your student account')}</Link>
-    </form>
   </div>
 }

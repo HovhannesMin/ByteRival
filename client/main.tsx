@@ -1,7 +1,7 @@
 import { useTranslation } from './i18n'
 import { lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/space-grotesk'
 import './styles.css'
@@ -43,7 +43,6 @@ const GuestWorkspace = lazy(() => import('./guest').then((m) => ({ default: m.Gu
 const GuestLibrary = lazy(() => import('./guest').then((m) => ({ default: m.GuestLibrary })))
 const GuestSetup = lazy(() => import('./guest').then((m) => ({ default: m.GuestSetup })))
 const GuestSolo = lazy(() => import('./guest').then((m) => ({ default: m.GuestSolo })))
-const GuestJoin = lazy(() => import('./guest').then((m) => ({ default: m.GuestJoin })))
 
 const StudentShell = lazy(() => import('./student').then((m) => ({ default: m.StudentShell })))
 const StudentHome = lazy(() => import('./student').then((m) => ({ default: m.StudentHomePage })))
@@ -59,6 +58,13 @@ const StaffMonthly = lazy(() => import('./student-staff').then((m) => ({ default
 const ArchiveTrash = lazy(() => import('./student-staff').then((m) => ({ default: m.ArchiveTrash })))
 const ImportStudents = lazy(() => import('./student-staff').then((m) => ({ default: m.ImportStudents })))
 
+function GuestJoinRedirect() {
+  const [params] = useSearchParams()
+  const query = new URLSearchParams(params)
+  query.set('guest', '1')
+  return <Navigate to={'/join?' + query} replace />
+}
+
 function App() {
   const { t } = useTranslation()
   return (
@@ -71,6 +77,7 @@ function App() {
         <Routes>
           <Route path="/leaderboard/share/:token" element={<SharedLeaderboard />} />
           <Route path="/join" element={<Join />} />
+          <Route path="/guest/join" element={<GuestJoinRedirect />} />
           <Route path="/play/:id" element={<Arena role="student" />} />
           <Route path="/host/:id" element={<Arena role="host" />} />
           <Route path="/guest" element={<GuestShell />}>
@@ -78,7 +85,6 @@ function App() {
             <Route path="library" element={<GuestLibrary />} />
             <Route path="library/:quiz" element={<GuestSetup />} />
             <Route path="solo/:room" element={<GuestSolo />} />
-            <Route path="join" element={<GuestJoin />} />
           </Route>
           <Route path="/student" element={<StudentShell />}>
             <Route index element={<StudentHome />} />

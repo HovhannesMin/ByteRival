@@ -11,6 +11,8 @@ Updated 2026-12-03.
 
 - Passed 38 automated tests and all five browser workflows on both SQLite and isolated PostgreSQL. Type checking, lint, the production build and a built-server PostgreSQL smoke check passed. Verified guest entry from both local sign-in pages, animation controls, private media and rankings.
 
+- Join Friends now opens the main Join a Quiz form. Guest QR links and redirects preserve the PIN and guest-only admission.
+
 ## Student answer reveal
 
 - The student view marks a submitted incorrect option with an X and the correct options with checkmarks after reveal. The cards retain their original option symbols. The feedback copy and labels support Armenian and English.

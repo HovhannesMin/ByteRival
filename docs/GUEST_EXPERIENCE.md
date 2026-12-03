@@ -20,7 +20,7 @@ If local frontend changes appear while the server still says **Sign in to contin
 
 In **Practice Permissions**, select a published quiz, then choose **Allow Guest Mode access** under **Public Guest Practice**. The catalog shows that permission's approved quiz snapshot. Publishing a quiz and granting registered student solo practice each leave anonymous access disabled. Changes to the title, description or questions require renewed approval. Drafts, archived quizzes and archived courses are hidden while inactive. Removing guest permission closes access to the guest catalog, active solo runs, their review and protected question media.
 
-To admit guests to a live lecturer room, choose **Practice · standings stay unchanged** and **Allow guests with the PIN or QR link** in the host dialog. This shares that live quiz with guests who have the PIN. It is a room permission and does not publish the quiz to the solo catalog. The host's QR uses the restricted Guest Mode join route. Verified classroom rooms and registered student private rooms keep their existing admission rules. Staff cannot link Guest Mode results to a student profile.
+To admit guests to a live lecturer room, choose **Practice · standings stay unchanged** and **Allow guests with the PIN or QR link** in the host dialog. This shares that live quiz with guests who have the PIN. It is a room permission and does not publish the quiz to the solo catalog. The host's QR and Join Friends open the main Join a Quiz page with guest admission. Earlier guest links forward to that page with their original PIN. Verified classroom rooms and registered student private rooms keep their existing admission rules. Staff cannot link Guest Mode results to a student profile.
 
 ## Storage and limits
 

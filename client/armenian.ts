@@ -45,8 +45,6 @@ export const armenian: Readonly<Record<string, string>> = {
   'Choose Another Quiz': 'Ընտրել այլ վիկտորինա',
   'Return to Guest Workspace': 'Վերադառնալ հյուրի աշխատատարածք',
   'Your answer was incorrect': 'Քո պատասխանը սխալ էր',
-  'Enter the six-digit PIN from the host, or scan their QR code with your camera.': 'Մուտքագրի՛ր խաղավարի վեցանիշ PIN կոդը կամ տեսախցիկով սկանավորի՛ր նրա QR կոդը։',
-  'Sign in with your student account': 'Մուտք գործել ուսանողի հաշվով',
   'Lecturer Sign In': 'Դասախոսի մուտք',
   'Practice with your student account.': 'Փորձարկի՛ր քո ուսանողական հաշվով։',
   'Enter a game PIN.': 'Մուտքագրի՛ր խաղի PIN կոդը։',
