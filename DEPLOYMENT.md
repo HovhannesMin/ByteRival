@@ -2,7 +2,7 @@
 
 ByteRival runs as a single Node web service. It serves the React frontend, REST API, and Socket.IO from one HTTPS origin. Neon stores quiz history, scores, and uploaded images.
 
-The live Free service is [ByteRival](https://byterival.onrender.com), linked to `HovhannesMin/ByteRival` on `main` with automatic deploys off. Use that service for future releases. The legacy Auriqade and QuizArena addresses forward browser links to ByteRival. Follow the [release and rollback runbook](docs/PRODUCTION_RELEASE.md) for production changes.
+The live Free service is [ByteRival](https://byterival.onrender.com), linked to `HovhannesMin/ByteRival` on `main` with automatic deploys off. Use that service for future releases. The Auriqade address forwards browser links to ByteRival. The older QuizArena service is suspended in Render. Follow the [release and rollback runbook](docs/PRODUCTION_RELEASE.md) for production changes.
 
 ## Prepare the database and lecturer login
 

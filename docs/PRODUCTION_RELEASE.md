@@ -41,7 +41,7 @@ git push origin main
 
 Select the exact verified SHA in Render's **Manual Deploy**. The app applies pending migrations in one transaction after checking that the production database and schema already contain the classroom tables and migration ledger. Run a rehearsal on the recovered copy before deployment. For student self-registration, set `BREVO_API_KEY` and `VERIFICATION_EMAIL_FROM` privately in Render. The sender must be verified in Brevo, and a real inbox should receive a test code before announcing public registration.
 
-Verify `/api/health`, join and QR links, HTTPS, lecturer sign-in, mobile layout, the Socket.IO connection, and cumulative rankings. Verify both historical hostname redirects preserve path and query. Browser login cookies are bound to the hostname, so users can sign in again at the new address.
+Verify `/api/health`, join and QR links, HTTPS, lecturer sign-in, mobile layout, the Socket.IO connection, and cumulative rankings. Verify the Auriqade redirect preserves the path and query. The older QuizArena service remains suspended by its owner. Browser login cookies are bound to the hostname, so users can sign in again at the new address.
 
 ## Roll back
 
@@ -49,4 +49,4 @@ The previous production commit is `c46437f914f360e65f069ad4b986b1ac3c1f9207` (lo
 
 ## Compatibility identifiers
 
-Historic migration files and Git refs preserve their original names. Browser auth cookies and storage retain their keys. A saved `auriqade.theme` is read as a fallback. Legacy SQLite names stay readable and original preview files are retained. The independent learner's workspace, course and group IDs use their original values to preserve links. The isolated load harness expects `quizarena_loadtest`. Older Auriqade and QuizArena web links are kept for redirect. Keep media, backups, local environment files, private PostgreSQL service entries and student data out of Git.
+Historic migration files and Git refs preserve their original names. Browser auth cookies and storage retain their keys. A saved `auriqade.theme` is read as a fallback. Legacy SQLite names stay readable and original preview files are retained. The independent learner's workspace, course and group IDs use their original values to preserve links. The isolated load harness expects `quizarena_loadtest`. The older Auriqade web links redirect to ByteRival. The historic QuizArena address is reserved by the suspended service. Keep media, backups, local environment files, private PostgreSQL service entries and student data out of Git.

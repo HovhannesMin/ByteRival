@@ -9,6 +9,7 @@ Updated 2026-12-03.
 - Preserved both original database backends, existing account and game identities, legacy student invitation links, and historical score records.
 - Passed the 33-test suite and all three browser workflows on both SQLite and isolated PostgreSQL. The isolated 50-student run completed 500 answers with no failed requests or unexpected disconnects and 20 ms p95 acknowledgment latency.
 - Verified a private production backup and its independent local restore before testing migrations 011–014. All original application columns matched after the migration rehearsal. See the [release and recovery runbook](docs/PRODUCTION_RELEASE.md).
+- Deployed the ByteRival release to Render Free and verified mobile registration, production startup, Socket.IO and the Auriqade redirect. The old QuizArena service is suspended by its owner. Real verification emails await a configured sender.
 
 
 ## Student registration, Live Host formats and motion
