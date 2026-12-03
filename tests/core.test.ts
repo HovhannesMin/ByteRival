@@ -1,10 +1,12 @@
+import { questionForRanking, rankSession } from '../server/ranking'
+import { accuracyRatio } from '../shared/ranking'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { schemaName } from '../server/postgres-sql'
-import { calculateStreak, compareRank, quizIssue, scoreAnswer, type Question } from '../shared/model'
+import { calculateStreak, compareRank, quizIssue, scoreAnswer, type Question, type Ranking } from '../shared/model'
 import { leaderboard, report } from '../server/academy'
 import { csv, validOrigin } from '../server/http'
 import { hash, openDatabase, passwordHash, verifyPassword, type DB } from '../server/db'
@@ -121,7 +123,7 @@ async function fixture(file = ':memory:') {
       await db.run('INSERT INTO memberships VALUES (?,?,?,0)', group, `student-${i}`, 1000)
   }
   await db.run(
-    `INSERT INTO quizzes VALUES ('quiz','teacher','course','Original title','',NULL,?,'published',?)`,
+    `INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES ('quiz','teacher','course','Original title','',NULL,?,'published',?)`,
     JSON.stringify([question]),
     1000,
   )
@@ -593,5 +595,115 @@ describe('V1.3 interactive questions', () => {
     expect(analytics.total).toMatchObject({ eligible: 3, submitted: 1, correct: 1, incorrect: 0, unanswered: 2, ranked: 1 })
     expect(analytics.topics).toMatchObject([{ topic: 'Binary', correct: 1, eligible: 3, questions: 1 }])
     expect((await questionAnalytics(db, 'other-teacher', {})).rows).toEqual([])
+  })
+})
+
+describe('configurable classroom rankings', () => {
+  it('orders accuracy by correct count, points, correct response time and competition ties', () => {
+    const player = (id: string, correct: number, score: number, correctTime: number): Ranking => ({
+      id, name: id, avatar: 0, correct, score, correctTime, rank: 0,
+      answered: correct, questions: 20, streak: 0, movement: 0, latest: 0,
+    })
+    const rows = [
+      player('fewer', 17, 15449, 700),
+      player('more', 19, 15271, 3200),
+      player('faster', 19, 15271, 3000),
+      player('tied', 19, 15271, 3000),
+      player('more-points', 19, 15272, 6000),
+    ]
+    const fields = (mode: 'speed' | 'accuracy') => rankSession(rows, mode).map(({ id, rank, score }) => [id, rank, score])
+    expect(fields('accuracy')).toEqual([
+      ['more-points', 1, 15272], ['faster', 2, 15271], ['tied', 2, 15271], ['more', 4, 15271], ['fewer', 5, 15449],
+    ])
+    expect(fields('speed')[0]).toEqual(['fewer', 1, 15449])
+    expect(fields('speed').map((row) => row[1])).toEqual([1, 2, 3, 4, 5])
+    expect(accuracyRatio(0, 0)).toBe(0)
+  })
+
+  it('awards a fixed score per correct answer in Accuracy First and preserves the configured Speed Based formula', () => {
+    const weighted = { ...question, points: 4000 }
+    expect(scoreAnswer(questionForRanking(weighted, 'accuracy'), ['one'], 0)).toEqual({ correct: true, points: 1000 })
+    expect(scoreAnswer(questionForRanking(weighted, 'accuracy'), ['one'], 19000)).toEqual({ correct: true, points: 1000 })
+    expect(scoreAnswer(questionForRanking(weighted, 'accuracy'), ['two'], 0)).toEqual({ correct: false, points: 0 })
+    expect(scoreAnswer(questionForRanking(weighted, 'speed'), ['one'], 19000)).toEqual({ correct: true, points: 2100 })
+  })
+
+  it('freezes scoring and ranking, saves shared ranks, and aggregates eligible answers only', async () => {
+    const { db, engine, clock } = await fixture()
+    const high: Question = { ...question, points: 2000, mode: 'accuracy' }
+    const multiple: Question = { ...question, id: 'multiple', type: 'multiple', points: 400, mode: 'accuracy',
+      answers: question.answers.map((a, index) => ({ ...a, correct: index < 2 })) }
+    const typed: Question = { ...question, id: 'typed', type: 'typed', points: 400, mode: 'accuracy', answers: [],
+      interaction: { kind: 'typed', accepted: ['answer'], caseSensitive: false, collapseSpaces: true } }
+    const poll: Question = { ...question, id: 'poll', type: 'poll', answers: question.answers.map((answer) => ({ ...answer, correct: false })) }
+    const skipped: Question = { ...question, id: 'skipped' }
+    await db.run('UPDATE quizzes SET questions=?,ranking_mode=? WHERE id=?', JSON.stringify([high, multiple, poll, typed, skipped]), 'accuracy', 'quiz')
+    const accuracy = await engine.create('teacher', 'assignment', true, false)
+    await db.run("UPDATE quizzes SET ranking_mode='speed' WHERE id='quiz'")
+    const speed = await engine.create('teacher', 'assignment', true, false)
+    await expect(engine.create('other-teacher', 'assignment', true, false, undefined, undefined, false,
+      { rankingMode: 'accuracy' })).rejects.toMatchObject({ status: 404 })
+    await expect(engine.create('teacher', 'assignment', true, false, undefined, undefined, false,
+      { mode: 'neural', rankingMode: 'accuracy' })).rejects.toMatchObject({ status: 422 })
+    const snapshots = []
+    for (const [room, mode] of [[accuracy, 'accuracy'], [speed, 'speed']] as const) {
+      const players = await Promise.all([1, 2, 3, 4].map((n) => engine.join({ pin: room.pin, code: 'CODE' + n })))
+      await engine.action(room.id, 'teacher', 'start')
+      for (const q of [high, multiple, poll, typed, skipped]) {
+        clock.now += 101
+        await engine.advance()
+        if (q.id === skipped.id) await engine.action(room.id, 'teacher', 'skip')
+        else {
+          const answers = q.id === high.id ? [{ index: 0, chosen: ['one'] }, { index: 1, chosen: ['two'] }]
+            : q.type === 'poll' ? [{ index: 3, chosen: ['one'] }]
+            : [1, 2].map((index) => ({ index, chosen: q.type === 'typed' ? ['ANSWER'] : ['one', 'two'] }))
+          await Promise.all(answers.map(({ index, chosen }) => engine.answer(room.id, players[index].raw, q.id, chosen)))
+          if (q.id === typed.id) {
+            clock.now = (await engine.game(room.id))!.deadline!
+            await expect(engine.answer(room.id, players[3].raw, q.id, ['answer'])).rejects.toMatchObject({ status: 409 })
+            await engine.advance()
+          }
+          await engine.action(room.id, 'teacher', 'reveal')
+        }
+        await engine.action(room.id, 'teacher', 'next')
+        if (q.type !== 'poll') {
+          if (q.id === skipped.id) {
+            const live = await engine.state((await engine.game(room.id))!, { role: 'host', id: 'teacher' }, new Set())
+            expect(live.rankingMode).toBe(mode)
+            expect(live.rankings?.map(({ correct, questions }) => [correct, questions]))
+              .toEqual(mode === 'accuracy' ? [[2, 3], [2, 3], [1, 3], [0, 3]] : [[1, 3], [2, 3], [2, 3], [0, 3]])
+            snapshots.push(live.rankings?.map(({ id, rank }) => [id, rank]))
+          }
+          await engine.action(room.id, 'teacher', 'next')
+        }
+      }
+      const restarted = new GameEngine(db, () => clock.now)
+      const final = await restarted.state((await restarted.game(room.id))!, { role: 'host', id: 'teacher' }, new Set())
+      expect(final.rankings?.map(({ id, rank }) => [id, rank])).toEqual(snapshots.at(-1))
+      const history = await report(db, 'teacher', room.id)
+      expect(history.session.rankingMode).toBe(mode)
+      expect(history.rankings.map(({ id, rank }) => [id, rank])).toEqual(snapshots.at(-1))
+      expect(history.rankings.map(({ rank }) => rank)).toEqual(mode === 'accuracy' ? [1, 1, 3, 4] : [1, 2, 3, 4])
+      expect(history.rankings.find((row) => row.student === 'student-1')).toMatchObject({ score: mode === 'accuracy' ? 1000 : 2000, correct: 1, questions: 3 })
+      expect(history.rankings.find((row) => row.student === 'student-4')).toMatchObject({ score: 0, correct: 0, answered: 0, questions: 3 })
+      expect(history.rankings.find((row) => row.student === 'student-2')).toMatchObject({ score: mode === 'accuracy' ? 2000 : 800, correct: 2, questions: 3 })
+    }
+    await db.run("UPDATE quizzes SET questions=? WHERE id='quiz'", JSON.stringify([high]))
+    const short = await engine.create('teacher', 'separate', true, false, undefined, undefined, false, { rankingMode: 'accuracy' })
+    const first = await engine.join({ pin: short.pin, code: 'CODE1' })
+    const second = await engine.join({ pin: short.pin, code: 'CODE2' })
+    await engine.action(short.id, 'teacher', 'start')
+    clock.now += 101
+    await engine.advance()
+    await engine.answer(short.id, first.raw, high.id, ['one'])
+    await engine.answer(short.id, second.raw, high.id, ['two'])
+    await complete(engine, short.id)
+    const points = await leaderboard(db, 'first', 0, clock.now + 1)
+    expect(points.find((row) => row.id === 'student-1')).toMatchObject({ score: 2000, played: 2 })
+    const ratios = await leaderboard(db, 'first', 0, clock.now + 1, 'accuracy')
+    const weighted = ratios.find((row) => row.id === 'student-1')!
+    expect(weighted).toMatchObject({ correct: 2, questions: 4, played: 2, score: 2000 })
+    expect(accuracyRatio(weighted.correct, weighted.questions)).toBe(0.5)
+    expect(ratios[0]).toMatchObject({ id: 'student-3', correct: 2, questions: 3 })
   })
 })

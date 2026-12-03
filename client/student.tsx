@@ -1,3 +1,5 @@
+import { BoardMetricControl, BoardValue, RankingModeBadge } from './ranking'
+import type { LeaderboardMetric } from '../shared/ranking'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BookOpen, BrainCircuit, GraduationCap, Layers, LogOut, Radio, Trophy, Zap } from 'lucide-react'
@@ -199,7 +201,7 @@ export function StudentHomePage({ results = false }: { results?: boolean }) {
       {data.history.length ? <ul className="universe-list">
         {data.history.slice(0, results ? undefined : 5).map((row) => <li key={row.id}>
           <div><strong>{row.title}</strong><small>{row.group} · {date(row.completed)}</small></div>
-          <span>{number(row.score)} {t('points')}</span>
+          <div><RankingModeBadge mode={row.rankingMode} /><span>#{row.rank} · {number(row.score)} {t('points')}</span></div>
         </li>)}
       </ul> : <p>{t('Your classroom results will appear here.')}</p>}
       {!!data.streak && <p>{t('Best recent official streak')} <strong>{data.streak}</strong></p>}
@@ -380,7 +382,9 @@ export function StudentLeaderboard() {
 }
 function Board({ group, month, setMonth }: { group: string; month: string | null; setMonth: (month: string) => void }) {
   const { t } = useTranslation()
-  const path = '/student/leaderboard/' + group + (month ? '?month=' + encodeURIComponent(month) : '')
+  const [metric, setMetric] = useState<LeaderboardMetric>('points')
+  const query = new URLSearchParams({ metric, ...(month ? { month } : {}) })
+  const path = '/student/leaderboard/' + group + '?' + query
   const source = useResource<StudentBoard>(path)
   const refresh = source.refresh
   useEffect(() => {
@@ -403,13 +407,14 @@ function Board({ group, month, setMonth }: { group: string; month: string | null
         <button className="button secondary" onClick={() => setMonth('all')}>{t('All-time')}</button>
       </div>
     </div>
+    <BoardMetricControl value={metric} change={setMetric} />
     <Alert>{source.error}</Alert>
-    {own && <div className="panel universe-card"><strong>{t('Your rank')} #{own.rank}</strong><span>{number(own.score)} {t('points')}</span></div>}
-    <div className="universe-grid">{rows.slice(0, 3).map((row) => <article key={row.id} className="panel universe-card universe-podium">
-      <Trophy size={24} /><Avatar value={row.avatar} size={50} /><strong>#{row.rank} {row.name}</strong><span>{number(row.score)} {t('points')}</span>
+    {own && <div className="panel universe-card"><strong>{t('Your rank')} #{own.rank}</strong><BoardValue row={own} metric={metric} /></div>}
+    <div className="universe-grid">{rows.filter((row) => row.rank <= 3).map((row) => <article key={row.id} className="panel universe-card universe-podium">
+      <Trophy size={24} /><Avatar value={row.avatar} size={50} /><strong>#{row.rank} {row.name}</strong><BoardValue row={row} metric={metric} />
     </article>)}</div>
     {rows.length > 0 && <ol className="panel universe-list universe-card">{rows.map((row) =>
-      <li key={row.id}><div><Avatar value={row.avatar} size={32} /> <strong>#{row.rank} {row.name}{row.you ? ' · ' + t('You') : ''}</strong></div><span>{number(row.score)}</span></li>)}</ol>}
+      <li key={row.id}><div><Avatar value={row.avatar} size={32} /> <strong>#{row.rank} {row.name}{row.you ? ' · ' + t('You') : ''}</strong></div><BoardValue row={row} metric={metric} /></li>)}</ol>}
     {source.data && !rows.length && <Empty title={t('No ranked results for this period')} />}
   </div>
 }

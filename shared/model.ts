@@ -1,3 +1,4 @@
+import { rankingModes, type RankingMode } from './ranking'
 import { z } from 'zod'
 import type { MonitoringMode } from './integrity'
 import { answerShapes, arenaThemeIds, type ArenaTheme } from './arena-style'
@@ -106,6 +107,7 @@ export const questionSchema = z
   }, 'Provide a complete sequence or one-to-one mapping with unique item IDs.')
 
 export const quizSchema = z.object({
+  rankingMode: z.enum(rankingModes).optional(),
   title: textField(),
   description: z.string().max(2000).default(''),
   course_id: identifiers,
@@ -168,6 +170,7 @@ export type Assignment = {
   status: QuizStatus
 }
 export type Quiz = QuizInput & {
+  rankingMode: RankingMode
   id: string
   status: QuizStatus
   updated: number
@@ -183,6 +186,7 @@ export type Ranking = {
   correct: number
   correctTime: number
   answered: number
+  questions: number
   streak: number
   latest: number
   movement: number
@@ -208,6 +212,7 @@ export type SessionSummary = {
   group_name: string
   course: string
   quiz_id: string
+  rankingMode: RankingMode
   created: number
   phase: Phase
   completed: number | null
@@ -256,6 +261,7 @@ export type AchievementSnapshot = {
   achievements: Achievement[]
 }
 export type PersonalResult = {
+  rankingMode: RankingMode
   name: string; avatar: number; rank: number; score: number; correct: number; questions: number
   performance?: AchievementSnapshot
 }
@@ -299,6 +305,7 @@ export type StudentProfile = {
     rank: number
     correct: number
     questions: number
+    rankingMode: RankingMode
     streak: number
   }[]
 }
@@ -307,6 +314,7 @@ export type PublicQuestion = Omit<Question, 'answers' | 'explanation' | 'interac
   interaction?: PublicInteraction
 }
 export type GameState = {
+  rankingMode: RankingMode
   gameMode?: 'classic' | 'lightning' | 'level' | 'neural'
   levelProgress?: { difficulty: string; total: number; completed: number; current: boolean }[]
   arenaTheme?: ArenaTheme
@@ -341,6 +349,8 @@ export type GameState = {
     selected?: string[]
     score: number
     rank?: number
+    correctCount?: number
+    questions?: number
     streak: number
     longestStreak: number
     neuralNodes?: number[]

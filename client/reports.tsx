@@ -1,3 +1,5 @@
+import { RankingModeBadge } from './ranking'
+import { accuracyRatio } from '../shared/ranking'
 import { InteractionSolution } from './interactive'
 import { shapes } from '../shared/model'
 import { LecturerAwards } from './awards'
@@ -165,8 +167,9 @@ export function ReportPage() {
   const { session, rankings, questions, answers } = result.data
   const pollOnly = questions.length > 0 && questions.every((q) => q.poll)
   const linkingResult = rankings.find((row) => row.id === linking)
-  const lowest = rankings.at(-1)?.score ?? 0
-  const highest = rankings[0]?.score ?? 0
+  const scores = rankings.map((row) => row.score)
+  const lowest = scores.length ? Math.min(...scores) : 0
+  const highest = scores.length ? Math.max(...scores) : 0
   const difficult = [...questions]
     .filter((q) => !q.skipped && !q.poll)
     .sort((a, b) => a.accuracy - b.accuracy)
@@ -272,6 +275,7 @@ export function ReportPage() {
           ))}
         </div>
         <div className="report-eligibility">
+          {!pollOnly && <RankingModeBadge mode={session.rankingMode} />}
           <Badge tone={session.invalidated ? 'amber' : session.ranked ? 'live' : 'neutral'}>
             {session.invalidated
               ? t('Excluded from group rankings')
@@ -297,6 +301,7 @@ export function ReportPage() {
                 <th>{t('Student profile')}</th>
                 <th>{t('Score')}</th>
                 <th>{t('Correct')}</th>
+                <th>{t('Accuracy')}</th>
                 <th>{t('Answered')}</th>
                 <th>{t('Correct response time')}</th>
               </tr>
@@ -334,7 +339,8 @@ export function ReportPage() {
                     </div>
                   </td>
                   <td>{number(r.score)}</td>
-                  <td>{r.correct}</td>
+                  <td>{r.correct}/{r.questions}</td>
+                  <td>{r.questions ? percent(accuracyRatio(r.correct, r.questions)) : '—'}</td>
                   <td>{r.answered}</td>
                   <td>
                     {(r.correctTime / 1000).toFixed(2)}

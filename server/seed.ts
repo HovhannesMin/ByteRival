@@ -105,7 +105,7 @@ async function seedRows(db: DB) {
         }
       })
       await db.run(
-        `INSERT INTO quizzes VALUES (?,?,?,?,?,NULL,?,'published',?)`,
+        `INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES (?,?,?,?,?,NULL,?,'published',?)`,
         `demo-quiz-${courseIndex}`,
         DEMO,
         course,
@@ -116,7 +116,7 @@ async function seedRows(db: DB) {
       )
       if (courseIndex < 3)
         await db.run(
-          `INSERT INTO quizzes VALUES (?,?,?,?,?,NULL,?,'draft',?)`,
+          `INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES (?,?,?,?,?,NULL,?,'draft',?)`,
           `demo-draft-${courseIndex}`,
           DEMO,
           course,

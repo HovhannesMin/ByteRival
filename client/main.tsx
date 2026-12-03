@@ -11,6 +11,7 @@ import './v13.css'
 import './aurora.css'
 import './universe.css'
 import './universe-motion.css'
+import './ranking.css'
 import { BrandLoading } from './brand'
 import { Empty } from './ui'
 

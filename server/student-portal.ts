@@ -2,6 +2,7 @@ import { leaderboard } from './academy'
 import { hash, type DB, Problem, required } from './db'
 import { studentGroups, type StudentAccount } from './student-auth'
 import type { AchievementSnapshot } from '../shared/model'
+import type { LeaderboardMetric } from '../shared/ranking'
 import type { PracticeHistory, StudentHome } from '../shared/practice'
 
 const format = (zone: string) => new Intl.DateTimeFormat('en-CA', {
@@ -32,10 +33,11 @@ export function monthPeriod(month: string, zone: string) {
   return [start(index - 1), start(index)] as const
 }
 
-export async function privateBoard(db: DB, user: StudentAccount, groupId: string, selection?: string) {
+export async function privateBoard(db: DB, user: StudentAccount, groupId: string, selection?: string, metric: LeaderboardMetric = 'points') {
   const group = required((await studentGroups(db, user.id)).find((g) => g.id === groupId), 'This group leaderboard is private.')
   const month = selection ?? currentMonth(group.timezone)
-  const rows = await leaderboard(db, group.id, ...(month === 'all' ? [null, null] as const : monthPeriod(month, group.timezone)))
+  const [from, to] = month === 'all' ? [null, null] : monthPeriod(month, group.timezone)
+  const rows = await leaderboard(db, group.id, from, to, metric)
   return { month, zone: group.timezone, rows: rows.map((row) => ({ ...row, you: row.id === group.rosterId, id: hash(group.id + row.id).slice(0, 24) })) }
 }
 const official = `FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
@@ -57,7 +59,7 @@ export async function studentHome(db: DB, user: StudentAccount): Promise<Student
     groupTotals.push({ ...safeGroup, total: entry?.score ?? 0, monthly: monthly?.score ?? 0, rank: monthly?.rank ?? null })
   }
   const records = await db.all<StudentHome['history'][number] & { snapshot: string | null }>(
-    `SELECT x.id,v.title,a.group_id,g.name AS "group",x.completed,r.score,r.rank,r.correct,r.questions,0 AS streak,
+    `SELECT x.id,v.title,a.group_id,g.name AS "group",x.completed,r.score,coalesce(r.shared_rank,r.rank) AS rank,r.correct,r.questions,x.ranking_mode AS "rankingMode",0 AS streak,
     (SELECT sa.snapshot FROM session_achievements sa WHERE sa.game_id=r.game_id AND sa.participant_id=r.participant_id) AS snapshot
     ${official} ORDER BY x.completed DESC,x.id DESC LIMIT 100`, user.id, user.id)
   const totals = required(await db.one<{ total: number; correct: number; questions: number }>(

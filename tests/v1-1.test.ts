@@ -50,7 +50,7 @@ describe('V1.1 achievements', () => {
 
   it('awards tied fastest time and streaks to every eligible player without changing scores', () => {
     const rankings: Ranking[] = ['student-a', 'student-b'].map((id, i) => ({
-      id, name: id, avatar: 1, score: 4700, correct: 5, correctTime: 5000, answered: 5,
+      id, name: id, avatar: 1, score: 4700, correct: 5, correctTime: 5000, answered: 5, questions: 5,
       streak: 5, latest: 940, rank: i + 1, movement: 0,
     }))
     const rounds = Array.from({ length: 6 }, (_, question_index) => ({ question_index, skipped: Number(question_index === 2) }))

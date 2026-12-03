@@ -1,3 +1,4 @@
+import { defaultRankingMode } from '../shared/ranking'
 import { z } from 'zod'
 import { difficulties, identifiers, questionSchema, types, type Question } from '../shared/model'
 import { id, Problem, required, type DB } from './db'
@@ -87,7 +88,7 @@ export async function applyBank(db: DB, owner: string, keys: string[], target: {
     }
     const course = required(await db.one<{ id: string }>('SELECT id FROM courses WHERE owner=? AND id=? AND archived=0', owner, target.course!))
     const quiz = id()
-    await db.run('INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,\'draft\',?)', quiz, owner, course.id, target.title!, '', null, JSON.stringify(copies), now)
+    await db.run('INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated,ranking_mode) VALUES (?,?,?,?,?,?,?,\'draft\',?,?)', quiz, owner, course.id, target.title!, '', null, JSON.stringify(copies), now, defaultRankingMode)
     return { id: quiz, added: copies.length }
   })
 }

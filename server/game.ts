@@ -2,7 +2,6 @@ import { characterIsSelectable, selectableCharacters } from '../shared/character
 import { randomInt } from 'node:crypto'
 import {
   streakStats,
-  compareRank,
   quizIssue,
   scoreAnswer,
   type GameState,
@@ -18,6 +17,8 @@ import { lightningTimes, type PracticeMode } from '../shared/practice'
 import { selectPracticeQuestions } from './practice'
 import { publicQuestion, playerQuestion } from './answer-order'
 import { buildAchievements } from './achievements'
+import { questionForRanking, rankSession } from './ranking'
+import type { RankingMode } from '../shared/ranking'
 import type { MonitoringMode } from '../shared/integrity'
 
 type Game = {
@@ -27,6 +28,7 @@ type Game = {
   fullscreen_monitoring: number
   assignment_id: string
   game_mode: PracticeMode
+  ranking_mode: RankingMode
   lightning_seconds: number | null
   account_only: number
   title: string
@@ -117,11 +119,11 @@ export class GameEngine {
   }
 
   async create(owner: string, assignment: string, ranked: boolean, guests: boolean, theme: ArenaTheme = 'cyberpunk', monitoring: MonitoringMode = 'monitoring', fullscreenMonitoring = false,
-    options: { mode?: PracticeMode; lightningSeconds?: number; accountOnly?: boolean } = {}) {
+    options: { mode?: PracticeMode; lightningSeconds?: number; accountOnly?: boolean; rankingMode?: RankingMode } = {}) {
     return (await this.db.transaction(async () => {
       const quiz = required(
-        (await this.db.one<{ id: string; title: string; questions: string; status: string }>(
-          `SELECT q.id,q.title,q.questions,q.status
+        (await this.db.one<{ id: string; title: string; questions: string; status: string; ranking_mode: RankingMode }>(
+          `SELECT q.id,q.title,q.questions,q.status,q.ranking_mode
         FROM assignments a JOIN quizzes q ON q.id=a.quiz_id JOIN groups g ON g.id=a.group_id
         JOIN courses c ON c.id=g.course_id JOIN courses qc ON qc.id=q.course_id
         WHERE a.id=? AND q.owner=? AND c.owner=? AND g.archived=0 AND c.archived=0 AND qc.archived=0`,
@@ -132,6 +134,9 @@ export class GameEngine {
       )
       if (quiz.status !== 'published') throw new Problem(409, 'Publish the quiz before hosting.')
       const mode = options.mode ?? 'classic'
+      if (mode !== 'classic' && options.rankingMode === 'accuracy')
+        throw new Problem(422, 'Ranking mode is configurable in Classic games.')
+      const rankingMode = mode === 'classic' ? options.rankingMode ?? quiz.ranking_mode : 'speed'
       const lightningSeconds = mode === 'lightning' ? options.lightningSeconds ?? 10 : null
       if (lightningSeconds !== null && !lightningTimes.some((value) => value === lightningSeconds))
         throw new Problem(422, 'Choose a supported Lightning duration.')
@@ -182,7 +187,7 @@ export class GameEngine {
       if (!pin) throw new Problem(503, 'No game PINs are available. Try again.')
       const gameId = id()
       await this.db.run(
-        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring,game_mode,lightning_seconds,account_only) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring,game_mode,lightning_seconds,account_only,ranking_mode) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?,?,?,?,?)`,
         gameId,
         assignment,
         versionId,
@@ -194,7 +199,7 @@ export class GameEngine {
         theme,
         monitoring,
         Number(fullscreenMonitoring && monitoring !== 'off'),
-        mode, lightningSeconds, Number(Boolean(options.accountOnly)),
+        mode, lightningSeconds, Number(Boolean(options.accountOnly)), rankingMode,
       )
       return { id: gameId, pin }
     }))
@@ -460,7 +465,7 @@ export class GameEngine {
           // The ingress timestamp is collected before batching or waiting for SQL.
           const elapsed = Math.max(0, request.received - game.started)
           let result
-          try { result = scoreAnswer(question, request.selected, elapsed) }
+          try { result = scoreAnswer(questionForRanking(question, game.ranking_mode), request.selected, elapsed) }
           catch (error) { throw new Problem(422, (error as Error).message) }
           added.push({
             participant_id: player, question_index: game.question_index,
@@ -485,7 +490,7 @@ export class GameEngine {
     })
   }
 
-  private rankAnswers(players: Participant[], rounds: Round[], history: Answer[], last: number) {
+  private rankAnswers(players: Participant[], rounds: Round[], history: Answer[], last: number, mode: RankingMode) {
     const skipped = new Set(rounds.filter((r) => r.skipped || r.is_poll).map((r) => r.question_index))
     const answers = history.filter((a) => a.question_index <= last && !skipped.has(a.question_index))
     const byPlayer = new Map<string, Answer[]>()
@@ -493,30 +498,30 @@ export class GameEngine {
       if (!byPlayer.has(answer.participant_id)) byPlayer.set(answer.participant_id, [])
       byPlayer.get(answer.participant_id)!.push(answer)
     }
-    const rank = (upto: number) =>
-      players
-        .map((p) => {
-          const eligible = (byPlayer.get(p.id) ?? []).filter((a) => a.question_index <= upto)
-          const correct = eligible.filter((a) => a.correct)
-          const streak = streakStats(eligible, upto, skipped)
-          return {
-            id: p.id,
-            student: p.student_id ?? undefined,
-            name: p.display_name,
-            avatar: p.avatar,
-            score: eligible.reduce((sum, a) => sum + a.points, 0),
-            correct: correct.length,
-            correctTime: correct.reduce((sum, a) => sum + a.elapsed, 0),
-            answered: eligible.length,
-            streak: streak.current,
-            longestStreak: streak.longest,
-            latest: eligible.find((a) => a.question_index === upto)?.points ?? 0,
-            rank: 0,
-            movement: 0,
-          }
-        })
-        .sort((a, b) => compareRank({ ...a, id: a.student ?? a.id }, { ...b, id: b.student ?? b.id }))
-        .map((p, i) => ({ ...p, rank: i + 1 }))
+    const rank = (upto: number) => {
+      const questions = rounds.filter((round) => round.question_index <= upto && !skipped.has(round.question_index)).length
+      return rankSession(players.map((p) => {
+        const eligible = (byPlayer.get(p.id) ?? []).filter((a) => a.question_index <= upto)
+        const correct = eligible.filter((a) => a.correct)
+        const streak = streakStats(eligible, upto, skipped)
+        return {
+          id: p.id,
+          student: p.student_id ?? undefined,
+          name: p.display_name,
+          avatar: p.avatar,
+          score: eligible.reduce((sum, a) => sum + a.points, 0),
+          correct: correct.length,
+          correctTime: correct.reduce((sum, a) => sum + a.elapsed, 0),
+          answered: eligible.length,
+          questions,
+          streak: streak.current,
+          longestStreak: streak.longest,
+          latest: eligible.find((a) => a.question_index === upto)?.points ?? 0,
+          rank: 0,
+          movement: 0,
+        }
+      }), mode)
+    }
     const current = rank(last)
     const previous = new Map(last > 0 ? rank(last - 1).map((p) => [p.id, p.rank]) : [])
     return current.map((p) => ({ ...p, movement: (previous.get(p.id) ?? p.rank) - p.rank }))
@@ -529,16 +534,18 @@ export class GameEngine {
     const version = JSON.parse(game.questions) as Question[]
     const competitive = rounds.map((round) => ({ ...round, skipped: round.skipped || round.is_poll }))
     const questions = competitive.filter((round) => !round.skipped).length
-    const rankings = version.every((question) => question.type === 'poll') ? [] : this.rankAnswers(players, rounds, answers, game.question_index)
+    const rankings = version.every((question) => question.type === 'poll') ? [] : this.rankAnswers(players, rounds, answers, game.question_index, game.ranking_mode)
     for (let start = 0; start < rankings.length; start += 100) {
       const batch = rankings.slice(start, start + 100)
       await this.db.run(
-        'INSERT INTO results VALUES ' + batch.map(() => '(?,?,?,?,?,?,?,?)').join(','),
-        ...batch.flatMap((rank) => [game.id, rank.id, rank.score, rank.correct, rank.correctTime, rank.answered, questions, rank.rank]),
+        'INSERT INTO results(game_id,participant_id,score,correct,correct_time,answered,questions,rank,shared_rank) VALUES ' +
+          batch.map(() => '(?,?,?,?,?,?,?,?,?)').join(','),
+        ...batch.flatMap((row, i) => [game.id, row.id, row.score, row.correct, row.correctTime, row.answered, questions,
+          start + i + 1, game.ranking_mode === 'accuracy' ? row.rank : null]),
       )
     }
     const eligible = competitive.filter((r) => !r.skipped).map((r) => r.question_index).sort((a, b) => a - b)
-    const rankAt = (index: number) => new Map(this.rankAnswers(players, rounds, answers, index).map((r) => [r.id, r.rank]))
+    const rankAt = (index: number) => new Map(this.rankAnswers(players, rounds, answers, index, game.ranking_mode).map((r) => [r.id, r.rank]))
     const awards = buildAchievements(rankings, competitive, answers, version,
       rankAt(eligible[Math.floor(eligible.length / 2) - 1] ?? -1),
       rankAt(eligible.at(-2) ?? -1),
@@ -583,7 +590,17 @@ export class GameEngine {
       : []
     const round = rounds.find((r) => r.question_index === game.question_index)
     const answers = history.filter((a) => a.question_index === game.question_index)
-    const rankings = this.rankAnswers(players, rounds, history, showReveal ? game.question_index : game.question_index - 1)
+    let rankings = this.rankAnswers(players, rounds, history, showReveal ? game.question_index : game.question_index - 1, game.ranking_mode)
+    if (game.phase === 'FINAL_PODIUM' || game.phase === 'COMPLETED') {
+      const frozen = await this.db.all<Pick<Ranking, 'id' | 'rank' | 'score' | 'correct' | 'correctTime' | 'answered' | 'questions'>>(
+        `SELECT participant_id AS id,coalesce(shared_rank,rank) AS rank,score,correct,correct_time AS correctTime,answered,questions
+         FROM results WHERE game_id=? ORDER BY results.rank`, game.id)
+      const byId = new Map(rankings.map((entry) => [entry.id, entry]))
+      rankings = frozen.flatMap((row) => {
+        const entry = byId.get(row.id)
+        return entry ? [{ ...entry, ...row }] : []
+      })
+    }
     return { questions, q, visible, showReveal, showRank, players, round, rounds, history, answers, rankings }
   }
 
@@ -618,6 +635,7 @@ export class GameEngine {
     const state: GameState = {
       arenaTheme: game.arena_theme,
       gameMode: game.game_mode,
+      rankingMode: game.ranking_mode,
       levelProgress,
       monitoring: game.monitoring,
       fullscreenMonitoring: Boolean(game.fullscreen_monitoring),
@@ -654,9 +672,9 @@ export class GameEngine {
             }
           : undefined,
     }
-    if (q && visible) state.question = publicQuestion(q)
+    if (q && visible) state.question = publicQuestion(questionForRanking(q, game.ranking_mode))
     const scores = showRank ? rankings.map(safeRank) : undefined
-    const top3 = scores?.slice(0, 3)
+    const top3 = scores?.filter((entry) => entry.rank <= 3)
     const playersById = new Map(players.map((p) => [p.id, p]))
     const answersById = new Map(answers.map((a) => [a.participant_id, a]))
     const rankById = new Map(rankings.map((r) => [r.id, r]))
@@ -676,6 +694,8 @@ export class GameEngine {
           member: Boolean(me.student_id),
           score: ownRank?.score ?? 0,
           rank: showReveal || game.question_index > 0 ? ownRank?.rank : undefined,
+          correctCount: showReveal ? ownRank?.correct : undefined,
+          questions: showReveal ? ownRank?.questions : undefined,
           streak: ownRank?.streak ?? 0,
           longestStreak: ownRank?.longestStreak ?? 0,
           neuralNodes: game.game_mode === 'neural' ? neural.get(viewer.id) ?? [] : undefined,

@@ -1,3 +1,5 @@
+import { BoardValue } from './ranking'
+import type { LeaderboardMetric } from '../shared/ranking'
 import { useTranslation } from './i18n'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
@@ -548,8 +550,7 @@ export function SessionRows({ rows }: { rows: SessionSummary[] }) {
     </div>
   )
 }
-export function LeaderRows({ rows, profile = false }: { rows: Leader[]; profile?: boolean }) {
-  const { t } = useTranslation()
+export function LeaderRows({ rows, profile = false, metric = 'points' }: { rows: Leader[]; profile?: boolean; metric?: LeaderboardMetric }) {
   return (
     <ol className="leader-rows">
       {rows.map((row) => (
@@ -558,7 +559,7 @@ export function LeaderRows({ rows, profile = false }: { rows: Leader[]; profile?
           <Avatar value={row.avatar} size={34} />
           <span>{profile ? <Link to={`/students/${row.id}`}>{row.name}</Link> : row.name}</span>
           <strong>
-            {number(row.score)} <small>{t('pts')}</small>
+            <BoardValue row={row} metric={metric} />
           </strong>
         </li>
       ))}

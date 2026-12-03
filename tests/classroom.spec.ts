@@ -330,6 +330,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     const codes = [firstCode, ...more.map((s) => s.code)]
     await host.getByRole('link', { name: 'Create quiz', exact: true }).click()
     await host.getByLabel('Quiz title').fill(quizName)
+    await host.getByRole('radio', { name: /Speed Based/ }).check()
     await host.getByRole('button', { name: 'Create draft' }).click()
     await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
     const quizId = host.url().match(/\/quizzes\/([^/]+)\/edit/)![1]
@@ -1168,5 +1169,137 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     await shot(lecturer, 'lecturer-csv-preview')
   } finally {
     await Promise.all([staff.close(), mobile.close(), guest.close()])
+  }
+})
+
+test('lecturer chooses how points and ranking work while student authorization stays intact', async ({ browser }, testInfo) => {
+  const staff = await browser.newContext()
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', isMobile: true, hasTouch: true })
+  const other = await browser.newContext({ reducedMotion: 'reduce' })
+  const host = await staff.newPage()
+  const phone = await mobile.newPage()
+  const peer = await other.newPage()
+  const sockets: Socket[] = []
+  const title = 'Knowledge and speed'
+  try {
+    await write(staff.request, '/login', { email: 'teacher@test.invalid', password: lecturerPassword })
+    const course = (await read<Dashboard>(staff.request, '/dashboard')).courses[0]
+    const group = await write<{ id: string }>(staff.request, '/groups', { course_id: course.id, name: 'Ranking comparison group', color: '#6356b7' })
+    const students = await write<{ id: string; code: string }[]>(staff.request, '/students/import', {
+      group_id: group.id, students: [{ first_name: 'Fast', last_name: 'Player' }, { first_name: 'Accurate', last_name: 'Player' }],
+    })
+    await host.goto('/quizzes/new?course=' + course.id + '&group=' + group.id)
+    await host.getByLabel('Quiz title').fill(title)
+    const accuracyOption = host.getByRole('radio', { name: /Accuracy First/ })
+    const speedOption = host.getByRole('radio', { name: /Speed Based/ })
+    const preview = host.getByRole('list', { name: 'Example standings' })
+    await expect(accuracyOption).toBeChecked()
+    await expect(preview.getByRole('listitem').first()).toContainText('Student B')
+    await host.locator('.ranking-selector').screenshot({ path: testInfo.outputPath('ranking-mode-selector.png') })
+    await speedOption.check()
+    await expect(preview.getByRole('listitem').first()).toContainText('Student A')
+    await accuracyOption.check()
+    await host.getByRole('button', { name: 'Create draft' }).click()
+    await expect(host).toHaveURL(/quizzes\/[^/]+\/edit/)
+    const quiz = host.url().match(/quizzes\/([^/]+)\/edit/)![1]
+    const questions: Question[] = [2000, 500, 500].map((points, index) => ({
+      id: 'rank-demo-' + index, text: 'Ranking question ' + (index + 1),
+      type: 'single', mode: 'accuracy', points, seconds: 30, shuffle: true, code: '', explanation: '',
+      answers: [{ id: 'right', text: 'Right choice', correct: true }, { id: 'wrong', text: 'Wrong choice', correct: false }],
+    }))
+    expect((await read<{ rankingMode: string }>(staff.request, '/quizzes/' + quiz)).rankingMode).toBe('accuracy')
+    const writeQuiz = (rankingMode?: 'accuracy' | 'speed') => write(staff.request, '/quizzes/' + quiz, {
+      title, course_id: course.id, questions, rankingMode,
+    }, 'PUT')
+    await writeQuiz()
+    await write(staff.request, '/quizzes/' + quiz + '/publish', { published: true }, 'PATCH')
+    const scoreByMode = []
+    for (const mode of ['accuracy', 'speed'] as const) {
+      await host.goto('/quizzes/' + quiz + '/edit?group=' + group.id)
+      if (mode === 'accuracy') {
+        await host.getByRole('button', { name: 'Quiz details' }).click()
+        await speedOption.check()
+        await expect.poll(async () => (await read<{ rankingMode: string }>(staff.request, '/quizzes/' + quiz)).rankingMode).toBe('speed')
+        await accuracyOption.check()
+        await expect.poll(async () => (await read<{ rankingMode: string }>(staff.request, '/quizzes/' + quiz)).rankingMode).toBe('accuracy')
+        await host.getByRole('button', { name: 'Done', exact: true }).click()
+      }
+      await host.getByRole('button', { name: 'Host live', exact: true }).click()
+      const modal = host.getByRole('dialog', { name: 'Host a live quiz' })
+      await expect(modal.getByRole('radio', { name: /Accuracy First/ })).toBeChecked()
+      if (mode === 'speed') await modal.getByRole('radio', { name: /Speed Based/ }).check()
+      await modal.getByRole('button', { name: 'Create private room' }).click()
+      await expect(host).toHaveURL(/\/host\/[a-f0-9-]+$/)
+      const room = host.url().split('/').at(-1)!
+      const pin = (await host.getByTestId('room-pin').textContent())!
+      const label = mode === 'accuracy' ? 'Accuracy First' : 'Speed Based'
+      await expect(host.locator('.lobby .ranking-mode-badge')).toHaveText(label)
+      await Promise.all([joinVerifiedStudent(phone, pin, students[0].code), joinVerifiedStudent(peer, pin, students[1].code)])
+      const client = await observeSocket(mobile, room)
+      const companion = await observeSocket(other, room)
+      sockets.push(client, companion)
+      for (const socket of [client, companion]) {
+        const connected = new Promise<void>((resolve, reject) => {
+          socket.once('connect', resolve)
+          socket.once('connect_error', reject)
+        })
+        socket.connect()
+        await connected
+      }
+      await expectSocketError(await observeSocket(mobile, room, 'host'), /unauthorized/i)
+      expect(await mobile.request.post(origin + '/api/games/' + room + '/action', {
+        headers, data: { action: 'ranking-mode', rankingMode: 'speed' },
+      }).then((response) => response.status())).toBe(401)
+      await write(staff.request, '/games/' + room + '/action', { action: 'start' })
+      expect(await staff.request.post(origin + '/api/games/' + room + '/action', {
+        headers, data: { action: 'ranking-mode', rankingMode: mode === 'speed' ? 'accuracy' : 'speed' },
+      }).then((response) => response.status())).toBe(422)
+      if (mode === 'accuracy') await writeQuiz('speed')
+      for (const [index, question] of questions.entries()) {
+        await expect(host.getByText(question.text, { exact: true })).toBeVisible()
+        await expect(phone.getByRole('button', { name: /Right choice/ })).toBeVisible()
+        const sent = await Promise.all([client, companion].map((socket, player) =>
+          socket.timeout(4000).emitWithAck('room:answer', { question: question.id, selected: [player === Number(index > 0) ? 'right' : 'wrong'] })))
+        expect(sent).toEqual([{ ok: true }, { ok: true }])
+        await write(staff.request, '/games/' + room + '/action', { action: 'reveal' })
+        await write(staff.request, '/games/' + room + '/action', { action: 'next' })
+        await expect(host.locator('.round-board .ranking-mode-badge')).toHaveText(label)
+        if (index === questions.length - 1) {
+          const winner = mode === 'accuracy' ? 'Accurate Player' : 'Fast Player'
+          await expect(host.locator('.round-row').first()).toContainText(winner)
+          await expect(host.locator('.round-row .rank-score strong')).toHaveText(['2,000', '1,000'])
+          await host.screenshot({ path: testInfo.outputPath(mode + '-leaderboard.png'), fullPage: true, animations: 'disabled' })
+          await phone.reload()
+          await expect(phone.locator('.round-row').first()).toContainText(winner)
+          await expect(phone.locator('.round-row .rank-score strong')).toHaveText(['2,000', '1,000'])
+          await expectNoOverflow(phone)
+          await phone.screenshot({ path: testInfo.outputPath(mode + '-leaderboard-mobile.png'), fullPage: true, animations: 'disabled' })
+        }
+        await write(staff.request, '/games/' + room + '/action', { action: 'next' })
+      }
+      const summary = await read<SessionReport>(staff.request, '/reports/' + room)
+      expect(summary.session.rankingMode).toBe(mode)
+      await expect(host.locator('.podium-1')).toContainText(summary.rankings[0].name)
+      scoreByMode.push(Object.fromEntries(summary.rankings.map((row) => [row.name, row.score])))
+      const own = await read<{ rank: number; rankingMode: string }>(mobile.request, '/player/' + room + '/results')
+      expect(own).toMatchObject({ rankingMode: mode, rank: mode === 'speed' ? 1 : 2 })
+      const csv = await staff.request.get(origin + '/api/reports/' + room + '.csv')
+      expect(await csv.text()).toContain(label)
+      if (mode === 'accuracy') await writeQuiz('accuracy')
+      client.close()
+      companion.close()
+    }
+    expect(scoreByMode).toEqual([{ 'Accurate Player': 2000, 'Fast Player': 1000 }, { 'Fast Player': 2000, 'Accurate Player': 1000 }])
+    const points = await read<Leader[]>(staff.request, '/groups/' + group.id + '/leaderboard')
+    const academic = await read<Leader[]>(staff.request, '/groups/' + group.id + '/leaderboard?metric=accuracy')
+    expect(points[0]).toMatchObject({ name: 'Accurate Player', score: 2000, played: 1 })
+    expect(academic[0]).toMatchObject({ name: 'Accurate Player', correct: 2, questions: 3, played: 1 })
+    await host.goto('/leaderboards/' + group.id)
+    await host.getByRole('button', { name: 'Accuracy Leaderboard', exact: true }).click()
+    await expect(host.getByRole('table').getByRole('row').nth(1)).toContainText('Accurate Player')
+    await host.screenshot({ path: testInfo.outputPath('official-accuracy-board.png'), fullPage: true, animations: 'disabled' })
+  } finally {
+    for (const socket of sockets) socket.close()
+    await Promise.all([staff.close(), mobile.close(), other.close()])
   }
 })

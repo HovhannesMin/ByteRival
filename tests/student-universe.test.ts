@@ -46,14 +46,14 @@ async function migrateLegacy() {
     await write("INSERT INTO courses(id,owner,title,color,artwork) VALUES ('legacy-course','legacy','Old course','#38428f','code')")
     await write("INSERT INTO groups(id,course_id,name,color) VALUES ('legacy-group','legacy-course','Old group','#38428f')")
     await write("INSERT INTO memberships VALUES ('legacy-group','old',123456,0)")
-    await write("INSERT INTO quizzes VALUES ('legacy-quiz','legacy','legacy-course','Old quiz','',NULL,'[]','published',123456)")
+    await write("INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES ('legacy-quiz','legacy','legacy-course','Old quiz','',NULL,'[]','published',123456)")
     await write("INSERT INTO quiz_versions VALUES ('legacy-version','legacy-quiz','Old quiz','[]',123456)")
     await write("INSERT INTO assignments VALUES ('legacy-assignment','legacy-group','legacy-quiz','Default',123456)")
     await write("INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,created,updated,completed) VALUES ('legacy-room','legacy-assignment','legacy-version','123456','COMPLETED',1,123456,123457,123457)")
     await write("INSERT INTO participants(id,game_id,student_id,display_name,avatar,token_hash,joined) VALUES ('legacy-player','legacy-room','old','Old player',2,'fictional',123456)")
     await write("INSERT INTO rounds(game_id,question_index,started,deadline) VALUES ('legacy-room',0,123456,123457)")
     await write("INSERT INTO answers VALUES ('legacy-room','legacy-player',0,'[]',1,1000,1)")
-    await write("INSERT INTO results VALUES ('legacy-room','legacy-player',1000,1,1,1,1,1)")
+    await write("INSERT INTO results(game_id,participant_id,score,correct,correct_time,answered,questions,rank) VALUES ('legacy-room','legacy-player',1000,1,1,1,1,1)")
   }
   if (pgMode) {
     const connection = new pg.Client({ connectionString: url })
@@ -90,13 +90,13 @@ beforeEach(async () => {
       await db.run('INSERT INTO student_accounts(student_id,email,password,created) VALUES (?,?,?,?)', id, user(id).email, 'fictional', now)
     }
   }
-  await db.run("INSERT INTO quizzes VALUES ('quiz','teacher','course','Practice quiz','',NULL,?,'published',?)", JSON.stringify(questions), now)
+  await db.run("INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES ('quiz','teacher','course','Practice quiz','',NULL,?,'published',?)", JSON.stringify(questions), now)
   await db.run("INSERT INTO quiz_versions VALUES ('official-version','quiz','Practice quiz',?,?)", JSON.stringify(questions), now)
   await db.run("INSERT INTO assignments VALUES ('assignment','group-a','quiz','Default',?)", now)
   await db.run(`INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,created,updated,completed)
     VALUES ('official','assignment','official-version','999999','COMPLETED',1,?,?,?)`, now - 60_000, now, now)
   await db.run("INSERT INTO participants(id,game_id,student_id,display_name,avatar,token_hash,removed,joined) VALUES ('receiver','official','host','Class player',3,'fictional',0,?)", now)
-  await db.run("INSERT INTO results VALUES ('official','receiver',1250,2,500,2,3,1)")
+  await db.run("INSERT INTO results(game_id,participant_id,score,correct,correct_time,answered,questions,rank) VALUES ('official','receiver',1250,2,500,2,3,1)")
 })
 afterEach(async () => {
   await db?.close()
@@ -116,7 +116,11 @@ afterEach(async () => {
 describe('Student Universe', () => {
   it('keeps the previous schema rows intact, gates account claiming, and invalidates old sessions on assisted reset', async () => {
     expect(await db.one('SELECT first_name,last_name,created FROM students WHERE id=?','old')).toEqual({ first_name: 'Ani', last_name: 'Example', created: 123456 })
-    expect(await db.all('SELECT name FROM migrations')).toHaveLength(14)
+    expect(await db.all('SELECT name FROM migrations')).toHaveLength(15)
+    expect(await db.one("SELECT ranking_mode FROM quizzes WHERE id='legacy-quiz'")).toEqual({ ranking_mode: 'speed' })
+    expect(await db.one("SELECT ranking_mode FROM games WHERE id='legacy-room'")).toEqual({ ranking_mode: 'speed' })
+    expect(await db.one("SELECT rank,shared_rank,score,questions FROM results WHERE game_id='legacy-room'"))
+      .toEqual({ rank: 1, shared_rank: null, score: 1000, questions: 1 })
     expect((await leaderboard(db, 'legacy-group')).map(({ id, score, rank }) => ({ id, score, rank })))
       .toEqual([{ id: 'old', score: 1000, rank: 1 }])
     expect(await db.one("SELECT selected,points FROM answers WHERE game_id='legacy-room'")).toEqual({selected:'[]',points:1000})
@@ -139,6 +143,7 @@ describe('Student Universe', () => {
 
   it('protects private rooms, answers, scores, reconnection and rematch against retries', async () => {
     const baseline = await leaderboard(db, 'group-a')
+    const baselineAccuracy = await leaderboard(db, 'group-a', null, null, 'accuracy')
     expect(await practice.library(user('host'))).toEqual([])
     await setPracticePermission(db, 'teacher', 'quiz', 'group-a', true, true)
     expect(await practice.library(user('outside'))).toEqual([])
@@ -178,6 +183,9 @@ describe('Student Universe', () => {
     expect((await db.all('SELECT * FROM practice_answers')).length).toBe(6)
     expect((await db.all('SELECT * FROM practice_results')).length).toBe(2)
     expect(await leaderboard(db, 'group-a')).toEqual(baseline)
+    expect(await leaderboard(db, 'group-a', null, null, 'accuracy')).toEqual(baselineAccuracy)
+    const monthlyAccuracy = await privateBoard(db, user('host'), 'group-a', '2026-12', 'accuracy')
+    expect(monthlyAccuracy.rows[0]).toMatchObject({ score: 1250, correct: 2, questions: 3, played: 1 })
     expect((await privateBoard(db, user('host'), 'group-a', '2026-12')).rows[0].score).toBe(1250)
     expect((await privateBoard(db, user('host'), 'group-a', '2026-11')).rows).toEqual([])
     await expect(privateBoard(db, user('outside'), 'group-a')).rejects.toMatchObject({status:404})

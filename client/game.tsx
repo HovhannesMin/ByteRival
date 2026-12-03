@@ -1,3 +1,5 @@
+import { BoardMetricControl, BoardValue, RankingModeBadge } from './ranking'
+import { accuracyRatio, type RankingMode, type LeaderboardMetric } from '../shared/ranking'
 import { Brand, BrandLogo } from './brand'
 import { ThemeControl } from './theme'
 import { characterGroups, characterNames } from '../shared/characters'
@@ -418,9 +420,10 @@ function CountUp({ value }: { value: number }) {
   }, [value, reduced])
   return <span aria-label={number(value)}>{number(reduced ? value : shown)}</span>
 }
-function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
+function RoundLeaderboard({ rankings, mode }: { rankings: Ranking[]; mode: RankingMode }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
+  const top = rankings.filter((row) => row.rank <= 3)
   return (
     <section className="round-board">
       <div className="arena-title">
@@ -428,9 +431,10 @@ function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
           <Trophy size={18} /> {t('Round standings')}
         </span>
         <h1>{expanded ? t('Full rankings') : t('Live Top 3')}</h1>
+        <RankingModeBadge mode={mode} />
       </div>
       <ol className="round-ranking">
-        {rankings.slice(0, expanded ? undefined : 3).map((p, i) => (
+        {(expanded ? rankings : top).map((p, i) => (
           <li
             className={`round-row place-${p.rank}`}
             key={p.id}
@@ -442,8 +446,9 @@ function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
             <div className="rank-name">
               <strong>{p.name}</strong>
               <small>
-                {p.streak > 1 ? t('{0} correct in a row', p.streak) : t('{0} correct', p.correct)}
+                {p.correct}/{p.questions} {t('correct')} · {percent(accuracyRatio(p.correct, p.questions))}
               </small>
+              {p.streak > 1 && <small>{t('{0} correct in a row', p.streak)}</small>}
             </div>
             <div
               className="rank-movement"
@@ -468,7 +473,7 @@ function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
           </li>
         ))}
       </ol>
-      {rankings.length > 3 && (
+      {rankings.length > top.length && (
         <button className="button translucent" onClick={() => setExpanded(!expanded)}>
           {expanded ? t('Show Top 3') : t('Show all rankings')}
         </button>
@@ -476,9 +481,11 @@ function RoundLeaderboard({ rankings }: { rankings: Ranking[] }) {
     </section>
   )
 }
-function Podium({ rankings }: { rankings: Ranking[] }) {
+function Podium({ rankings, mode }: { rankings: Ranking[]; mode: RankingMode }) {
   const { t } = useTranslation()
-  const winners = rankings.slice(0, 3)
+  const winners = rankings.filter((row) => row.rank <= 3)
+  const tied = new Set(winners.map((row) => row.rank)).size < winners.length
+  const podiumOrder = tied ? winners : [winners[1], winners[0], winners[2]].filter(Boolean)
   return (
     <section className="podium-scene">
       <div className="confetti" aria-hidden="true">
@@ -501,9 +508,10 @@ function Podium({ rankings }: { rankings: Ranking[] }) {
           <Trophy size={19} /> {t('Final results')}
         </span>
         <h1>{t('Winner podium')}</h1>
+        <RankingModeBadge mode={mode} />
       </div>
-      <div className="podium-grid" data-size={winners.length}>
-        {[winners[1], winners[0], winners[2]].filter(Boolean).map((p) => (
+      <div className={'podium-grid' + (tied ? ' tied-podium' : '')} data-size={winners.length}>
+        {podiumOrder.map((p) => (
           <article
             className={`podium-winner podium-${p.rank}`}
             key={p.id}
@@ -517,6 +525,7 @@ function Podium({ rankings }: { rankings: Ranking[] }) {
             <span>
               {number(p.score)} {t('pts')}
             </span>
+            <small className="podium-accuracy">{p.correct}/{p.questions} {t('correct')} · {percent(accuracyRatio(p.correct, p.questions))}</small>
             <div className="podium-block">{p.rank}</div>
           </article>
         ))}
@@ -673,6 +682,7 @@ function Lobby({
         <p>
           {state.course} · {state.group}
         </p>
+        {!state.pollOnly && <RankingModeBadge mode={state.rankingMode} />}
       </div>
       {host ? (
         <div className="invite-card">
@@ -1039,13 +1049,13 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
               </button>
             </div>
           )}
-        {state?.phase === 'ROUND_LEADERBOARD' && <RoundLeaderboard rankings={state.rankings ?? []} />}
+        {state?.phase === 'ROUND_LEADERBOARD' && <RoundLeaderboard rankings={state.rankings ?? []} mode={state.rankingMode} />}
         {state && ended && (
           <>
             {state.pollOnly ? <section className="arena-center poll-finish">
               <span aria-hidden="true">✦</span><h1>{t('Poll session complete')}</h1>
               <p>{t('Thanks for voting. Polls do not award competitive points.')}</p>
-            </section> : <Podium rankings={state.rankings ?? []} />}
+            </section> : <Podium rankings={state.rankings ?? []} mode={state.rankingMode} />}
             {!state.pollOnly && !host && state.me && <PersonalAwards room={state.id} />}
             <div className="arena-controls">
               {host ? (
@@ -1083,7 +1093,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 </>
               )}
             </div>
-            {host && showFull && <RoundLeaderboard rankings={state.rankings ?? []} />}
+            {host && showFull && <RoundLeaderboard rankings={state.rankings ?? []} mode={state.rankingMode} />}
             {!host && finalBoard && <PlayerBoard id={state.id} />}
           </>
         )}
@@ -1196,8 +1206,9 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
 function PlayerBoard({ id }: { id: string }) {
   const { t } = useTranslation()
   const [month, setMonth] = useState('current')
+  const [metric, setMetric] = useState<LeaderboardMetric>('points')
   const result = useResource<{ group: string; month: string | null; rows: (Leader & { you: boolean })[] }>(
-    `/player/${id}/leaderboard?month=${month}`,
+    `/player/${id}/leaderboard?month=${month}&metric=${metric}`,
   )
   return (
     <section className="player-board">
@@ -1210,6 +1221,7 @@ function PlayerBoard({ id }: { id: string }) {
           onChange={(event) => setMonth(event.target.value || 'current')} /></label>
         <button className="button translucent" onClick={() => setMonth('all')}>{t('All-time')}</button>
       </div>
+      <BoardMetricControl value={metric} change={setMetric} />
       <Alert>{result.error}</Alert>
       {result.data?.rows.length ? (
         <ol>
@@ -1221,7 +1233,7 @@ function PlayerBoard({ id }: { id: string }) {
                 {row.name} {row.you && <Badge tone="purple">{t('You')}</Badge>}
               </span>
               <strong>
-                {percent(row.correct / Math.max(1, row.questions))} · {number(row.score)} {t('pts')}
+                <BoardValue row={row} metric={metric} />
               </strong>
             </li>
           ))}

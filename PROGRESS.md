@@ -2,6 +2,14 @@
 
 Updated 2026-12-03.
 
+## Configurable classroom ranking
+
+- Added Accuracy First by default for new quizzes and a Classic game override at hosting. Accuracy First now awards 1,000 points for each correct eligible answer. Speed Based keeps the existing per-question scoring settings.
+- Added shared places, persisted score and rank views, private accuracy and official points boards, and CSV coverage. Migration 015 keeps earlier quizzes and sessions on Speed Based, while personal results and aggregate views use the preserved eligible-question counts.
+- Passed 36 automated tests and four browser workflows on both SQLite and isolated PostgreSQL. Verified preserved legacy results, weighted accuracy, practice isolation, tie handling, and server-authoritative scoring. Type checking, lint and production build passed.
+- A local Speed Based load regression completed 500 answers from 50 simulated students. Acknowledgment p95 was 23 ms with no unexpected disconnects. Production capacity was outside this test.
+- The preview runs on a separate fictional SQLite database. See the [ranking, startup, release and rollback guide](docs/RANKING_MODES.md).
+
 ## ByteRival release
 
 - Rebranded the app, bilingual navigation, vector artwork, application icons, metadata, QR and shared-link origin, package name, and local preview.

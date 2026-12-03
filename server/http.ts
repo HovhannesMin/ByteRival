@@ -38,6 +38,7 @@ import {
   type Lecturer,
 } from '../shared/model'
 import { learnerOwner } from './learner-registration'
+import { accuracyRatio, defaultRankingMode, leaderboardMetrics, rankingModes, type LeaderboardMetric } from '../shared/ranking'
 import { practiceModes } from '../shared/practice'
 import type { GameEngine } from './game'
 import { Practice } from './practice'
@@ -295,6 +296,13 @@ function midnight(date: string, zone: string) {
   }
   return guess
 }
+function groupBoardQuery(query: unknown, zone: string): [number | null, number | null, LeaderboardMetric] {
+  const { month, metric } = body(z.object({
+    month: z.string().optional(), metric: z.enum(leaderboardMetrics).default('points'),
+  }), query)
+  const [from, to] = !month ? boardPeriod(query, zone) : month === 'all' ? [null, null] : monthPeriod(month, zone)
+  return [from, to, metric]
+}
 function boardPeriod(query: unknown, zone: string) {
   const filter = body(
     z.object({
@@ -418,7 +426,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const [from, to] = selected && selected !== 'all' ? monthPeriod(selected, group.timezone) : [null,null] as const
     res.json({
       group: game.group_name, month: selected,
-      rows: (await leaderboard(db, game.group_id, from, to)).map(({ id, ...row }) => ({
+      rows: (await leaderboard(db, game.group_id, from, to, body(z.enum(leaderboardMetrics).default('points'), req.query.metric))).map(({ id, ...row }) => ({
         ...row,
         id: hash(game.group_id + id).slice(0, 20),
         you: id === player.student_id,
@@ -431,8 +439,8 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const raw = roomToken(req.headers.cookie, room)
     if (!raw) throw new Problem(403, 'This player session is unavailable.')
     const result = required(await db.one<{
-      name: string; avatar: number; rank: number; score: number; correct: number; questions: number; snapshot?: string
-    }>(`SELECT p.display_name AS name,p.avatar,r.rank,r.score,r.correct,r.questions,a.snapshot
+      name: string; avatar: number; rank: number; score: number; correct: number; questions: number; rankingMode: import('../shared/ranking').RankingMode; snapshot?: string
+    }>(`SELECT p.display_name AS name,p.avatar,coalesce(r.shared_rank,r.rank) AS rank,r.score,r.correct,r.questions,g.ranking_mode AS "rankingMode",a.snapshot
         FROM participants p JOIN results r ON r.game_id=p.game_id AND r.participant_id=p.id
         JOIN games g ON g.id=p.game_id
         LEFT JOIN session_achievements a ON a.game_id=r.game_id AND a.participant_id=r.participant_id
@@ -626,22 +634,22 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   })
   staff.get('/groups/:id/leaderboard', async (req, res) => {
     const group = (await getGroup(db, owner(res), req.params.id))
-    const [from, to] = typeof req.query.month === 'string'
-      ? monthPeriod(req.query.month, group.timezone) : boardPeriod(req.query, group.timezone)
-    res.json((await leaderboard(db, group.id, from, to)))
+    res.json(await leaderboard(db, group.id, ...groupBoardQuery(req.query, group.timezone)))
   })
   staff.get('/groups/:id/leaderboard.csv', async (req, res) => {
     const group = (await getGroup(db, owner(res), req.params.id))
-    const [from, to] = boardPeriod(req.query, group.timezone)
-    exportCsv(res, 'group-leaderboard.csv', [
-      ['Rank', 'Student', 'Points', 'Correct', 'Questions', 'Ranked assignments'],
-      ...(await leaderboard(db, group.id, from, to)).map((r) => [
+    const filter = groupBoardQuery(req.query, group.timezone)
+    const accuracy = filter[2] === 'accuracy'
+    exportCsv(res, accuracy ? 'group-accuracy.csv' : 'group-leaderboard.csv', [
+      ['Rank', 'Student', 'Points', 'Correct', 'Questions', 'Ranked assignments', ...(accuracy ? ['Accuracy (%)'] : [])],
+      ...(await leaderboard(db, group.id, ...filter)).map((r) => [
         r.rank,
         r.name,
         r.score,
         r.correct,
         r.questions,
         r.played,
+        ...(accuracy ? [(accuracyRatio(r.correct, r.questions) * 100).toFixed(2)] : []),
       ]),
     ])
   })
@@ -827,7 +835,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       const quiz = id()
       const now = Date.now()
       await db.run(
-        `INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,'draft',?)`,
+        `INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated,ranking_mode) VALUES (?,?,?,?,?,?,?,'draft',?,?)`,
         quiz,
         owner(res),
         input.course_id,
@@ -836,6 +844,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         input.cover ?? null,
         JSON.stringify(input.questions),
         now,
+        input.rankingMode ?? defaultRankingMode,
       )
       if (group)
         await db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', id(), group.id, quiz, 'Default', now)
@@ -857,7 +866,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     ])
     const status = quiz.status === 'published' && !quizIssue(input) ? 'published' : 'draft'
     await db.run(
-      'UPDATE quizzes SET course_id=?,title=?,description=?,cover=?,questions=?,status=?,updated=? WHERE id=?',
+      'UPDATE quizzes SET course_id=?,title=?,description=?,cover=?,questions=?,status=?,updated=?,ranking_mode=coalesce(?,ranking_mode) WHERE id=?',
       input.course_id,
       input.title,
       input.description,
@@ -865,6 +874,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       JSON.stringify(input.questions),
       status,
       Date.now(),
+      input.rankingMode ?? null,
       quiz.id,
     )
     res.json({ id: quiz.id, status })
@@ -893,7 +903,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const quiz = (await getQuiz(db, owner(res), req.params.id))
     const copy = id()
     await db.run(
-      `INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,'draft',?)`,
+      `INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated,ranking_mode) VALUES (?,?,?,?,?,?,?,'draft',?,?)`,
       copy,
       owner(res),
       quiz.course_id,
@@ -902,6 +912,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       quiz.cover ?? null,
       JSON.stringify(quiz.questions),
       Date.now(),
+      quiz.rankingMode,
     )
     res.status(201).json({ id: copy })
   })
@@ -944,6 +955,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         guests: z.boolean().default(false),
         arenaTheme: z.enum(arenaThemeIds).optional(),
         monitoring: z.enum(monitoringModes).default('monitoring'), fullscreenMonitoring: z.boolean().optional(),
+        rankingMode: z.enum(rankingModes).optional(),
         gameMode: z.enum(practiceModes).optional(), lightningSeconds: z.number().int().optional(), accountOnly: z.boolean().optional(),
       }),
       req.body,
@@ -952,7 +964,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const result = await db.transaction(async () => {
       const room = await games.create(teacher.id, input.assignment_id, input.ranked, input.guests,
         input.arenaTheme ?? teacher.preferences.arenaTheme, input.monitoring, input.fullscreenMonitoring,
-        { mode: input.gameMode, lightningSeconds: input.lightningSeconds, accountOnly: input.accountOnly })
+        { mode: input.gameMode, lightningSeconds: input.lightningSeconds, accountOnly: input.accountOnly, rankingMode: input.rankingMode })
       if (input.arenaTheme && input.arenaTheme !== teacher.preferences.arenaTheme) {
         await db.run('UPDATE lecturers SET preferences=? WHERE id=?',
           JSON.stringify({ ...teacher.preferences, arenaTheme: input.arenaTheme }), teacher.id)
@@ -990,16 +1002,18 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       throw new Problem(404, 'A completed report could not be found.')
     const result = (await report(db, owner(res), req.params.id))
     exportCsv(res, 'session-report.csv', [
-      ['Quiz', 'Course', 'Group', 'Completed'],
+      ['Quiz', 'Course', 'Group', 'Completed', 'Ranking mode'],
       [
         result.session.title,
         result.session.course,
         result.session.group_name,
         new Date(result.session.completed!).toISOString(),
+        result.session.rankingMode === 'accuracy' ? 'Accuracy First' : 'Speed Based',
       ],
       [],
-      ['Rank', 'Student', 'Points', 'Correct', 'Answered', 'Correct response time (ms)'],
-      ...result.rankings.map((r) => [r.rank, r.name, r.score, r.correct, r.answered, r.correctTime]),
+      ['Rank', 'Student', 'Points', 'Correct', 'Answered', 'Correct response time (ms)', 'Eligible questions', 'Accuracy (%)'],
+      ...result.rankings.map((r) => [r.rank, r.name, r.score, r.correct, r.answered, r.correctTime, r.questions,
+        r.questions ? (accuracyRatio(r.correct, r.questions) * 100).toFixed(2) : '']),
       [],
       ['Student', 'Question', 'Selected', 'Correct', 'Points', 'Response time (ms)'],
       ...result.answers.map((a) => [

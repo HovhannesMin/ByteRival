@@ -78,7 +78,7 @@ export function studentStaffRoutes(staff: Router, db: DB, games: GameEngine, own
       if (existing) return existing
       const next = await games.create(previous.owner, previous.assignment_id, ranked, Boolean(!ranked && previous.guests),
         previous.arena_theme, previous.monitoring, Boolean(previous.fullscreen_monitoring), {
-          mode: previous.game_mode, lightningSeconds: previous.lightning_seconds ?? undefined, accountOnly: Boolean(previous.account_only),
+          mode: previous.game_mode, rankingMode: previous.ranking_mode, lightningSeconds: previous.lightning_seconds ?? undefined, accountOnly: Boolean(previous.account_only),
         })
       await db.run('INSERT INTO official_rematches VALUES (?,?)', source, next.id)
       return next

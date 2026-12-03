@@ -1,3 +1,5 @@
+import { RankingModeBadge } from './ranking'
+import { accuracyRatio } from '../shared/ranking'
 import { useRef, useState } from 'react'
 import { Maximize, ChevronLeft, ChevronRight, Trophy } from 'lucide-react'
 import type { Achievement, PersonalResult, SessionReport } from '../shared/model'
@@ -36,6 +38,7 @@ export function PersonalAwards({ room }: { room: string }) {
     </div>
     <div className="personal-awards-stats">
       <b>#{row.rank} · {number(row.score)} {t('pts')}</b>
+      <RankingModeBadge mode={row.rankingMode} />
       <span>{row.correct}/{row.questions} · {percent(row.questions ? row.correct / row.questions : 0)} {t('accuracy')}</span>
       {row.performance && <span>{t('Longest streak')}: {row.performance.longestStreak}</span>}
     </div>
@@ -51,10 +54,9 @@ export function LecturerAwards({ report }: { report: SessionReport }) {
   const [sort, setSort] = useState('rank')
   const [present, setPresent] = useState<number>()
   const full = useRef<HTMLElement>(null)
-  const eligible = report.questions.filter((q) => !q.skipped && !q.poll).length
   const value = (row: SessionReport['rankings'][number]) => {
     if (sort === 'score') return -row.score
-    if (sort === 'accuracy') return -row.correct
+    if (sort === 'accuracy') return -accuracyRatio(row.correct, row.questions)
     if (sort === 'streak') return -(row.performance?.longestStreak ?? 0)
     if (sort === 'awards') return -(row.performance?.achievements.length ?? 0)
     return row.rank
@@ -80,7 +82,7 @@ export function LecturerAwards({ report }: { report: SessionReport }) {
         <div className="award-player">
           <b>#{row.rank}</b><Avatar value={row.avatar} />
           <strong>{row.name}</strong><b>{number(row.score)} {t('pts')}</b>
-          <small>{row.correct}/{eligible} · {percent(eligible ? row.correct / eligible : 0)} · {t('Longest streak')}: {row.performance?.longestStreak ?? '—'}</small>
+          <small>{row.correct}/{row.questions} · {percent(accuracyRatio(row.correct, row.questions))} · {t('Longest streak')}: {row.performance?.longestStreak ?? '—'}</small>
         </div>
         {items(row).length > 0 && <Awards items={items(row).slice(0, 1)} />}
         {items(row).length > 1 && <details>
@@ -98,7 +100,7 @@ export function LecturerAwards({ report }: { report: SessionReport }) {
           {items(picked).length > 0 && <PracticeConfetti />}
           <Avatar value={picked.avatar} size={122} reaction="win" />
           <h2>#{picked.rank} · {picked.name}</h2>
-          <p>{number(picked.score)} {t('pts')} · {picked.correct}/{eligible} · {t('Longest streak')}: {picked.performance?.longestStreak ?? '—'}</p>
+          <p>{number(picked.score)} {t('pts')} · {picked.correct}/{picked.questions} · {t('Longest streak')}: {picked.performance?.longestStreak ?? '—'}</p>
           <Awards items={items(picked)} reveal />
         </div>
         <div className="header-actions">

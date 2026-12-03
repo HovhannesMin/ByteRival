@@ -1,3 +1,5 @@
+import { BoardMetricControl, BoardValue } from './ranking'
+import type { LeaderboardMetric } from '../shared/ranking'
 import { ShareLeaderboard } from './leaderboard-share'
 import { useTranslation } from './i18n'
 import { useState, type CSSProperties, type FormEvent } from 'react'
@@ -1454,9 +1456,10 @@ export function Leaderboards() {
 export function LeaderboardContent({ group }: { group: Group }) {
   const { t } = useTranslation()
   const [period, setPeriod] = useState('all')
+  const [metric, setMetric] = useState<LeaderboardMetric>('points')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const query = new URLSearchParams({ period, ...(period === 'custom' && { from, to }) })
+  const query = new URLSearchParams({ period, metric, ...(period === 'custom' && { from, to }) })
   const path = `/groups/${group.id}/leaderboard`
   const ready = period !== 'custom' || Boolean(from && to && from <= to)
   const result = useResource<Leader[]>(ready ? `${path}?${query}` : `${path}?period=all`)
@@ -1507,19 +1510,20 @@ export function LeaderboardContent({ group }: { group: Group }) {
           )}
         </div>
       </div>
+      <BoardMetricControl value={metric} change={setMetric} />
       <Alert>{ready && result.error}</Alert>
       {!ready ? (
         <Empty title={t('Choose a start and end date')} />
       ) : rows?.length ? (
         <>
           <div className="top-five section">
-            {rows.slice(0, 5).map((row) => (
+            {(metric === 'accuracy' ? rows.filter((row) => row.rank <= 5) : rows.slice(0, 5)).map((row) => (
               <article key={row.id} className={`top-five-card place-${row.rank}`}>
                 <span className={`rank-chip rank-${row.rank}`}>#{row.rank}</span>
                 <Avatar value={row.avatar} size={66} />
                 <Link to={`/students/${row.id}`}>{row.name}</Link>
                 <strong>
-                  {number(row.score)} <small>{t('pts')}</small>
+                  <BoardValue row={row} metric={metric} />
                 </strong>
                 <span>
                   {row.played} {t('quizzes ·')} {percent(row.correct / Math.max(1, row.questions))}{' '}
@@ -1547,6 +1551,7 @@ export function LeaderboardContent({ group }: { group: Group }) {
                     <th>{t('Points')}</th>
                     <th>{t('Quizzes')}</th>
                     <th>{t('Accuracy')}</th>
+                    {metric === 'accuracy' && <th>{t('Eligible questions')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -1562,6 +1567,7 @@ export function LeaderboardContent({ group }: { group: Group }) {
                       <td>{number(row.score)}</td>
                       <td>{row.played}</td>
                       <td>{percent(row.correct / Math.max(1, row.questions))}</td>
+                      {metric === 'accuracy' && <td>{row.correct}/{row.questions}</td>}
                     </tr>
                   ))}
                 </tbody>

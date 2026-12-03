@@ -14,6 +14,7 @@ import {
 } from './student-auth'
 import { beginLearnerRegistration, registrationAge, verifyLearnerRegistration } from './learner-registration'
 import { privateBoard, studentHome } from './student-portal'
+import { leaderboardMetrics } from '../shared/ranking'
 
 const email = z.email().max(200).transform((value) => value.toLowerCase())
 const password = z.string().min(12).max(128)
@@ -95,8 +96,8 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
   api.get('/home', async (_req, res) => res.json(await studentHome(db, user(res))))
   api.get('/leaderboard/:group', async (req, res) => {
     const group = body(identifiers, req.params.group)
-    const { month } = body(z.object({ month: z.string().max(7).optional() }), req.query)
-    res.json(await privateBoard(db, user(res), group, month))
+    const { month, metric } = body(z.object({ month: z.string().max(7).optional(), metric: z.enum(leaderboardMetrics).optional() }), req.query)
+    res.json(await privateBoard(db, user(res), group, month, metric))
   })
   api.get('/library', async (_req, res) => res.json(await practice.library(user(res))))
   api.post('/practice', joinLimit, async (req, res) => {

@@ -58,7 +58,7 @@ async function fixtures(db: DB) {
       const group = prefix + '-group-' + i
       const quiz = prefix + '-quiz-' + i
       await db.run('INSERT INTO groups(id,course_id,name,color) VALUES (?,?,?,?)', group, prefix, 'Fictional room ' + i, '#725acc')
-      await db.run("INSERT INTO quizzes VALUES (?,?,?,?,?,NULL,?,'published',?)", quiz, owner, prefix, 'Load practice', '', JSON.stringify(questions), Date.now())
+      await db.run("INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES (?,?,?,?,?,NULL,?,'published',?)", quiz, owner, prefix, 'Load practice', '', JSON.stringify(questions), Date.now())
       await setPracticePermission(db, owner, quiz, group, true, true)
       const players: Player[] = []
       for (let j = 0; j < 5; j++) {

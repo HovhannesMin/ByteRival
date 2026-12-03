@@ -1,3 +1,5 @@
+import { RankingModeSelector } from './ranking'
+import { defaultRankingMode, type RankingMode } from '../shared/ranking'
 import { lightningTimes, practiceModes, type PracticeMode } from '../shared/practice'
 import { modeName } from './student'
 import { monitoringModes, type MonitoringMode } from '../shared/integrity'
@@ -313,7 +315,7 @@ export function AssignQuiz({
   defaultGroup,
   close,
 }: {
-  quiz: Pick<Quiz, 'id' | 'title' | 'course_id'>
+  quiz: Pick<Quiz, 'id' | 'title' | 'course_id'> & { rankingMode?: RankingMode }
   mode: 'assign' | 'host'
   defaultGroup?: string | null
   close: () => void
@@ -334,6 +336,7 @@ export function AssignQuiz({
   const [selection, setSelection] = useState('default')
   const [practice, setPractice] = useState(false)
   const [gameMode, setGameMode] = useState<PracticeMode>('classic')
+  const [rankingOverride, setRankingOverride] = useState<RankingMode>()
   const [lightningSeconds, setLightningSeconds] = useState<number>(10)
   const [accountOnly, setAccountOnly] = useState(false)
   const [monitoring, setMonitoring] = useState<MonitoringMode>('monitoring')
@@ -363,6 +366,7 @@ export function AssignQuiz({
           ranked: !practice,
           arenaTheme: selectedTheme,
           monitoring, fullscreenMonitoring, gameMode, lightningSeconds, accountOnly,
+          rankingMode: gameMode === 'classic' ? rankingOverride : undefined,
         })
         navigate(`/host/${result.id}`)
       }
@@ -390,6 +394,10 @@ export function AssignQuiz({
             <label>{t('Game format')}<select value={gameMode} onChange={(event) => setGameMode(event.target.value as PracticeMode)}>
               {practiceModes.map((value) => <option value={value} key={value}>{t(modeName[value])}</option>)}
             </select></label>
+            {gameMode === 'classic' ? <RankingModeSelector
+              value={rankingOverride ?? assignments.data?.rankingMode ?? quiz.rankingMode ?? 'speed'}
+              onChange={setRankingOverride} />
+              : <p className="subtle">{t('This format keeps its existing ranking rules.')}</p>}
             {gameMode === 'lightning' && <label>{t('Seconds per question')}<select value={lightningSeconds} onChange={(event) => setLightningSeconds(Number(event.target.value))}>
               {lightningTimes.map((value) => <option value={value} key={value}>{value}</option>)}
             </select></label>}
@@ -565,6 +573,7 @@ export function NewQuiz() {
   const active = data.courses.filter((c) => !c.archived)
   const course = active.find((c) => c.id === params.get('course')) ?? active[0]
   const [selected, setSelected] = useState(course?.id ?? '')
+  const [rankingMode, setRankingMode] = useState<RankingMode>(defaultRankingMode)
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -589,6 +598,7 @@ export function NewQuiz() {
                   course_id: selected,
                   description: '',
                   questions: [newQuestion()],
+                  rankingMode,
                   group_id: group ?? undefined,
                 })
                 refresh()
@@ -622,6 +632,7 @@ export function NewQuiz() {
               </select>
             </label>
             <Alert>{error}</Alert>
+            <RankingModeSelector value={rankingMode} onChange={setRankingMode} />
             <button className="button primary" disabled={busy}>
               <Plus size={17} /> {busy ? t('Creating…') : t('Create draft')}
             </button>
@@ -657,6 +668,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
     course_id: quiz.course_id,
     cover: quiz.cover,
     questions: quiz.questions,
+    rankingMode: quiz.rankingMode,
   }))
   const [selected, setSelected] = useState(0)
   const [status, setStatus] = useState(quiz.status)
@@ -1104,6 +1116,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                 </datalist>
                 <label>
                   {t('Scoring mode')}
+                  <small>{t('Question points and scoring settings apply in Speed Based and specialized formats.')}</small>
                   <select
                     value={q.mode}
                     onChange={(e) => update({ ...q, mode: e.target.value as Question['mode'] })}
@@ -1180,6 +1193,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
                   ))}
               </select>
             </label>
+            <RankingModeSelector value={form.rankingMode ?? 'speed'} onChange={(rankingMode) => setForm({ ...form, rankingMode })} />
             <UploadInput
               label={t('Quiz cover')}
               value={form.cover}

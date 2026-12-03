@@ -36,7 +36,7 @@ try {
         explanation: 'Adding two gives ' + (i + 2) + '.', code: '',
         answers: [i + 2, i + 1, i + 4, i + 3].map((value, index) => ({ id: 'a-' + index, text: String(value), correct: index === 0 })),
       }))
-      await db.run("INSERT INTO quizzes VALUES (?,?,?,?,?,NULL,?,'published',?)",
+      await db.run("INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES (?,?,?,?,?,NULL,?,'published',?)",
         quiz, owner, course, 'Number Patterns Lab', '', JSON.stringify(questions), Date.now())
       await setPracticePermission(db, owner, quiz, group, true, true)
     }

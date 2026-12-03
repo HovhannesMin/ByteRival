@@ -108,7 +108,7 @@ async function fixture(db: DB, count: number) {
     }
     await db.run('INSERT INTO courses (id,owner,title,color,artwork) VALUES (?,?,?,?,?)', course, owner, 'Load course', '#6d48ec', 'code')
     await db.run('INSERT INTO groups (id,course_id,name,color) VALUES (?,?,?,?)', group, course, 'Load group', '#6d48ec')
-    await db.run('INSERT INTO quizzes VALUES (?,?,?,?,?,?,?,\'published\',?)',
+    await db.run('INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES (?,?,?,?,?,?,?,\'published\',?)',
       quiz, owner, course, 'Load quiz', '', null, JSON.stringify(questions), Date.now())
     await db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', assignment, group, quiz, 'Load assignment', Date.now())
     const now = Date.now()

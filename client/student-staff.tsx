@@ -1,6 +1,8 @@
+import { BoardMetricControl, BoardValue } from './ranking'
+import type { LeaderboardMetric } from '../shared/ranking'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, date, number } from './api'
+import { api, date } from './api'
 import { LeaderRows } from './admin'
 import { RosterImport } from './academy'
 import { useTranslation } from './i18n'
@@ -254,12 +256,15 @@ export function StaffMonthly() {
 }
 function MonthlyRows({ group, month }: { group: string; month: string }) {
   const { t } = useTranslation()
-  const source = useResource<Leader[]>('/groups/' + group + '/leaderboard?month=' + month)
+  const [metric, setMetric] = useState<LeaderboardMetric>('points')
+  const query = new URLSearchParams({ month, metric })
+  const source = useResource<Leader[]>('/groups/' + group + '/leaderboard?' + query)
   return <section className="panel">
+    <BoardMetricControl value={metric} change={setMetric} />
     <Alert>{source.error}</Alert>
-    {source.data?.length ? <><div className="universe-grid universe-card">{source.data.slice(0, 3).map((row) =>
-      <div className="universe-mode" key={row.id}><strong>#{row.rank} {row.name}</strong><span>{number(row.score)} {t('points')}</span></div>)}</div>
-      <LeaderRows rows={source.data} profile /></>
+    {source.data?.length ? <><div className="universe-grid universe-card">{source.data.filter((row) => row.rank <= 3).map((row) =>
+      <div className="universe-mode" key={row.id}><strong>#{row.rank} {row.name}</strong><BoardValue row={row} metric={metric} /></div>)}</div>
+      <LeaderRows rows={source.data} metric={metric} profile /></>
       : source.data && <Empty title={t('No ranked results for this period')} />}
   </section>
 }

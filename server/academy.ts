@@ -13,6 +13,8 @@ import type {
   StudentProfile,
 } from '../shared/model'
 import { compareRank } from '../shared/model'
+import type { LeaderboardMetric } from '../shared/ranking'
+import { rankAccuracyBoard } from './ranking'
 import { type DB, required } from './db'
 
 export const officialCourses = [
@@ -109,7 +111,7 @@ export async function quizzes(db: DB, owner: string): Promise<Quiz[]> {
   ))
   return (await db
     .all<Omit<Quiz, 'questions' | 'assignments'> & { questions: string }>(
-      `SELECT q.id,q.course_id,q.title,q.description,q.cover,q.questions,q.status,q.updated,
+      `SELECT q.id,q.course_id,q.title,q.description,q.cover,q.questions,q.status,q.updated,q.ranking_mode AS "rankingMode",
     (SELECT count(*) FROM games x JOIN assignments a ON a.id=x.assignment_id WHERE a.quiz_id=q.id AND x.completed IS NOT NULL) AS completed
     FROM quizzes q WHERE q.owner=? ORDER BY q.updated DESC`,
       owner,
@@ -122,7 +124,7 @@ export async function quizzes(db: DB, owner: string): Promise<Quiz[]> {
 }
 export async function sessions(db: DB, owner: string, group?: string, game?: string) {
   return (await db.all<SessionSummary>(
-    `SELECT x.id,v.title,a.group_id,g.name AS group_name,c.title AS course,a.quiz_id,x.created,x.phase,x.completed,x.ranked,x.invalidated,
+    `SELECT x.id,v.title,a.group_id,g.name AS group_name,c.title AS course,a.quiz_id,x.created,x.phase,x.completed,x.ranked,x.invalidated,x.ranking_mode AS "rankingMode",
     (SELECT count(*) FROM participants p WHERE p.game_id=x.id AND p.removed=0) AS players,
     (SELECT COALESCE(1.0*sum(r.correct)/NULLIF(sum(r.questions),0),0) FROM results r WHERE r.game_id=x.id) AS accuracy,
     (SELECT COALESCE(avg(r.score),0) FROM results r WHERE r.game_id=x.id) AS average
@@ -142,6 +144,7 @@ export async function leaderboard(
   group: string,
   from: number | null = null,
   to: number | null = null,
+  metric: LeaderboardMetric = 'points',
 ): Promise<Leader[]> {
   // Resolve attempt eligibility before applying the view's date range.
   const rows = (await db.all<{
@@ -157,11 +160,12 @@ export async function leaderboard(
     rank: number
   }>(
     `WITH candidates AS (
-    SELECT coalesce(p.student_id,p.linked_student_id) AS student_id,x.completed,x.id AS game_id,r.score,r.correct,r.correct_time,r.questions,r.rank,
+    SELECT coalesce(p.student_id,p.linked_student_id) AS student_id,x.completed,x.id AS game_id,r.score,r.correct,r.correct_time,r.questions,coalesce(r.shared_rank,r.rank) AS rank,
       row_number() OVER (PARTITION BY x.assignment_id,coalesce(p.student_id,p.linked_student_id) ORDER BY x.completed,x.id) AS attempt
     FROM results r JOIN games x ON x.id=r.game_id JOIN assignments a ON a.id=x.assignment_id
     JOIN participants p ON p.id=r.participant_id
     WHERE a.group_id=? AND x.ranked=1 AND x.completed IS NOT NULL AND x.invalidated=0 AND coalesce(p.student_id,p.linked_student_id) IS NOT NULL
+      ${metric === 'accuracy' ? "AND r.questions>0 AND x.phase<>'CANCELLED'" : ''}
   ) SELECT s.id,s.display_name AS name,s.avatar,c.* FROM candidates c JOIN students s ON s.id=c.student_id
     WHERE c.attempt=1 AND (? IS NULL OR c.completed>=?) AND (? IS NULL OR c.completed<?)
     ORDER BY c.completed DESC,c.game_id DESC`,
@@ -197,7 +201,9 @@ export async function leaderboard(
       total.wins += Number(row.rank === 1)
       totals.set(row.id, total)
     }
-    return [...totals.values()].sort(compareRank).map((row, i) => ({ ...row, rank: i + 1 }))
+    const standings = [...totals.values()]
+    return metric === 'accuracy' ? rankAccuracyBoard(standings)
+      : standings.sort(compareRank).map((row, i) => ({ ...row, rank: i + 1 }))
   }
   const previous = new Map(aggregate(false).map((row) => [row.id, row.rank]))
   return aggregate(true).map((row) => ({
@@ -260,7 +266,7 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
   const questions = JSON.parse(version.questions) as Question[]
   const resultRows = (await db.all<SessionReport['rankings'][number] & { award_snapshot?: string }>(
     `SELECT p.id,p.display_name AS name,p.avatar,coalesce(p.student_id,p.linked_student_id) AS student,
-    linked.display_name AS linkedStudentName,r.rank,r.score,r.correct,r.correct_time AS correctTime,
+    linked.display_name AS linkedStudentName,coalesce(r.shared_rank,r.rank) AS rank,r.score,r.correct,r.questions,r.correct_time AS correctTime,
     r.answered,0 AS latest,0 AS movement,0 AS streak,award.snapshot AS award_snapshot
     FROM results r JOIN participants p ON p.id=r.participant_id
     LEFT JOIN students linked ON linked.id=p.linked_student_id
@@ -352,7 +358,7 @@ export async function studentProfile(db: DB, owner: string, studentId: string): 
   ))
   const history = (await db.all<StudentProfile['history'][number] & { participant: string }>(
     `SELECT x.id,v.title,a.group_id,g.name AS "group",x.completed,
-    r.score,r.rank,r.correct,r.questions,p.id AS participant,0 AS streak FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
+    r.score,coalesce(r.shared_rank,r.rank) AS rank,r.correct,r.questions,x.ranking_mode AS "rankingMode",p.id AS participant,0 AS streak FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
     JOIN games x ON x.id=r.game_id JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
     JOIN groups g ON g.id=a.group_id WHERE coalesce(p.student_id,p.linked_student_id)=? AND x.completed IS NOT NULL ORDER BY x.completed DESC`,
     studentId,
