@@ -6,6 +6,8 @@ import sharp from 'sharp'
 import { learnerOwner, provisionPublicPractice } from '../server/learner-registration'
 import { loadDatabaseIdentity } from '../server/load-metrics'
 import { storeMedia } from '../server/media-import'
+import type { GuestState } from '../shared/guest'
+import type { PracticeState } from '../shared/practice'
 import { openDatabase, id, hash, passwordHash, type DB } from '../server/db'
 import { animatedFixture } from './media-fixture'
 import { compareRank, scoreAnswer, type GameState, type HostAction, type Leader, type Question, type SessionReport } from '../shared/model'
@@ -28,6 +30,8 @@ const headers = { Origin: origin, 'X-Quiz-Load-Key': key }
 const interactive = process.env.QA_LOAD_V13 === '1'
 const verified = process.env.QA_LOAD_VERIFIED === '1'
 const multimedia = process.env.QA_LOAD_MULTIMEDIA === '1'
+const guestMix = process.env.QA_LOAD_GUEST_MIX === '1'
+if (guestMix) assert(process.env.QA_LOAD_LOCAL_SQLITE === '1' && verified, 'Mixed guest testing requires isolated SQLite and verified students')
 if (multimedia) assert(process.env.QA_LOAD_LOCAL_SQLITE === '1', 'Multimedia load testing requires isolated local SQLite')
 const baseQuestions: Question[] = Array.from({ length: 10 }, (_, i) => ({
   id: 'q-' + i, text: 'Load test question ' + (i + 1), type: 'single',
@@ -134,7 +138,7 @@ async function fixture(db: DB, count: number) {
     }
     return roster
   })
-  return { email, password, group, assignment, roster, questions }
+  return { email, password, group, quiz, assignment, roster, questions }
 }
 
 async function run(db: DB, count: number) {
@@ -151,16 +155,22 @@ async function run(db: DB, count: number) {
   let socketsDropped = 0, plannedDisconnects = 0, duplicateRejections = 0
   let audit = false
   let completed = false
+  const guestJoins: number[] = [], guestAnswerAcks: number[] = [], soloAcks: number[] = []
+  const guestSockets: Client[] = []
+  let guestCompleted = 0
+  let guestAnswers = 0
+  let privateCompleted = 0
+  let mixedTrial: Awaited<ReturnType<typeof prepareMixed>> | undefined
   let room: string | undefined
   let hostCookie: string | undefined
   let failure: string | undefined
   const failed = (key: string) => { failures[key] = (failures[key] ?? 0) + 1 }
-  async function api<T>(path: string, input?: object, cookie?: string) {
+  async function api<T>(path: string, input?: object, cookie?: string, method = input === undefined ? 'GET' : 'POST') {
     const start = performance.now()
     let res: Response
     try {
       res = await fetch(new URL('/api' + path, target), {
-        method: input === undefined ? 'GET' : 'POST',
+        method,
         headers: { ...headers, ...(cookie ? { Cookie: cookie } : {}), 'Content-Type': 'application/json' },
         body: input === undefined ? undefined : JSON.stringify(input), signal: AbortSignal.timeout(timeLimit),
         redirect: 'error',
@@ -172,6 +182,91 @@ async function run(db: DB, count: number) {
       throw new Error(`HTTP ${res.status} from ${path.startsWith('/games') ? '/games' : path}`)
     }
     return { data: (res.status === 204 ? undefined : await res.json()) as T, cookie: res.headers.get('set-cookie')?.split(';')[0] }
+  }
+  async function prepareMixed(staff: string) {
+    await api('/guest-permissions/' + f.quiz, { enabled: true }, staff, 'PUT')
+    await api('/practice-permissions/' + f.quiz + '/' + f.group, { solo: false, multiplayer: true }, staff, 'PUT')
+    const session = async () => {
+      const { cookie } = await api('/guest/session', {})
+      assert(cookie && cookie.startsWith('qa_guest='))
+      return cookie
+    }
+    const solo = await Promise.all(Array.from({ length: 16 }, async () => {
+      const cookie = await session()
+      const { data } = await api<GuestState>('/guest/solo', { quiz: f.quiz, mode: 'classic' }, cookie)
+      return { cookie, state: data }
+    }))
+    const { data: live } = await api<{ id: string; pin: string }>('/games', {
+      assignment_id: f.assignment, ranked: false, guests: true, monitoring: 'off',
+    }, staff)
+    const roomAction = (action: HostAction) => api('/games/' + live.id + '/action', { action }, staff)
+    const multiplayerCookies = await Promise.all(Array.from({ length: 4 }, async (_, player) => {
+      const cookie = await session()
+      const start = performance.now()
+      const { data } = await api<{ id: string }>('/guest/join', { pin: live.pin, nickname: 'Load Guest ' + player }, cookie)
+      assert.equal(data.id, live.id)
+      const client = connect(live.id, cookie, 'student')
+      guestSockets.push(client)
+      client.socket.on('disconnect', (reason) => { if (reason !== 'io client disconnect') socketsDropped++ })
+      await waitFor(() => client.socket.connected && client.state?.me, 'guest receives live lobby')
+      guestJoins.push(performance.now() - start)
+      return cookie
+    }))
+    const registered = f.roster.slice(0, 2).map(({ raw }) => 'qa_student=' + raw)
+    const { data: practice } = await api<{ id: string }>('/student/practice', { quiz: f.quiz, group: f.group, mode: 'classic', kind: 'private' }, registered[0])
+    const privatePath = '/student/practice/' + practice.id
+    const { data: lobby } = await api<PracticeState>(privatePath, undefined, registered[0])
+    assert(lobby.pin)
+    await api('/student/practice/join', { pin: lobby.pin }, registered[1])
+    const advance = (action: 'start' | 'next', index: number) => api(privatePath + '/action', { action, index }, registered[0])
+    await Promise.all([advance('start', -1), roomAction('start')])
+    return {
+      async round(index: number, question: Question, selected: string[]) {
+        await waitFor(() => guestSockets.every((c) => c.state?.phase === 'QUESTION_ACTIVE' && c.state?.index === index), 'guest live question')
+        await Promise.all([
+          Promise.all(guestSockets.map(async (c) => {
+            const sent = performance.now()
+            const ack = await c.socket.timeout(timeLimit).emitWithAck('room:answer', { question: question.id, selected })
+            assert.equal(ack.ok, true)
+            guestAnswerAcks.push(performance.now() - sent)
+            guestAnswers++
+          })),
+          Promise.all(solo.map(async (p) => {
+            assert.equal(p.state.question?.id, question.id)
+            assert.equal(p.state.reveal, undefined)
+            const path = '/guest/solo/' + p.state.id
+            const sent = performance.now()
+            const { data: answered } = await api<GuestState>(path + '/answer', { question: question.id, selected }, p.cookie)
+            soloAcks.push(performance.now() - sent)
+            assert.equal(answered.reveal?.yourCorrect, question.type === 'poll' ? undefined : true)
+            p.state = (await api<GuestState>(path + '/next', { index }, p.cookie)).data
+          })),
+          Promise.all(registered.map((cookie) => api(privatePath + '/answer', { question: question.id, selected }, cookie)))
+            .then(() => advance('next', index)),
+        ])
+        await waitFor(() => guestSockets.every((c) => c.state?.phase === 'ANSWER_REVEAL'), 'all guest live answers revealed')
+        await roomAction('next')
+        if (question.type !== 'poll') await roomAction('next')
+      },
+      async verify() {
+        assert(solo.every(({ state }) => state.phase === 'completed' && state.metrics.correct === competitiveCount && state.metrics.incorrect === 0))
+        guestCompleted = solo.length
+        const practiceState = (await api<PracticeState>(privatePath, undefined, registered[0])).data
+        assert.equal(practiceState.phase, 'completed')
+        assert(practiceState.standings?.every((p) => p.correct === competitiveCount))
+        privateCompleted = practiceState.standings?.length ?? 0
+        assert.equal(privateCompleted, 2)
+        const report = (await api<SessionReport>('/reports/' + live.id, undefined, staff)).data
+        assert.equal(report.rankings.length, 4)
+        assert(report.rankings.every((row) => row.correct === competitiveCount))
+        assert.equal(guestAnswers, 4 * questions.length)
+        const recorded = await db.one<{ count: number }>('SELECT count(*) AS count FROM participants WHERE game_id=? AND guest_workspace=1 AND student_id IS NULL AND linked_student_id IS NULL', live.id)
+        assert.equal(recorded?.count, 4)
+        await Promise.all([...solo.map((p) => p.cookie), ...multiplayerCookies].map((cookie) => api('/guest/session', undefined, cookie, 'DELETE')))
+        const ended = await Promise.all(solo.map(async ({ cookie }) => !(await api<{ active: boolean }>('/guest/session', undefined, cookie)).data.active))
+        assert(ended.every(Boolean))
+      },
+    }
   }
   await api('/load-test/reset', {})
   try {
@@ -231,6 +326,7 @@ async function run(db: DB, count: number) {
     }
 
     const sample = players.map((_, i) => i).filter((i) => i % 10 === 0)
+    if (guestMix) mixedTrial = await prepareMixed(hostCookie)
     await action('start')
     const answer = async (p: Client, question: string, selected: string[], duplicate = false) => {
       const start = performance.now()
@@ -318,7 +414,8 @@ async function run(db: DB, count: number) {
         return answer(player, q.id, selectedFor(index, i))
       })
       pending.push(answer(players[0], q.id, selectedFor(index, 0), true))
-      await Promise.all(pending)
+      const mixedRound = mixedTrial?.round(index, q, selectedFor(index, (index % 5 === 0 ? 1 : 0)))
+      await Promise.all([...pending, mixedRound])
       await analytics
       dispatchSpread.push(Math.max(...sent) - Math.min(...sent))
       answerRounds.push(performance.now() - started)
@@ -346,6 +443,7 @@ async function run(db: DB, count: number) {
     }
     await waitFor(() => host.state?.phase === 'FINAL_PODIUM' || host.state?.phase === 'COMPLETED', 'final podium')
     completed = true
+    await mixedTrial?.verify()
     const report = (await api<SessionReport>('/reports/' + room, undefined, hostCookie)).data
     if (interactive) {
       const result = (await api<{ rows: { exits: number; copies: number; fullscreenExits: number; incomplete: number }[] }>('/integrity/' + room, undefined, hostCookie)).data
@@ -406,7 +504,7 @@ async function run(db: DB, count: number) {
     // Leave a scored test room intact for inspection. Cancel incomplete games.
     if (room && hostCookie && !completed) try { await api('/games/' + room + '/action', { action: 'cancel' }, hostCookie) } catch { /* already over */ }
   } finally {
-    for (const c of clients) c?.socket.disconnect()
+    for (const c of [...clients, ...guestSockets]) c?.socket.disconnect()
   }
   const server = (await api('/load-test/metrics')).data
   const functionalPass = audit && duplicateRejections === questions.length && reconnects.length === 2 * Math.ceil(count / 10) &&
@@ -418,7 +516,9 @@ async function run(db: DB, count: number) {
   const pass = functionalPass && latencyPass
   return { count, verified, pass, audit, functionalPass, latencyPass, failure, failures, socketsDropped, plannedDisconnects, duplicateRejections, joins: summary(joins),
     acks: summary(acks), reconnects: summary(reconnects), requests: summary(requests), dispatchSpread: summary(dispatchSpread),
-    ingressSpread: summary(ingressSpread), answerRounds: summary(answerRounds), media: summary(mediaTimes), mediaBytes, signalAcks, signalMs: Math.round(signalMs), server }
+    ingressSpread: summary(ingressSpread), answerRounds: summary(answerRounds), media: summary(mediaTimes), mediaBytes, signalAcks, signalMs: Math.round(signalMs),
+    mixed: guestMix ? { soloCompleted: guestCompleted, liveGuests: guestSockets.length, liveGuestAnswers: guestAnswers,
+      registeredPracticeCompleted: privateCompleted, guestJoins: summary(guestJoins), guestAnswerAcks: summary(guestAnswerAcks), soloAcks: summary(soloAcks) } : undefined, server }
 }
 
 // The guarded endpoint must prove the destination is the same isolated schema

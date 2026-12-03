@@ -4,6 +4,7 @@ import { gameIdSchema, identifiers } from '../shared/model'
 import { type DB, Problem, required } from './db'
 import type { GameEngine } from './game'
 import { body } from './http'
+import { guestPermissionList, setGuestPermission } from './guest-practice'
 import { setPracticePermission, setPublicPracticePermission } from './practice'
 import { linkLearner, unlinkLearner } from './learner-registration'
 import { issueActivation } from './student-auth'
@@ -31,6 +32,14 @@ export function studentStaffRoutes(staff: Router, db: DB, games: GameEngine, own
     const student = body(identifiers, req.params.id)
     await db.run('DELETE FROM student_activations WHERE student_id=? AND student_id IN (SELECT id FROM students WHERE owner=?)',
       student, owner(res))
+    res.sendStatus(204)
+  })
+  staff.get('/guest-permissions', async (_req, res) => {
+    res.json(await guestPermissionList(db, owner(res)))
+  })
+  staff.put('/guest-permissions/:quiz', access, async (req, res) => {
+    const { enabled } = body(z.strictObject({ enabled: z.boolean() }), req.body)
+    await setGuestPermission(db, owner(res), body(identifiers, req.params.quiz), enabled)
     res.sendStatus(204)
   })
   staff.get('/public-practice', async (_req, res) => {

@@ -35,6 +35,8 @@ type Game = {
   course: string
   group_id: string
   group_name: string
+  group_archived: number
+  course_archived: number
   owner: string
   questions: string
   pin: string
@@ -54,6 +56,7 @@ type Participant = {
   avatar: number
   token_hash: string
   removed: number
+  guest_workspace: number
 }
 type Answer = {
   participant_id: string
@@ -67,13 +70,13 @@ type Round = { question_index: number; skipped: number; is_poll: number }
 type Player = { id: string; role: 'host' | 'student' }
 
 type JoinInput = { pin: string; code?: string; guest?: string; nickname?: string; avatar?: number }
-type JoinRequest = { input: JoinInput; accountDigest?: string; existingToken?: (room: string) => string | undefined }
+type JoinRequest = { input: JoinInput; guestOnly: boolean; accountDigest?: string; existingToken?: (room: string) => string | undefined }
 type JoinResult = { gameId: string; raw: string }
 type AnswerRequest = { digest: string; question: string; selected: string[]; received: number; retry: boolean }
 const normalizedCode = (code: string) => hash(code.replace(/[\s-]/g, '').toUpperCase())
 const normalizeName = (name: string) => name.normalize('NFKC').toLowerCase()
 
-const gameQuery = `SELECT x.*,v.title,v.questions,c.title AS course,c.owner,g.id AS group_id,g.name AS group_name
+const gameQuery = `SELECT x.*,v.title,v.questions,c.title AS course,c.owner,g.id AS group_id,g.name AS group_name,g.archived AS group_archived,c.archived AS course_archived
   FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
   JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id`
 const idleExpiry = 12 * 60 * 60 * 1000
@@ -205,8 +208,8 @@ export class GameEngine {
     }))
   }
 
-  async join(input: JoinInput, existingToken?: (room: string) => string | undefined, accountDigest?: string) {
-    return this.joinBatch(input.pin, { input, existingToken, accountDigest })
+  async join(input: JoinInput, existingToken?: (room: string) => string | undefined, accountDigest?: string, guestOnly = false) {
+    return this.joinBatch(input.pin, { input, existingToken, accountDigest, guestOnly })
   }
 
   private async joinMany(pin: string, requests: JoinRequest[]) {
@@ -250,8 +253,10 @@ export class GameEngine {
       const added = new Map<string, Participant>()
       const rotated = new Map<string, string>()
       const outcomes: Outcome<JoinResult>[] = []
-      for (const { input, existingToken, accountDigest } of requests) {
+      for (const { input, existingToken, accountDigest, guestOnly } of requests) {
         try {
+          if (guestOnly && (game.ranked || !game.guests || game.account_only || game.group_archived || game.course_archived || accountDigest || input.code))
+            throw new Problem(403, 'This room requires an authorized student account.')
           if (input.avatar !== undefined && !characterIsSelectable(input.avatar)) throw new Problem(422, 'Choose a character from the approved collection.')
           const student = accountDigest ? studentsByAccount.get(accountDigest)
             : input.code ? studentsByCode.get(normalizedCode(input.code)) : undefined
@@ -285,7 +290,7 @@ export class GameEngine {
           } else {
             const player: Participant = {
               id: id(), student_id: student?.id ?? null, display_name: student?.display_name ?? nickname!,
-              avatar: student?.avatar ?? input.avatar ?? selectableCharacters[randomInt(selectableCharacters.length)], token_hash: tokenHash, removed: 0,
+              avatar: student?.avatar ?? input.avatar ?? selectableCharacters[randomInt(selectableCharacters.length)], token_hash: tokenHash, removed: 0, guest_workspace: Number(guestOnly),
             }
             if (student) byStudent.set(student.id, player)
             byToken.set(tokenHash, player)
@@ -302,9 +307,9 @@ export class GameEngine {
         const players = [...added.values()]
         const now = this.clock()
         await this.db.run(
-          'INSERT INTO participants(id,game_id,student_id,display_name,avatar,token_hash,joined) VALUES ' +
-            players.map(() => '(?,?,?,?,?,?,?)').join(','),
-          ...players.flatMap((p) => [p.id, game.id, p.student_id, p.display_name, p.avatar, p.token_hash, now]),
+          'INSERT INTO participants(id,game_id,student_id,display_name,avatar,token_hash,joined,guest_workspace) VALUES ' +
+            players.map(() => '(?,?,?,?,?,?,?,?)').join(','),
+          ...players.flatMap((p) => [p.id, game.id, p.student_id, p.display_name, p.avatar, p.token_hash, now, p.guest_workspace]),
         )
       }
       for (const [player, digest] of rotated)
@@ -679,7 +684,7 @@ export class GameEngine {
     const answersById = new Map(answers.map((a) => [a.participant_id, a]))
     const rankById = new Map(rankings.map((r) => [r.id, r]))
     return (viewer: Player, joinOrigin?: string): GameState => {
-      if (viewer.role === 'host') return { ...state, pin: game.pin, joinOrigin, rankings: scores }
+      if (viewer.role === 'host') return { ...state, pin: game.pin, joinOrigin, guestAccess: Boolean(game.guests && !game.ranked && !game.account_only), rankings: scores }
       const me = playersById.get(viewer.id)
       const ownAnswer = answersById.get(viewer.id)
       const ownRank = rankById.get(viewer.id)

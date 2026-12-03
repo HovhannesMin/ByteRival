@@ -2,6 +2,15 @@
 
 Updated 2026-12-03.
 
+## Guest Experience and animated Aurora
+
+- Added Guest Mode entry, a lecturer-approved public quiz catalog, four compatible solo practice modes, private review and temporary guest results. Added explicit PIN/QR admission for unranked live rooms and kept guest results out of student records.
+- Redesigned Student Sign In and public entry. The reusable Aurora banner animates waves, particles and gradients and supports Pause/Play, offscreen suspension, reduced motion and both appearance modes.
+- Migration 016 adds guest permissions and a participant marker. The pre-update checkpoint is `pre-guest-experience-update`. See the [guest launch and release guide](docs/GUEST_EXPERIENCE.md).
+- The local mixed trial verified 50 classroom students, 16 solo guests, four multiplayer guests and two registered practice students. It completed 500 verified classroom answers with a 20 ms p95 acknowledgment and zero unexpected disconnects. Production capacity remains unverified.
+
+- Passed 38 automated tests and all five browser workflows on both SQLite and isolated PostgreSQL. Type checking, lint, the production build and a built-server PostgreSQL smoke check passed. Verified guest entry from both local sign-in pages, animation controls, private media and rankings.
+
 ## Student answer reveal
 
 - The student view marks a submitted incorrect option with an X and the correct options with checkmarks after reveal. The cards retain their original option symbols. The feedback copy and labels support Armenian and English.

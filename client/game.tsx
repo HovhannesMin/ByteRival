@@ -653,7 +653,7 @@ function Lobby({
 }) {
   const { t } = useTranslation()
   const [image, setImage] = useState('')
-  const joinUrl = host ? `${state.joinOrigin || location.origin}/join?pin=${state.pin}` : ''
+  const joinUrl = host ? `${state.joinOrigin || location.origin}${state.guestAccess ? '/guest/join' : '/join'}?pin=${state.pin}` : ''
   useEffect(() => {
     if (!joinUrl) return
     let active = true
@@ -694,7 +694,9 @@ function Lobby({
           <div>
             <p>{t('Game PIN')}</p>
             <strong data-testid="room-pin">{state.pin}</strong>
-            <span>{new URL(joinUrl).host}/join</span>
+            {state.guestAccess
+              ? <a className="guest-invite-link" href={joinUrl}>{new URL(joinUrl).host}/guest/join</a>
+              : <span>{new URL(joinUrl).host}/join</span>}
             <div className="invite-actions">
               <Copy value={joinUrl} label={t('Copy join link')} />
               <span title={state.locked ? t('Room locked') : t('Room open')}>

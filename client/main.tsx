@@ -12,6 +12,7 @@ import './aurora.css'
 import './universe.css'
 import './universe-motion.css'
 import './ranking.css'
+import './guest.css'
 import { BrandLoading } from './brand'
 import { Empty } from './ui'
 
@@ -36,6 +37,13 @@ const ReportPage = lazy(() => import('./reports').then((m) => ({ default: m.Repo
 const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
 const SharedLeaderboard = lazy(() => import('./leaderboard-share').then((m) => ({ default: m.SharedLeaderboard })))
 const Join = lazy(() => import('./game').then((m) => ({ default: m.Join })))
+
+const GuestShell = lazy(() => import('./guest').then((m) => ({ default: m.GuestShell })))
+const GuestWorkspace = lazy(() => import('./guest').then((m) => ({ default: m.GuestWorkspace })))
+const GuestLibrary = lazy(() => import('./guest').then((m) => ({ default: m.GuestLibrary })))
+const GuestSetup = lazy(() => import('./guest').then((m) => ({ default: m.GuestSetup })))
+const GuestSolo = lazy(() => import('./guest').then((m) => ({ default: m.GuestSolo })))
+const GuestJoin = lazy(() => import('./guest').then((m) => ({ default: m.GuestJoin })))
 
 const StudentShell = lazy(() => import('./student').then((m) => ({ default: m.StudentShell })))
 const StudentHome = lazy(() => import('./student').then((m) => ({ default: m.StudentHomePage })))
@@ -65,6 +73,13 @@ function App() {
           <Route path="/join" element={<Join />} />
           <Route path="/play/:id" element={<Arena role="student" />} />
           <Route path="/host/:id" element={<Arena role="host" />} />
+          <Route path="/guest" element={<GuestShell />}>
+            <Route index element={<GuestWorkspace />} />
+            <Route path="library" element={<GuestLibrary />} />
+            <Route path="library/:quiz" element={<GuestSetup />} />
+            <Route path="solo/:room" element={<GuestSolo />} />
+            <Route path="join" element={<GuestJoin />} />
+          </Route>
           <Route path="/student" element={<StudentShell />}>
             <Route index element={<StudentHome />} />
             <Route path="activate" element={<StudentHome />} />

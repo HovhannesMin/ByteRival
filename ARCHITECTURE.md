@@ -28,6 +28,14 @@ Cumulative results select the first eligible completed ranked attempt per assign
 
 The lecturer can link a nickname result to an active student in the same group after a game. The link supplies the student identity for profile history and cumulative results. It leaves the participant's sign-in identity, nickname and saved score intact. A unique database index limits each student to one result per game, including verified participants. Link changes and removals are audited.
 
+## Guest Workspace and anonymous practice
+
+Guest Mode uses a separate anonymous cookie and bounded in-memory sessions. The public catalog requires an owner-approved immutable quiz version, active publication and an active course. The grant also binds the approved description, and the server checks it again at session creation, access to the run, review and media delivery. Registered solo and group practice keep their own grants and storage.
+
+The solo engine reuses practice mode selection, progress, score calculation, answer validation and answer rendering. The server releases only the current question and reveals it after submission or timeout. A guest can replay a permitted quiz. Guest runs expire after inactivity, and a restart ends them. The animated hero uses a resolution-capped Canvas loop that renders only when visible in an active tab and respects the visitor's motion preferences.
+
+Lecturers can explicitly share an unranked live room with guests. The game validates the admission policy in the join transaction, and only the anonymous session holds the player token. Guest Workspace participants carry a database marker that prevents later linkage to a student's record. Their live results stay in the practice session. Existing classroom PIN entry, verified student access, and student-hosted private rooms retain their original authorization. See the [guest launch, release and rollback guide](docs/GUEST_EXPERIENCE.md).
+
 ## Storage and recovery
 
 The schema uses relational tables for the roster, quiz metadata, assignments, sessions, participants, answers, results, files and audit logs. Each quiz draft holds a structured collection of questions and answer options. Its immutable session version preserves the full playable content with stable question and option IDs. Course and group labels are live metadata. Participant display names and characters are copied into the session when joining.

@@ -2,7 +2,7 @@ import { BoardMetricControl, BoardValue, RankingModeBadge } from './ranking'
 import type { LeaderboardMetric } from '../shared/ranking'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, BookOpen, BrainCircuit, GraduationCap, Layers, LogOut, Radio, Trophy, Zap } from 'lucide-react'
+import { ArrowRight, BookOpen, BrainCircuit, Eye, EyeOff, GraduationCap, Layers, LogOut, Radio, Trophy, Zap } from 'lucide-react'
 import { type PracticeQuiz, type PracticeMode, type StudentBoard, type StudentHome, type StudentIdentity, lightningTimes, practiceModes } from '../shared/practice'
 import { demoStudent } from '../shared/student-preview'
 import { api, date, number, percent } from './api'
@@ -10,6 +10,8 @@ import { AuroraArtwork, AuroraCount } from './aurora'
 import { Brand, BrandLoading } from './brand'
 import { useTranslation } from './i18n'
 import { useResource } from './state'
+import { AccessLink, GuestEntryButton } from './guest-entry'
+import { AnimatedGuestAuroraHero } from './guest-aurora'
 import { ThemeControl } from './theme'
 import { Alert, Avatar, Copy, Empty, Header, LanguageSelector, Modal } from './ui'
 
@@ -33,6 +35,7 @@ export function StudentShell() {
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [visiblePassword, setVisiblePassword] = useState(false)
   const [verification, setVerification] = useState<{ previewCode?: string } | null>(null)
   const user = auth.data?.user
   const [navOpen, setNavOpen] = useState(false)
@@ -45,6 +48,7 @@ export function StudentShell() {
   const verifying = registering && verification !== null
   useEffect(() => {
     setVerification(null)
+    setVisiblePassword(false)
     setError('')
   }, [location.pathname])
   useEffect(() => {
@@ -85,13 +89,8 @@ export function StudentShell() {
       </div>
     </header>
     {(!user || activating || registering) ? <main id="student-main" className="universe-content universe-entry">
-      <section className="universe-hero">
-        <AuroraArtwork mark />
-        <div><span className="eyebrow">{t('Student Universe')}</span>
-          <h1>{t('Learn Together. Grow Together.')}</h1>
-          <p>{t('Practice at your pace, study with classmates, and follow your classroom progress.')}</p>
-        </div>
-      </section>
+      <AnimatedGuestAuroraHero label="Student Universe" title="Learn Together. Grow Together."
+        description="Practice at your pace, study with classmates, and follow your classroom progress." />
       <section className="panel universe-auth">
         <GraduationCap size={30} />
         <h2>{t(activating ? 'Activate student account' : verifying ? 'Verify your email' : registering ? 'Create your student account' : 'Student sign in')}</h2>
@@ -116,8 +115,13 @@ export function StudentShell() {
             <label>{t('Last name')}<input name="last_name" autoComplete="family-name" maxLength={60} required /></label>
           </>}
           <label>{t('Email address')}<input type="email" name="email" required autoComplete="username" /></label>
-          <label>{t('Password')}<input type="password" name="password" required maxLength={128}
-            minLength={activating || registering ? 12 : undefined} autoComplete={activating || registering ? 'new-password' : 'current-password'} /></label>
+          <div className="access-password">
+            <label htmlFor="student-password">{t('Password')}</label>
+            <div><input id="student-password" type={visiblePassword ? 'text' : 'password'} name="password" required maxLength={128}
+              minLength={activating || registering ? 12 : undefined} autoComplete={activating || registering ? 'new-password' : 'current-password'} />
+              <button type="button" className="icon-button" aria-controls="student-password" aria-label={t(visiblePassword ? 'Hide password' : 'Show password')}
+                onClick={() => setVisiblePassword(!visiblePassword)}>{visiblePassword ? <EyeOff size={19} /> : <Eye size={19} />}</button></div>
+          </div>
           {registering && <label>{t('Repeat password')}<input type="password" name="confirmPassword" required
             autoComplete="new-password" minLength={12} maxLength={128} /></label>}
           </>}
@@ -126,10 +130,16 @@ export function StudentShell() {
           {verifying && <button className="button secondary" type="button" disabled={busy}
             onClick={() => { setVerification(null); setError('') }}>{t('Start again or request a new code')}</button>}
         </form>
-        <div className="universe-tools">
-          <Link to={(activating || registering ? '/student' : '/student/register') + liveQuery}>{t(activating || registering ? 'Student sign in' : 'Create a student account')}</Link>
-          <Link to="/join">{t('Join a Quiz')}</Link>
-          <Link to="/">{t('Lecturer workspace')}</Link>
+        <div className="access-actions student-access-actions">
+          {activating || registering ? <Link to={'/student' + liveQuery}>{t('Student sign in')}</Link> : <>
+            <GuestEntryButton to={livePin ? '/guest/join?pin=' + livePin : '/guest'} />
+            <div className="access-grid">
+              <AccessLink to={'/student/activate' + liveQuery} title="Create Account" description="Activate your student access." icon={GraduationCap} />
+              <AccessLink to={livePin ? '/join?pin=' + livePin : '/join'} title="Join a Quiz" description="Enter a game PIN." icon={Radio} />
+            </div>
+            <Link className="access-staff-link" to={'/student/register' + liveQuery}>{t('Create a student account')}</Link>
+          </>}
+          <Link className="access-staff-link" to="/#lecturer-login">{t('Lecturer workspace')}</Link>
         </div>
       </section>
     </main> : <main id="student-main" className="universe-content">

@@ -64,6 +64,7 @@ export function PracticePermissions() {
   const { t } = useTranslation()
   const { data } = useWorkspace()
   const publicSource = useResource<{ quiz_id: string; changed: number }[]>('/public-practice')
+  const guestSource = useResource<string[]>('/guest-permissions')
   const source = useResource<{ quiz_id: string; group_id: string; solo: number; multiplayer: number; changed: number }[]>('/practice-permissions')
   const [quiz, setQuiz] = useState('')
   const [group, setGroup] = useState('')
@@ -74,6 +75,18 @@ export function PracticePermissions() {
   const selected = data.quizzes.find((item) => item.id === quiz)
   const current = source.data?.find((row) => row.quiz_id === quiz && row.group_id === group)
   const publicGrant = publicSource.data?.find((row) => row.quiz_id === quiz)
+  const guestGranted = Boolean(guestSource.data?.includes(quiz))
+  async function updateGuest(enabled: boolean) {
+    setBusy(true)
+    setError('')
+    setStatus('')
+    try {
+      await api('/guest-permissions/' + quiz, 'PUT', { enabled })
+      guestSource.refresh()
+      setStatus(t(enabled ? 'Guest access enabled.' : 'Guest access removed.'))
+    } catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
   const groups = data.groups.filter((item) => item.course_id === selected?.course_id && !item.archived)
   return <div className="universe-stack">
     <Header title={t('Practice Permissions')} description={t('Practice shares questions and answers with eligible students. Keep future assessments classroom-only.')} />
@@ -133,6 +146,18 @@ export function PracticePermissions() {
         }}>{t('Remove public practice access')}</button>}
       </div>
       <Alert>{publicSource.error}</Alert>
+    </section>}
+    {quiz && <section className="panel universe-card">
+      <h2>{t('Public Guest Practice')}</h2>
+      <p>{t('Share this published quiz with anyone in Guest Mode. Edits require renewed approval.')}</p>
+      <div className="universe-tools">
+        <button className="button secondary" disabled={busy || guestGranted || !guestSource.data}
+          onClick={() => void updateGuest(true)}>{t('Allow Guest Mode access')}</button>
+        <button className="button secondary" disabled={busy || !guestSource.data}
+          onClick={() => void updateGuest(false)}>{t('Remove Guest Mode access')}</button>
+        {guestGranted && <strong>{t('Guest access enabled.')}</strong>}
+      </div>
+      <Alert>{guestSource.error}</Alert>
     </section>}
   </div>
 }

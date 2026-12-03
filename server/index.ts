@@ -8,8 +8,9 @@ import { z } from 'zod'
 import { hash, openDatabase, Problem } from './db'
 import { GameEngine } from './game'
 import { Practice } from './practice'
+import { GuestPractice } from './guest-practice'
 import { requireStudentSession, studentToken } from './student-auth'
-import { body, buildApi, media, roomToken, signedIn } from './http'
+import { body, buildApi, media, playerToken, signedIn } from './http'
 import { clientIntegrityKinds } from '../shared/integrity'
 import { integrityRecorder } from './integrity'
 import { setupLoadMetrics } from './load-metrics'
@@ -38,6 +39,7 @@ const loadMetrics = setupLoadMetrics()
 const db = await openDatabase(undefined, loadMetrics)
 const games = new GameEngine(db)
 const practice = new Practice(db, Date.now, allowedJoin)
+const guests = new GuestPractice(db)
 const observe = integrityRecorder(db)
 const app = express()
 app.disable('x-powered-by')
@@ -83,7 +85,7 @@ const identity = async (cookie: string | undefined, room: string, role: 'host' |
     const user = (await signedIn(db, cookie))
     return user && (await games.game(room))?.owner === user.id ? { id: user.id, role } : undefined
   }
-  const raw = roomToken(cookie, room)
+  const raw = playerToken(guests, cookie, room)
   const player = raw && await games.socketPlayer(room, raw)
   return player ? { id: player, role } : undefined
 }
@@ -118,7 +120,7 @@ function broadcast(room: string) {
         const socket = io.sockets.sockets.get(id)
         if (!socket) continue
         const cookie = socket.handshake.headers.cookie
-        const raw = roomToken(cookie, room)
+        const raw = playerToken(guests, cookie, room)
         const player = raw ? playersByToken.get(hash(raw)) : undefined
         if (socket.data.role === 'host' && !hostLogins.has(cookie))
           hostLogins.set(cookie, await signedIn(db, cookie))
@@ -171,7 +173,7 @@ io.use(async (socket, next) => {
 })
 io.on('connection', (socket) => {
   const room: string = socket.data.room
-  const rawPlayerToken = socket.data.role === 'student' ? roomToken(socket.handshake.headers.cookie, room) : undefined
+  const rawPlayerToken = socket.data.role === 'student' ? playerToken(guests, socket.handshake.headers.cookie, room) : undefined
   if (rawPlayerToken && !onlinePlayers(room).has(socket.data.player))
     void observe(room, rawPlayerToken, 'connected').catch(() => {})
   if (!connections.has(room)) connections.set(room, new Set())
@@ -185,7 +187,7 @@ io.on('connection', (socket) => {
         ? (respond as (result: { ok: boolean; error?: string }) => void)
         : () => {}
     try {
-      const raw = roomToken(socket.handshake.headers.cookie, room)
+      const raw = playerToken(guests, socket.handshake.headers.cookie, room)
       if (socket.data.role !== 'student' || !raw)
         throw new Problem(403, 'Only a verified player can answer.')
       if (Date.now() - attemptReset > 10_000) {
@@ -207,7 +209,8 @@ io.on('connection', (socket) => {
   let signalBudget = { start: 0, count: 0 }
   socket.on('room:integrity', (payload: unknown, respond: unknown) => {
     const ack = typeof respond === 'function' ? respond as (value: boolean) => void : () => {}
-    if (!rawPlayerToken) return ack(false)
+    const raw = socket.data.role === 'student' ? playerToken(guests, socket.handshake.headers.cookie, room) : undefined
+    if (!raw) return ack(false)
     const event = z.object({ kind: z.enum(clientIntegrityKinds), id: z.string().regex(/^[a-f0-9-]{24,36}$/),
       question: z.number().int().min(-1).max(10_000).optional(), delayed: z.boolean().optional() }).safeParse(payload)
     if (!event.success) return ack(false)
@@ -219,7 +222,7 @@ io.on('connection', (socket) => {
     budget.count++
     signalBudget.count++
     const { kind, id, question, delayed } = event.data
-    void observe(room, rawPlayerToken, kind, id, question, delayed).then(ack, () => ack(false))
+    void observe(room, raw, kind, id, question, delayed).then(ack, () => ack(false))
   })
   socket.on('disconnect', () => {
     const sockets = connections.get(room)
@@ -272,9 +275,9 @@ practiceSockets.on('connection', (socket) => {
   })
 })
 
-app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers, practice, signalPractice))
+app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers, practice, signalPractice, guests))
 app.get('/media/:id', async (req, res) => {
-  await media(db, games, req, res, practice)
+  await media(db, games, req, res, practice, guests)
 })
 if (production) {
   const directory = resolve('dist/web')
@@ -337,6 +340,7 @@ server.listen(serverPort, process.env.BIND_HOST || (production ? '0.0.0.0' : '12
   )
 })
 function shutdown() {
+  guests.close()
   clearInterval(timer)
   io.close(() => {
     void db.close().finally(() => process.exit(0))

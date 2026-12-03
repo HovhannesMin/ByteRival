@@ -8,6 +8,7 @@ import { networkInterfaces } from 'node:os'
 import { io, type Socket } from 'socket.io-client'
 import { animatedFixture } from '../scripts/media-fixture'
 import type { IntegrityReport } from '../shared/integrity'
+import type { GuestCatalog, GuestState } from '../shared/guest'
 import {
   scoreAnswer,
   type Dashboard,
@@ -953,7 +954,8 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     await shot(lecturer, 'lecturer-student-accounts')
     await student.goto('/student')
     await expect(student.getByRole('heading', { name: 'Student sign in' })).toBeVisible()
-    await expect(student.locator('.aurora-waves')).toHaveCSS('animation-name', 'none')
+    await expect(student.locator('.guest-hero')).toHaveAttribute('data-aurora-running', 'false')
+    await expect(student.locator('.guest-aura')).toHaveCSS('animation-name', 'none')
     await shot(student, 'mobile-student-login')
     await student.getByRole('link', { name: 'Create a student account' }).click()
     await expect(student.getByRole('heading', { name: 'Create your student account' })).toBeVisible()
@@ -1321,5 +1323,200 @@ test('lecturer chooses how points and ranking work while student authorization s
   } finally {
     for (const socket of sockets) socket.close()
     await Promise.all([staff.close(), mobile.close(), other.close()])
+  }
+})
+
+
+test('Guest Workspace animates accessibly and isolates anonymous quiz and room activity', async ({ browser, playwright }, testInfo) => {
+  const host = await browser.newContext()
+  const visitor = await browser.newContext({ viewport: { width: 1440, height: 950 } })
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', isMobile: true, hasTouch: true })
+  const desktop = await visitor.newPage()
+  const mobile = await phone.newPage()
+  const staffPage = await host.newPage()
+  const independent: APIRequestContext[] = []
+  const c = { email: 'teacher@test.invalid', password: lecturerPassword }
+  const status = async (context: BrowserContext, path: string, data?: unknown, method = 'POST') =>
+    (await context.request.fetch(origin + '/api' + path, { method, headers, data })).status()
+  const screenshot = async (page: Page, name: string) => {
+    await expectNoOverflow(page)
+    await page.screenshot({ path: testInfo.outputPath(name + '.png'), fullPage: true })
+  }
+  try {
+    await write(host.request, '/login', c)
+    const course = (await read<Dashboard>(host.request, '/dashboard')).courses[0]
+    const group = await write<{ id: string }>(host.request, '/groups', { course_id: course.id, name: 'Guest fictional class', color: '#6356b7' })
+    const roster = await write<{ id: string }>(host.request, '/students', { first_name: 'Example', last_name: 'Player', group_id: group.id })
+    const data = { course_id: course.id }
+    const questions: Question[] = ['easy', 'medium'].map((difficulty, i) => ({
+      id: 'guest-q-' + i, text: 'Guest fixture question ' + (i + 1), type: 'single', seconds: 90, points: 1000,
+      mode: 'accuracy', code: '', explanation: 'Fictional explanation', shuffle: true, topic: 'Logic', difficulty: difficulty as 'easy' | 'medium',
+      answers: [{ id: 'right', text: 'Right choice', correct: true }, { id: 'wrong', text: 'Wrong choice', correct: false }],
+    }))
+    const media = await host.request.post(origin + '/api/upload', { headers: { ...headers, 'Content-Type': 'image/gif' }, data: animatedFixture })
+    expect(media.ok()).toBe(true)
+    const { url: image } = await media.json() as { url: string }
+    questions[1] = { ...questions[1], image, imageAlt: 'Guest fixture animation' }
+    const title = 'Fictional guest quiz'
+    const { id: quiz } = await write<{ id: string }>(host.request, '/quizzes', { ...data, title, description: 'Logic practice', questions })
+    const hidden = await write<{ id: string }>(host.request, '/quizzes', { ...data, title: 'Restricted fictional quiz', questions })
+    for (const quizId of [quiz, hidden.id])
+      await write(host.request, '/quizzes/' + quizId + '/publish', { published: true }, 'PATCH')
+    const assignment = await write<{ id: string }>(host.request, '/quizzes/' + quiz + '/assign', { group_id: group.id, name: 'Guest fixture' })
+    const restricted = await write<{ id: string; pin: string }>(host.request, '/games', { assignment_id: assignment.id, ranked: true })
+    const leaderboardUrl = '/groups/' + group.id + '/leaderboard'
+    const leaderboardBefore = await read(host.request, leaderboardUrl)
+    const accuracyBefore = await read(host.request, leaderboardUrl + '?metric=accuracy')
+    const academicBefore = await read(host.request, '/students/' + roster.id)
+    await desktop.goto('/')
+    await expect(desktop.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+    await screenshot(desktop, 'guest-landing-desktop')
+    await desktop.getByRole('button', { name: 'Continue as Guest' }).click()
+    await expect(desktop.getByRole('heading', { name: 'Challenge your mind' })).toBeVisible()
+    await desktop.bringToFront()
+    await desktop.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
+    const hero = desktop.locator('.guest-hero')
+    const getFrame = () => hero.locator('canvas').evaluate((element: HTMLCanvasElement) => element.toDataURL())
+    await expect(hero).toHaveAttribute('data-aurora-running', 'true')
+    const original = await getFrame()
+    await expect.poll(async () => (await getFrame()) === original).toBe(false)
+    await desktop.getByRole('button', { name: 'Pause Aurora' }).click()
+    await expect(hero).toHaveAttribute('data-aurora-running', 'false')
+    const paused = await getFrame()
+    await desktop.waitForTimeout(160)
+    expect(await getFrame() === paused).toBe(true)
+    await desktop.getByRole('button', { name: 'Play Aurora' }).click()
+    await expect(hero).toHaveAttribute('data-aurora-running', 'true')
+    await desktop.evaluate(() => {
+      const footer = document.querySelector('footer')!
+      footer.style.marginTop = '120vh'
+      footer.scrollIntoView()
+    })
+    await expect(hero).toHaveAttribute('data-aurora-running', 'false')
+    await desktop.evaluate(() => { document.querySelector('footer')!.style.marginTop = ''; window.scrollTo(0, 0) })
+    await expect(hero).toHaveAttribute('data-aurora-running', 'true')
+    await screenshot(desktop, 'guest-workspace-dark-desktop')
+
+    await mobile.goto('/student')
+    await expect(mobile.getByRole('heading', { name: 'Student sign in' })).toBeVisible()
+    const password = mobile.getByLabel('Password', { exact: true })
+    await mobile.getByRole('button', { name: 'Show password' }).click()
+    await expect(password).toHaveAttribute('type', 'text')
+    await mobile.getByRole('button', { name: 'Hide password' }).click()
+    await expect(password).toHaveAttribute('type', 'password')
+    await screenshot(mobile, 'guest-student-entry-mobile')
+    await mobile.getByRole('link', { name: /^Create Account/ }).click()
+    await expect(mobile.getByLabel('Invitation code')).toBeVisible()
+    await screenshot(mobile, 'guest-student-activation-mobile')
+    await mobile.goto('/student')
+    await mobile.getByRole('button', { name: 'Continue as Guest' }).click()
+    await expect(mobile.locator('.guest-hero')).toHaveAttribute('data-aurora-running', 'false')
+    await mobile.getByRole('combobox', { name: 'Appearance' }).selectOption('light')
+    await mobile.getByRole('combobox', { name: 'Language' }).selectOption('hy')
+    await expect(mobile.getByRole('heading', { name: 'Փորձի՛ր գիտելիքներդ' })).toBeVisible()
+    await screenshot(mobile, 'guest-workspace-light-hy-mobile')
+    for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+      await mobile.setViewportSize({ width, height: 900 })
+      await expectNoOverflow(mobile)
+    }
+    await mobile.setViewportSize({ width: 390, height: 844 })
+    await mobile.getByRole('combobox', { name: 'Լեզու' }).selectOption('en')
+    await mobile.getByRole('link', { name: /^Play Solo/ }).click()
+    await expect(mobile.getByRole('heading', { name: 'No public quizzes yet' })).toBeVisible()
+    await staffPage.goto('/practice-permissions')
+    await staffPage.getByRole('combobox', { name: 'Quiz', exact: true }).selectOption(quiz, { timeout: 5000 })
+    await staffPage.getByRole('button', { name: 'Allow Guest Mode access' }).click()
+    await expect(staffPage.getByRole('button', { name: 'Allow Guest Mode access' })).toBeDisabled()
+    await mobile.reload()
+    await expect(mobile.getByRole('heading', { name: title })).toBeVisible()
+    expect((await read<GuestCatalog>(phone.request, '/guest/library')).quizzes.map((q) => q.id)).toContain(quiz)
+    expect((await read<GuestCatalog>(phone.request, '/guest/library')).quizzes.map((q) => q.id)).not.toContain(hidden.id)
+    await expect(mobile.getByRole('heading', { name: 'Restricted fictional quiz' })).toHaveCount(0)
+    await mobile.getByLabel('Topic').selectOption('Logic')
+    await mobile.getByLabel('Difficulty').selectOption('medium')
+    await screenshot(mobile, 'guest-library-mobile')
+    await mobile.getByRole('link', { name: new RegExp(title) }).click()
+    await mobile.getByRole('radio', { name: /Neural Challenge/ }).check()
+    await screenshot(mobile, 'guest-solo-setup-mobile')
+    await mobile.getByRole('button', { name: 'Start solo quiz' }).click()
+    await expect(mobile.getByText('Guest fixture question 1')).toBeVisible()
+    const play = new URL(mobile.url()).pathname
+    const roomId = new URL(mobile.url()).pathname.split('/').at(-1)!
+    const current = await read<GuestState>(phone.request, '/guest/solo/' + roomId)
+    expect(current.reveal).toBeUndefined()
+    expect(current.question?.answers.every((answer) => !('correct' in answer))).toBe(true)
+    expect(await status(visitor, '/guest/solo/' + roomId, undefined, 'GET')).toBe(404)
+    expect(await status(phone, '/guest/solo/' + roomId + '/review', undefined, 'GET')).toBe(403)
+    expect((await phone.request.get(origin + image + '?guest=' + roomId)).status()).toBe(404)
+    await mobile.getByRole('button', { name: 'Wrong choice' }).click()
+    await expect(mobile.locator('.universe-answer.wrong')).toContainText('Wrong choice')
+    await expect(mobile.locator('.universe-answer.correct')).toContainText('Right choice')
+    await screenshot(mobile, 'guest-answer-reveal-mobile')
+    await mobile.getByRole('button', { name: 'Next question' }).click()
+    await expect(mobile.getByRole('img', { name: 'Guest fixture animation' })).toBeVisible()
+    expect((await phone.request.get(origin + image + '?guest=' + roomId)).status()).toBe(200)
+    expect((await visitor.request.get(origin + image + '?guest=' + roomId)).status()).toBe(404)
+    await mobile.getByRole('button', { name: 'Right choice' }).click()
+    await mobile.getByRole('button', { name: 'See results' }).click()
+    await expect(mobile.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
+    await expect(mobile.getByText('50%', { exact: true })).toBeVisible()
+    await mobile.getByRole('button', { name: 'Review answers' }).click()
+    await expect(mobile.getByRole('heading', { name: 'Review answers' })).toBeVisible()
+    await screenshot(mobile, 'guest-results-mobile')
+    await mobile.getByRole('button', { name: 'Play Again' }).click()
+    await mobile.waitForURL((url) => url.pathname.startsWith('/guest/solo/') && url.pathname !== play)
+    await expect(mobile.getByRole('heading', { name: 'Guest fixture question 1' })).toBeVisible()
+
+    await mobile.goto('/guest/join?pin=' + restricted.pin)
+    await mobile.getByLabel('Nickname').fill('Example Player')
+    await mobile.getByRole('button', { name: 'Join game' }).click()
+    await expect(mobile.getByText('This room requires an authorized student account.')).toBeVisible()
+    await screenshot(mobile, 'guest-restricted-mobile')
+    expect(await status(phone, '/join', { pin: restricted.pin, nickname: 'Example Player' })).toBe(403)
+    expect(await status(phone, '/games', { assignment_id: assignment.id })).toBe(401)
+    expect(await status(phone, '/games/' + restricted.id + '/action', { action: 'start' })).toBe(401)
+    for (const path of ['/dashboard', '/question-bank', '/guest-permissions', '/student/home', '/student/library', '/student/leaderboard/' + group.id])
+      expect(await status(phone, path, undefined, 'GET')).toBe(401)
+    expect(await status(phone, '/student/practice', { quiz, group: group.id, kind: 'private', mode: 'classic' })).toBe(401)
+    const friends = await write<{ id: string; pin: string }>(host.request, '/games', { assignment_id: assignment.id, ranked: false, guests: true })
+    await staffPage.goto('/host/' + friends.id)
+    await expect(staffPage.locator('a[href*="/guest/join?pin="]').first()).toBeVisible()
+    await mobile.goto('/guest/join?pin=' + friends.pin)
+    await mobile.getByLabel('Nickname').fill('Example Player')
+    await mobile.getByRole('button', { name: 'Join game' }).click()
+    await expect(mobile.getByRole('heading', { name: 'Waiting for the lecturer' })).toBeVisible()
+    expect((await phone.cookies(origin)).every((cookie) => !cookie.name.startsWith('qa_p_'))).toBe(true)
+    expect(await status(phone, '/player/' + friends.id + '/leaderboard', undefined, 'GET')).toBe(403)
+    await expectSocketError(await observeSocket(phone, friends.id, 'host'), /unauthorized/i)
+    const socket = await observeSocket(phone, friends.id)
+    try {
+      const ready = new Promise<void>((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject) })
+      socket.connect()
+      await ready
+      await write(host.request, '/games/' + friends.id + '/action', { action: 'start' })
+      await expect(mobile.getByText(questions[0].text, { exact: true })).toBeVisible()
+      expect(await socket.timeout(4500).emitWithAck('room:answer', { question: questions[0].id, selected: ['right'] })).toEqual({ ok: true })
+      await write(host.request, '/games/' + friends.id + '/action', { action: 'finish' })
+      const report = await read<SessionReport>(host.request, '/reports/' + friends.id)
+      expect(report.rankings[0]).toMatchObject({ score: 1000, student: null, guestWorkspace: 1 })
+      expect(await status(host, '/reports/' + friends.id + '/participants/' + report.rankings[0].id + '/student', { studentId: roster.id }, 'PUT')).toBe(403)
+      expect((await phone.request.delete(origin + '/api/guest/session', { headers })).status()).toBe(204)
+      await expectSocketError(await observeSocket(phone, friends.id), /unauthorized/i)
+    } finally { socket.close() }
+    expect(await read(host.request, leaderboardUrl)).toEqual(leaderboardBefore)
+    expect(await read(host.request, leaderboardUrl + '?metric=accuracy')).toEqual(accuracyBefore)
+    expect(await read(host.request, '/students/' + roster.id)).toEqual(academicBefore)
+
+    independent.push(...await Promise.all(Array.from({ length: 12 }, () => playwright.request.newContext({ baseURL: origin }))))
+    const entries = await Promise.all(independent.map((request) => write<{ active: boolean }>(request, '/guest/session', {})))
+    expect(entries.every((entry) => entry.active)).toBe(true)
+    const guestRuns = await Promise.all(independent.map((request) => write<GuestState>(request, '/guest/solo', { quiz, mode: 'classic' })))
+    expect(new Set(guestRuns.map((state) => state.id)).size).toBe(independent.length)
+    expect((await independent[0].get('/api/guest/solo/' + guestRuns[1].id)).status()).toBe(404)
+    const batch = await Promise.all(Array.from({ length: 121 }, () => independent[0].get('/api/guest/library')))
+    expect(batch.some((response) => response.status() === 429)).toBe(true)
+  } finally {
+    await Promise.all(independent.map((request) => request.dispose()))
+    await Promise.all([host.close(), visitor.close(), phone.close()])
   }
 })

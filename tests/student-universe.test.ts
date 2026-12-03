@@ -7,12 +7,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import pg from 'pg'
 import { leaderboard } from '../server/academy'
 import { openDatabase, type DB } from '../server/db'
-import { Practice, setPracticePermission } from '../server/practice'
+import { Practice, setPracticePermission, setPublicPracticePermission } from '../server/practice'
 import { activateStudent, issueActivation, studentLogin, studentSession, type StudentAccount } from '../server/student-auth'
 import { duplicateReport, deleteConfirmedEmptyDuplicate, permanentlyDelete, planImport } from '../server/student-management'
 import { monthPeriod, privateBoard } from '../server/student-portal'
 import { postgresMigration } from '../server/postgres-sql'
 import type { Question } from '../shared/model'
+import { GuestPractice, guestSessionMs, setGuestPermission } from '../server/guest-practice'
 
 const pgMode = process.env.QA_TEST_POSTGRES === '1'
 const url = process.env.DATABASE_URL_UNPOOLED
@@ -116,7 +117,9 @@ afterEach(async () => {
 describe('Student Universe', () => {
   it('keeps the previous schema rows intact, gates account claiming, and invalidates old sessions on assisted reset', async () => {
     expect(await db.one('SELECT first_name,last_name,created FROM students WHERE id=?','old')).toEqual({ first_name: 'Ani', last_name: 'Example', created: 123456 })
-    expect(await db.all('SELECT name FROM migrations')).toHaveLength(15)
+    expect(await db.all('SELECT name FROM migrations')).toHaveLength(16)
+    expect(await db.one("SELECT guest_workspace FROM participants WHERE id='legacy-player'")).toEqual({ guest_workspace: 0 })
+    expect(await db.all('SELECT quiz_id FROM guest_quiz_permissions')).toEqual([])
     expect(await db.one("SELECT ranking_mode FROM quizzes WHERE id='legacy-quiz'")).toEqual({ ranking_mode: 'speed' })
     expect(await db.one("SELECT ranking_mode FROM games WHERE id='legacy-room'")).toEqual({ ranking_mode: 'speed' })
     expect(await db.one("SELECT rank,shared_rank,score,questions FROM results WHERE game_id='legacy-room'"))
@@ -237,4 +240,120 @@ describe('Student Universe', () => {
     expect(await db.one("SELECT id FROM students WHERE id='empty'")).toBeUndefined()
     expect(await leaderboard(db, 'group-a')).toEqual(totals)
   })
+
+  it('authorizes anonymous practice explicitly and keeps registered and official records intact', async () => {
+    const guest = new GuestPractice(db, () => now)
+    try {
+      const { raw } = guest.open()
+      const another = guest.open().raw
+      const list = () => guest.catalog(raw, { page: 1, topic: 'Numbers' })
+      const allTime = await leaderboard(db, 'group-a')
+      const month = await privateBoard(db, user('host'), 'group-a', '2026-12', 'accuracy')
+      const historical = await db.all('SELECT * FROM results ORDER BY game_id')
+      const achievements = await db.all('SELECT * FROM session_achievements')
+      await expect(guest.catalog(undefined, { page: 1 })).rejects.toMatchObject({ status: 401 })
+      await setPublicPracticePermission(db, 'teacher', 'quiz', true)
+      expect((await list()).quizzes).toEqual([])
+      await expect(setGuestPermission(db, 'other', 'quiz', true)).rejects.toMatchObject({ status: 404 })
+      await setGuestPermission(db, 'teacher', 'quiz', true)
+      expect((await list()).quizzes.map((q) => q.id)).toEqual(['quiz'])
+      expect((await guest.catalog(raw, { page: 1, search: '%', difficulty: 'hard' })).quizzes).toEqual([])
+      for (const status of ['draft', 'archived']) {
+        await db.run('UPDATE quizzes SET status=? WHERE id=?', status, 'quiz')
+        expect((await list()).quizzes).toEqual([])
+        await expect(guest.start(raw, { quiz: 'quiz', mode: 'classic' })).rejects.toMatchObject({ status: 404 })
+      }
+      await db.run("UPDATE quizzes SET status='published' WHERE id='quiz'")
+      await db.run("UPDATE courses SET archived=1 WHERE id='course'")
+      expect((await list()).quizzes).toEqual([])
+      await db.run("UPDATE courses SET archived=0 WHERE id='course'")
+      const classic = await guest.start(raw, { quiz: 'quiz', mode: 'classic' })
+      expect(classic.phase).toBe('question')
+      expect(classic.reveal).toBeUndefined()
+      expect(classic.question?.answers.every((answer) => !('correct' in answer))).toBe(true)
+      await expect(guest.state(another, classic.id)).rejects.toMatchObject({ status: 404 })
+      await expect(guest.review(raw, classic.id)).rejects.toMatchObject({ status: 403 })
+      await expect(guest.start(raw, { quiz: 'quiz', mode: 'lightning', seconds: 6 })).rejects.toMatchObject({ status: 422 })
+      const lightning = await guest.start(raw, { quiz: 'quiz', mode: 'lightning', seconds: 5 })
+      expect(lightning.deadline).toBe(now + 5000)
+      now += 5000
+      expect((await guest.state(raw, lightning.id)).phase).toBe('reveal')
+      await expect(guest.answer(raw, lightning.id, lightning.question!.id, ['one'])).rejects.toMatchObject({ status: 409 })
+      expect((await guest.next(raw, lightning.id, 0)).metrics.unanswered).toBe(1)
+      const level = await guest.start(raw, { quiz: 'quiz', mode: 'level' })
+      expect(level.progress?.map((row) => row.difficulty)).toEqual(['easy', 'medium', 'hard'])
+      expect(level.question?.id).toBe('q-2')
+      let state = await guest.start(raw, { quiz: 'quiz', mode: 'neural' })
+      for (let i = 0; i < 3; i++) {
+        const choice = i === 1 ? 'two' : 'one'
+        const answer = await guest.answer(raw, state.id, state.question!.id, [choice])
+        expect(answer.reveal?.correct).toEqual(['one'])
+        expect(answer.reveal?.yourCorrect).toBe(i !== 1)
+        expect(await guest.answer(raw, answer.id, state.question!.id, [choice])).toEqual(answer)
+        state = await guest.next(raw, state.id, i)
+        expect(await guest.next(raw, state.id, i)).toEqual(state)
+      }
+      expect(state.phase).toBe('completed')
+      expect(state.metrics).toMatchObject({ points: 2000, correct: 2, incorrect: 1, unanswered: 0, accuracy: 67, streak: 1, nodes: [0, 2] })
+      expect((await guest.review(raw, state.id)).map((row) => row.solved)).toEqual([true, false, true])
+      await expect(guest.review(another, state.id)).rejects.toMatchObject({ status: 404 })
+      expect(await db.all('SELECT * FROM results ORDER BY game_id')).toEqual(historical)
+      expect(await db.all('SELECT * FROM session_achievements')).toEqual(achievements)
+      expect(await db.all('SELECT * FROM practice_results')).toEqual([])
+      expect(await leaderboard(db, 'group-a')).toEqual(allTime)
+      expect(await privateBoard(db, user('host'), 'group-a', '2026-12', 'accuracy')).toEqual(month)
+      const replay = await guest.start(raw, { quiz: state.quiz, mode: state.mode })
+      expect(replay.id).not.toBe(state.id)
+      expect(replay.metrics.correct).toBe(0)
+      await db.run("UPDATE quizzes SET description='Edited' WHERE id='quiz'")
+      await expect(guest.state(raw, replay.id)).rejects.toMatchObject({ status: 404 })
+      await setGuestPermission(db, 'teacher', 'quiz', false)
+      expect((await list()).quizzes).toEqual([])
+    } finally { guest.close() }
+  })
+
+  it('limits guest resources, gates question media, and expires sessions without database cleanup', async () => {
+    const guest = new GuestPractice(db, () => now, { sessions: 3, active: 1 })
+    try {
+      const media = '/media/18ae1d67-0541-436b-bc74-fb62dfbd5702'
+      const withMedia = structuredClone(questions)
+      withMedia[1].image = media
+      await db.run("UPDATE quizzes SET questions=? WHERE id='quiz'", JSON.stringify(withMedia))
+      await setGuestPermission(db, 'teacher', 'quiz', true)
+      const [a, b, c] = await Promise.all(Array.from({ length: 3 }, () => Promise.resolve().then(() => guest.open().raw)))
+      expect(new Set([a, b, c]).size).toBe(3)
+      expect(guest.open(a)).toEqual({ raw: a, created: false })
+      expect(() => guest.open()).toThrow('Guest Mode is busy.')
+      let state = await guest.start(a, { quiz: 'quiz', mode: 'classic' })
+      await expect(guest.start(b, { quiz: 'quiz', mode: 'classic' })).rejects.toMatchObject({ status: 429 })
+      expect(await guest.permitsMedia(a, media, 'teacher', state.id)).toBe(false)
+      await guest.answer(a, state.id, state.question!.id, ['one'])
+      state = await guest.next(a, state.id, 0)
+      expect(await guest.permitsMedia(a, media, 'teacher', state.id)).toBe(true)
+      expect(await guest.permitsMedia(a, media, 'other', state.id)).toBe(false)
+      expect(await guest.permitsMedia(b, media, 'teacher', state.id)).toBe(false)
+      await setGuestPermission(db, 'teacher', 'quiz', false)
+      expect(await guest.permitsMedia(a, media, 'teacher', state.id)).toBe(false)
+      await setGuestPermission(db, 'teacher', 'quiz', true)
+      now += 21 * 60_000
+      guest.sweep()
+      await expect(guest.state(a, state.id)).rejects.toMatchObject({ status: 404 })
+      state = await guest.start(b, { quiz: 'quiz', mode: 'classic' })
+      for (let i = 0; i < state.total; i++) {
+        await guest.answer(b, state.id, state.question!.id, ['one'])
+        state = await guest.next(b, state.id, i)
+      }
+      expect(await guest.start(a, { quiz: 'quiz', mode: 'classic' })).toMatchObject({ phase: 'question' })
+      expect(() => { for (let i = 0; i < 121; i++) guest.throttle(c) }).toThrow('Too many guest requests.')
+      now += 16 * 60_000
+      await expect(guest.review(b, state.id)).rejects.toMatchObject({ status: 404 })
+      now += guestSessionMs
+      guest.sweep()
+      expect(guest.authenticated(a)).toBe(false)
+      expect(guest.open(a).created).toBe(true)
+      const history = await db.one<{ score: number }>("SELECT score FROM results WHERE game_id='official'")
+      expect(history?.score).toBe(1250)
+    } finally { guest.close() }
+  })
+
 })

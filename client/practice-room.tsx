@@ -2,33 +2,20 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { io, type Socket } from 'socket.io-client'
 import { ArrowRight, Radio, Sparkles, Trophy } from 'lucide-react'
-import { shapes, type Interaction, type PublicQuestion } from '../shared/model'
+import { type Interaction, type PublicQuestion } from '../shared/model'
 import type { PracticeState } from '../shared/practice'
 import { api, number, percent } from './api'
 import { BrandLoading } from './brand'
 import { useTranslation } from './i18n'
-import { InteractivePlay, InteractionSolution } from './interactive'
+import { InteractionSolution } from './interactive'
 import { useResource } from './state'
 import { Alert, Avatar, Copy, Empty, QuestionCode, QuizMedia } from './ui'
 import { modeName } from './student'
-import { Countdown, LightningField, NeuralNetwork, PracticeConfetti, PracticeStages } from './practice-effects'
+import { LightningField, NeuralNetwork, PracticeConfetti, PracticeStages } from './practice-effects'
+
+import { attachMedia, PracticeQuestion, solution } from './practice-question'
 
 type Review = { question: PublicQuestion; selected: string[]; correct: string[]; explanation: string; interaction?: Interaction; solved: boolean }
-const imageFor = (url: string | null | undefined, room: string) => url ? url + '?practice=' + room : url
-
-function attachMedia(q: PublicQuestion, room: string): PublicQuestion {
-  const match = q.interaction?.kind === 'match' ? {
-    ...q.interaction,
-    left: q.interaction.left.map((item) => ({ ...item, image: imageFor(item.image, room) })),
-    right: q.interaction.right.map((item) => ({ ...item, image: imageFor(item.image, room) })),
-  } : q.interaction
-  return { ...q, image: imageFor(q.image, room), answers: q.answers.map((answer) => ({ ...answer, image: imageFor(answer.image, room) })), interaction: match }
-}
-function solution(value: Interaction | undefined, room: string) {
-  if (value?.kind !== 'match') return value
-  return { ...value, left: value.left.map((item) => ({ ...item, image: imageFor(item.image, room) })),
-    right: value.right.map((item) => ({ ...item, image: imageFor(item.image, room) })) }
-}
 export function StudentPracticeRoom() {
   const { room = '' } = useParams()
   return <Room key={room} room={room} />
@@ -111,7 +98,7 @@ function Room({ room }: { room: string }) {
     {state.progress && state.phase !== 'cancelled' && <PracticeStages stages={state.progress} />}
     {state.phase === 'reveal' && state.reveal?.yourCorrect && (state.me?.currentStreak ?? 0) >= 3 &&
       <p className="practice-streak" key={state.index} role="status"><Sparkles size={18} /> {t('{0} correct in a row', state.me!.currentStreak)}</p>}
-    {state.question && <Question key={state.question.id} state={state} busy={busy} submit={(value) => void submit(value)} timeout={refresh} />}
+    {state.question && <PracticeQuestion key={state.question.id} state={state} busy={busy} submit={(value) => void submit(value)} timeout={refresh} />}
     {state.phase === 'reveal' && (state.host ? <button className="button primary" disabled={busy} onClick={() => void action('next')}>
       {t(state.index + 1 === state.total ? 'Finish practice' : 'Next question')} <ArrowRight size={16} />
     </button> : <p role="status">{t('Waiting for the host to continue.')}</p>)}
@@ -179,38 +166,4 @@ function PracticeQr({ link, pin }: { link: string; pin: string }) {
     <div><span>{t('Room PIN')}</span><strong>{pin.slice(0, 3)} {pin.slice(3)}</strong>
       <Copy value={link} label={t('Copy link')} /></div>
   </div>
-}
-function Question({ state, busy, submit, timeout }: { state: PracticeState; busy: boolean; submit: (selected: string[]) => void; timeout: () => void }) {
-  const { t } = useTranslation()
-  const q = attachMedia(state.question!, state.id)
-  const [choices, setChoices] = useState<string[]>([])
-  const disabled = busy || Boolean(state.selected) || state.phase !== 'question'
-  const reveal = state.reveal && { ...state.reveal, interaction: solution(state.reveal.interaction, state.id) }
-  return <section className="panel universe-card universe-question" data-phase={state.phase}>
-    <div className="universe-tools">
-      <strong>{t('Question')} {state.index + 1}/{state.total}</strong>
-      {state.phase === 'question' && state.deadline !== null && <Countdown deadline={state.deadline} serverTime={state.serverTime}
-        duration={q.seconds * 1000} lightning={state.mode === 'lightning'} timeout={timeout} />}
-    </div>
-    <h2>{q.text}</h2>{q.image && <QuizMedia src={q.image} alt={q.imageAlt ?? ''} caption={q.caption} />}
-    {q.code && <QuestionCode code={q.code} language={q.language} />}
-    {q.interaction
-      ? <InteractivePlay state={{ id: state.id, me: { selected: state.selected }, reveal }} q={q} disabled={disabled} host={false} submit={submit} />
-      : <div className="universe-answers">{q.answers.map((answer) => {
-        const selected = (state.selected ?? choices).includes(answer.id)
-        const correct = reveal?.correct.includes(answer.id)
-        return <button key={answer.id} aria-pressed={selected} data-color={answer.canonicalIndex} className={'universe-answer' + (correct ? ' correct' : '')}
-          disabled={disabled} onClick={() => q.type === 'multiple'
-            ? setChoices((list) => list.includes(answer.id) ? list.filter((a) => a !== answer.id) : [...list, answer.id])
-            : submit([answer.id])}>
-          <span aria-hidden="true">{shapes[answer.canonicalIndex] ?? '•'}</span>
-          <span>{answer.text}{answer.code && <QuestionCode code={answer.code} language={q.language} inline />}{correct && <small> · {t('Correct')}</small>}
-          {answer.image && <QuizMedia src={answer.image} alt={answer.imageAlt ?? ''} caption={answer.caption} />}</span>
-        </button>
-      })}</div>}
-    {q.type === 'multiple' && !disabled && <button className="button primary" disabled={!choices.length} onClick={() => submit(choices)}>{t('Submit answer')}</button>}
-    {state.selected && state.phase === 'question' && <p role="status">{t('Answer locked')}</p>}
-    {reveal && <p className="practice-feedback" data-correct={reveal.yourCorrect} role="status">{t(state.selected ? (reveal.yourCorrect === undefined ? 'Answer recorded' : reveal.yourCorrect ? 'Correct' : 'Incorrect') : 'Time is up')}
-      {reveal.explanation && ' · ' + reveal.explanation}</p>}
-  </section>
 }

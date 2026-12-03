@@ -31,6 +31,7 @@ import { Alert, Avatar, Badge, CourseArt, Empty, Header, LanguageSelector, SeeAl
 import { Brand, BrandLoading, BrandLogo } from './brand'
 import { AuroraArtwork, AuroraCount } from './aurora'
 import { ThemeControl } from './theme'
+import { AccessLink, GuestEntryButton } from './guest-entry'
 import { useResource, useWorkspace, WorkspaceContext } from './state'
 import {
   type Course,
@@ -104,7 +105,14 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
             <span className="aurora-tagline"><span aria-hidden="true" />{t('Intelligence Through Education')}</span>
             <h1>{t('Learn. Compete.')}<br /><em>{t('Level Up.')}</em></h1>
             <p>{t('Bring live quizzes, programming questions, and student progress into one classroom workspace.')}</p>
-            <Link className="button primary" to="/join">{t('Join a Quiz')} <ArrowUpRight size={18} /></Link>
+            <div className="access-actions">
+              <GuestEntryButton />
+              <div className="access-grid">
+                <AccessLink title="Student Portal" description="Practice with your student account." to="/student/practice" icon={GraduationCap} />
+                <AccessLink title="Join a Quiz" description="Enter a game PIN." to="/join" icon={Radio} />
+              </div>
+              <a className="access-staff-link" href="#lecturer-login">{t('Lecturer Sign In')} <ArrowUpRight size={15} aria-hidden="true" /></a>
+            </div>
           </div>
           <div className="aurora-visual">
             <AuroraArtwork mark />

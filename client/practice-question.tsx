@@ -1,0 +1,63 @@
+import { useState } from 'react'
+import { shapes, type Interaction, type PublicQuestion } from '../shared/model'
+import type { PracticeState } from '../shared/practice'
+import { useTranslation } from './i18n'
+import { InteractivePlay } from './interactive'
+import { Countdown } from './practice-effects'
+import { QuestionCode, QuizMedia } from './ui'
+
+type QuestionState = Pick<PracticeState, 'id' | 'phase' | 'mode' | 'index' | 'total' | 'deadline' | 'serverTime' | 'question' | 'selected' | 'reveal'>
+
+const imageFor = (url: string | null | undefined, room: string, type: 'practice' | 'guest') => url ? url + '?' + type + '=' + room : url
+
+export function attachMedia(q: PublicQuestion, room: string, kind: 'practice' | 'guest' = 'practice'): PublicQuestion {
+  const match = q.interaction?.kind === 'match' ? {
+    ...q.interaction,
+    left: q.interaction.left.map((item) => ({ ...item, image: imageFor(item.image, room, kind) })),
+    right: q.interaction.right.map((item) => ({ ...item, image: imageFor(item.image, room, kind) })),
+  } : q.interaction
+  return { ...q, image: imageFor(q.image, room, kind), answers: q.answers.map((answer) => ({ ...answer, image: imageFor(answer.image, room, kind) })), interaction: match }
+}
+export function solution(value: Interaction | undefined, room: string, kind: 'practice' | 'guest' = 'practice') {
+  if (value?.kind !== 'match') return value
+  return { ...value, left: value.left.map((item) => ({ ...item, image: imageFor(item.image, room, kind) })),
+    right: value.right.map((item) => ({ ...item, image: imageFor(item.image, room, kind) })) }
+}
+export function PracticeQuestion({ state, busy, submit, timeout, media = 'practice', seconds }: {
+  state: QuestionState; busy: boolean; submit: (selected: string[]) => void; timeout: () => void
+  media?: 'practice' | 'guest'; seconds?: number
+}) {
+  const { t } = useTranslation()
+  const q = attachMedia(state.question!, state.id, media)
+  const [choices, setChoices] = useState<string[]>([])
+  const disabled = busy || Boolean(state.selected) || state.phase !== 'question'
+  const reveal = state.reveal && { ...state.reveal, interaction: solution(state.reveal.interaction, state.id, media) }
+  return <section className="panel universe-card universe-question" data-phase={state.phase}>
+    <div className="universe-tools">
+      <strong>{t('Question')} {state.index + 1}/{state.total}</strong>
+      {state.phase === 'question' && state.deadline !== null && <Countdown deadline={state.deadline} serverTime={state.serverTime}
+        duration={(seconds ?? q.seconds) * 1000} lightning={state.mode === 'lightning'} timeout={timeout} />}
+    </div>
+    <h2>{q.text}</h2>{q.image && <QuizMedia src={q.image} alt={q.imageAlt ?? ''} caption={q.caption} />}
+    {q.code && <QuestionCode code={q.code} language={q.language} />}
+    {q.interaction
+      ? <InteractivePlay state={{ id: state.id, me: { selected: state.selected }, reveal }} q={q} disabled={disabled} host={false} submit={submit} />
+      : <div className="universe-answers">{q.answers.map((answer) => {
+        const selected = (state.selected ?? choices).includes(answer.id)
+        const correct = reveal?.correct.includes(answer.id)
+        const wrong = media === 'guest' && Boolean(reveal?.yourCorrect === false && selected && !correct)
+        return <button key={answer.id} aria-pressed={selected} data-color={answer.canonicalIndex} className={'universe-answer' + (correct ? ' correct' : wrong ? ' wrong' : '')}
+          disabled={disabled} onClick={() => q.type === 'multiple'
+            ? setChoices((list) => list.includes(answer.id) ? list.filter((a) => a !== answer.id) : [...list, answer.id])
+            : submit([answer.id])}>
+          <span aria-hidden="true">{shapes[answer.canonicalIndex] ?? '•'}</span>
+          <span>{answer.text}{answer.code && <QuestionCode code={answer.code} language={q.language} inline />}{correct && <small> · {t('Correct')}</small>}{wrong && <small> · {t('Your answer was incorrect')}</small>}
+          {answer.image && <QuizMedia src={answer.image} alt={answer.imageAlt ?? ''} caption={answer.caption} />}</span>
+        </button>
+      })}</div>}
+    {q.type === 'multiple' && !disabled && <button className="button primary" disabled={!choices.length} onClick={() => submit(choices)}>{t('Submit answer')}</button>}
+    {state.selected && state.phase === 'question' && <p role="status">{t('Answer locked')}</p>}
+    {reveal && <p className="practice-feedback" data-correct={reveal.yourCorrect} role="status">{t(state.selected ? (reveal.yourCorrect === undefined ? 'Answer recorded' : reveal.yourCorrect ? 'Correct' : 'Incorrect') : 'Time is up')}
+      {reveal.explanation && ' · ' + reveal.explanation}</p>}
+  </section>
+}

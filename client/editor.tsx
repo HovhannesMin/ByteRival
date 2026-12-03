@@ -335,6 +335,7 @@ export function AssignQuiz({
   )
   const [selection, setSelection] = useState('default')
   const [practice, setPractice] = useState(false)
+  const [allowGuests, setAllowGuests] = useState(false)
   const [gameMode, setGameMode] = useState<PracticeMode>('classic')
   const [rankingOverride, setRankingOverride] = useState<RankingMode>()
   const [lightningSeconds, setLightningSeconds] = useState<number>(10)
@@ -364,6 +365,7 @@ export function AssignQuiz({
         const result = await api<{ id: string }>('/games', 'POST', {
           assignment_id: assignment.id,
           ranked: !practice,
+          guests: practice && allowGuests && !accountOnly,
           arenaTheme: selectedTheme,
           monitoring, fullscreenMonitoring, gameMode, lightningSeconds, accountOnly,
           rankingMode: gameMode === 'classic' ? rankingOverride : undefined,
@@ -465,12 +467,16 @@ export function AssignQuiz({
                 {t('Room mode')}
                 <select
                   value={practice ? 'practice' : 'ranked'}
-                  onChange={(e) => setPractice(e.target.value === 'practice')}
+                  onChange={(e) => { setPractice(e.target.value === 'practice'); setAllowGuests(false) }}
                 >
                   <option value="ranked">{t('Ranked · counts toward group standings')}</option>
                   <option value="practice">{t('Practice · standings stay unchanged')}</option>
                 </select>
               </label>
+              {practice && !accountOnly && <label className="checkbox-label">
+                <input type="checkbox" checked={allowGuests} onChange={(event) => setAllowGuests(event.target.checked)} />
+                {t('Allow guests with the PIN or QR link')}
+              </label>}
               <p className="subtle">
                 {t(
                   practice

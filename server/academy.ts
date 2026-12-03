@@ -266,7 +266,7 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
   const questions = JSON.parse(version.questions) as Question[]
   const resultRows = (await db.all<SessionReport['rankings'][number] & { award_snapshot?: string }>(
     `SELECT p.id,p.display_name AS name,p.avatar,coalesce(p.student_id,p.linked_student_id) AS student,
-    linked.display_name AS linkedStudentName,coalesce(r.shared_rank,r.rank) AS rank,r.score,r.correct,r.questions,r.correct_time AS correctTime,
+    linked.display_name AS linkedStudentName,p.guest_workspace AS "guestWorkspace",coalesce(r.shared_rank,r.rank) AS rank,r.score,r.correct,r.questions,r.correct_time AS correctTime,
     r.answered,0 AS latest,0 AS movement,0 AS streak,award.snapshot AS award_snapshot
     FROM results r JOIN participants p ON p.id=r.participant_id
     LEFT JOIN students linked ON linked.id=p.linked_student_id

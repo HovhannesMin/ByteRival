@@ -69,6 +69,39 @@ export function selectPracticeQuestions(questions: Question[], mode: PracticeMod
   if (mode === 'neural') return questions.filter((q) => q.type !== 'poll')
   return questions
 }
+export function practicePerformance(questions: Question[], records: ReadonlyMap<number, Pick<Answer, 'points' | 'elapsed'> & { correct: number | boolean }> | undefined, last: number, mode: PracticeMode) {
+  let correct = 0, score = 0, questionsCount = 0, streak = 0, longest = 0, time = 0
+  const nodes: number[] = []
+  const stages = levels.map((key) => ({ difficulty: key, total: 0, correct: 0 }))
+  for (let i = 0; i <= last; i++) {
+    const question = questions[i]
+    if (question.type === 'poll') continue
+    questionsCount++
+    const answer = records?.get(i)
+    const stage = stages.find((entry) => entry.difficulty === difficulty(question))
+    if (stage) stage.total++
+    if (answer?.correct) {
+      if (stage) stage.correct++
+      correct++
+      score += answer.points
+      time += answer.elapsed
+      longest = Math.max(longest, ++streak)
+      if (mode === 'neural') nodes.push(i)
+    } else streak = 0
+  }
+  return { correct, score, questions: questionsCount, streak: longest, currentStreak: streak, nodes,
+    stages: stages.filter((stage) => stage.total > 0), time }
+}
+
+export function practiceProgress(questions: Question[], index: number, phase: PracticeState['phase']) {
+  return levels.map((stage) => ({
+    difficulty: stage,
+    total: questions.filter((question) => difficulty(question) === stage).length,
+    completed: questions.slice(0, index + Number(phase !== 'question')).filter((question) => difficulty(question) === stage).length,
+    current: phase !== 'completed' && difficulty(questions[index]) === stage,
+  })).filter((stage) => stage.total > 0)
+}
+
 export async function setPracticePermission(db: DB, owner: string, quiz: string, group: string, solo: boolean, multiplayer: boolean) {
   await db.transaction(async () => {
     const row = required(await db.one<{ title: string; questions: string; status: string; archived: number; closed: number }>(
@@ -280,29 +313,9 @@ export class Practice {
       byPlayer.get(answer.student_id)!.set(answer.round_index, answer)
     }
     const rows = players.map((player) => {
-      const records = byPlayer.get(player.student_id)
-      let correct = 0, score = 0, questionsCount = 0, streak = 0, longest = 0, time = 0
-      const nodes: number[] = []
-      const stages = levels.map((key) => ({ difficulty: key, total: 0, correct: 0 }))
-      for (let i = 0; i <= last; i++) {
-        const question = questions[i]
-        if (question.type === 'poll') continue
-        questionsCount++
-        const answer = records?.get(i)
-        const stage = stages.find((s) => s.difficulty === difficulty(question))
-        if (stage) stage.total++
-        if (answer?.correct) {
-          if (stage) stage.correct++
-          correct++
-          score += answer.points
-          time += answer.elapsed
-          longest = Math.max(longest, ++streak)
-          if (room.mode === 'neural') nodes.push(i)
-        } else streak = 0
-      }
       return { id: hash(room.id + player.student_id).slice(0, 24), name: player.name, avatar: player.avatar,
-        student: player.student_id, rank: 0, you: player.student_id === viewer, correct, score, questions: questionsCount,
-        streak: longest, currentStreak: streak, nodes, stages: stages.filter((stage) => stage.total > 0), time }
+        student: player.student_id, rank: 0, you: player.student_id === viewer,
+        ...practicePerformance(questions, byPlayer.get(player.student_id), last, room.mode) }
     })
     const compare = (a: typeof rows[number], b: typeof rows[number]) => room.mode === 'neural'
       ? b.correct - a.correct || b.score - a.score
@@ -358,12 +371,8 @@ export class Practice {
       const own = q && answers.find((a) => a.student_id === user.id && a.round_index === room.round_index)
       const standings = reveal || phase === 'completed' || (visible && room.round_index > 0)
         ? await this.standings(room, questions, players, answers, room.round_index - Number(phase === 'question'), user.id) : []
-      const progress = room.mode === 'level' && room.round_index >= 0 ? levels.map((stage) => ({
-        difficulty: stage,
-        total: questions.filter((question) => difficulty(question) === stage).length,
-        completed: questions.slice(0, room.round_index + Number(phase !== 'question')).filter((question) => difficulty(question) === stage).length,
-        current: phase !== 'completed' && difficulty(questions[room.round_index]) === stage,
-      })).filter((stage) => stage.total > 0) : undefined
+      const progress = room.mode === 'level' && room.round_index >= 0
+        ? practiceProgress(questions, room.round_index, phase) : undefined
       const safe = ({ student: _student, time: _time, ...row }: typeof standings[number]): PracticeStanding => row
       const personal = standings.find((row) => row.you)
       const match = phase === 'completed' ? await this.db.one<{ id: string }>(

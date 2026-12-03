@@ -267,7 +267,7 @@ export type PersonalResult = {
 }
 export type SessionReport = {
   session: SessionSummary
-  rankings: (Ranking & { linkedStudentName: string | null; performance?: AchievementSnapshot })[]
+  rankings: (Ranking & { linkedStudentName: string | null; guestWorkspace: number; performance?: AchievementSnapshot })[]
   questions: {
     index: number
     text: string
@@ -329,6 +329,7 @@ export type GameState = {
   assignmentId: string
   pin?: string
   joinOrigin?: string
+  guestAccess?: boolean
   ranked: boolean
   locked: boolean
   phase: Phase

@@ -47,6 +47,9 @@ import { studentSession, studentToken } from './student-auth'
 import { currentMonth, monthPeriod } from './student-portal'
 import { planImport } from './student-management'
 import { studentStaffRoutes } from './student-staff-routes'
+import { guestCookie, GuestPractice, guestSessionMs } from './guest-practice'
+import { guestDifficulties } from '../shared/guest'
+export const guestToken = (cookie: string | undefined) => appCookie(cookie, guestCookie)
 
 const authCookie = 'qa_staff'
 const playerCookie = (room: string) => `qa_p_${room}`
@@ -66,6 +69,9 @@ export function appCookie(header: string | undefined, name: string) {
 }
 export function roomToken(header: string | undefined, room: string) {
   return appCookie(header, playerCookie(room))
+}
+export function playerToken(guests: GuestPractice | undefined, cookie: string | undefined, room: string) {
+  return guests?.roomToken(guestToken(cookie), room) ?? roomToken(cookie, room)
 }
 function setCookie(res: Response, name: string, value: string, duration: number) {
   res.append(
@@ -345,7 +351,7 @@ function exportCsv(res: Response, file: string, rows: (string | number | null | 
     .send('\ufeff' + csv(rows))
 }
 
-export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set(), practice = new Practice(db), practiceNotify: (room: string) => void = () => {}) {
+export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set(), practice = new Practice(db), practiceNotify: (room: string) => void = () => {}, guests = new GuestPractice(db)) {
   const api = express.Router()
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -383,6 +389,67 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     await makeAuth(db, res, user.id)
     res.json({ user: lecturer(user) })
   })
+  const guestAccess = express.Router()
+  const guestPin = z.string().regex(/^\d{6}$/)
+  const guestTraffic = limit(1200, 60_000, 'Too many guest requests. Try again shortly.')
+  const sessionTraffic = limit(100, 60_000, 'Too many guest requests. Try again shortly.')
+  guestAccess.get('/session', (_req, res) => res.json({ active: guests.authenticated(guestToken(_req.headers.cookie)) }))
+  guestAccess.post('/session', sessionTraffic, (req, res) => {
+    const session = guests.open(guestToken(req.headers.cookie))
+    if (session.created) setCookie(res, guestCookie, session.raw, guestSessionMs)
+    res.status(session.created ? 201 : 200).json({ active: true })
+  })
+  guestAccess.delete('/session', (req, res) => {
+    const raw = guestToken(req.headers.cookie)
+    const rooms = [...guests.roomEntries(raw)].map(([room]) => room)
+    guests.end(raw)
+    for (const room of rooms) notify(room)
+    setCookie(res, guestCookie, '', 0)
+    res.status(204).end()
+  })
+  guestAccess.use(guestTraffic, (req, _res, next) => {
+    guests.throttle(guestToken(req.headers.cookie))
+    next()
+  })
+  guestAccess.get('/library', async (req, res) => {
+    const filters = body(z.object({
+      search: z.string().trim().max(100).optional(), topic: z.string().trim().max(120).optional(),
+      difficulty: z.enum(guestDifficulties).optional(), page: z.coerce.number().int().min(1).max(100).default(1),
+    }), req.query)
+    res.json(await guests.catalog(guestToken(req.headers.cookie), filters))
+  })
+  guestAccess.get('/library/:quiz', async (req, res) => {
+    res.json(await guests.quiz(guestToken(req.headers.cookie), body(identifiers, req.params.quiz)))
+  })
+  guestAccess.post('/solo', async (req, res) => {
+    const settings = body(z.strictObject({ quiz: identifiers, mode: z.enum(practiceModes), seconds: z.number().int().optional() }), req.body)
+    res.status(201).json(await guests.start(guestToken(req.headers.cookie), settings))
+  })
+  guestAccess.get('/solo/:room', async (req, res) => {
+    res.json(await guests.state(guestToken(req.headers.cookie), body(gameIdSchema, req.params.room)))
+  })
+  guestAccess.post('/solo/:room/answer', async (req, res) => {
+    const answer = body(z.strictObject({ question: identifiers, selected: z.array(z.string().max(500)).min(1).max(8) }), req.body)
+    res.json(await guests.answer(guestToken(req.headers.cookie), body(gameIdSchema, req.params.room), answer.question, answer.selected))
+  })
+  guestAccess.post('/solo/:room/next', async (req, res) => {
+    const { index } = body(z.strictObject({ index: z.number().int().min(0).max(59) }), req.body)
+    res.json(await guests.next(guestToken(req.headers.cookie), body(gameIdSchema, req.params.room), index))
+  })
+  guestAccess.get('/solo/:room/review', async (req, res) => {
+    res.json(await guests.review(guestToken(req.headers.cookie), body(gameIdSchema, req.params.room)))
+  })
+  async function joinGuest(cookie: string | undefined, input: { pin: string; nickname: string; avatar?: number }) {
+    const room = await guests.join(guestToken(cookie), (lookup) => games.join(input, lookup, undefined, true))
+    notify(room)
+    return { id: room }
+  }
+  guestAccess.post('/join', limit(100, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
+    const input = body(z.strictObject({ pin: guestPin, nickname: textField(40),
+      avatar: z.number().int().refine(characterIsSelectable).optional() }), req.body)
+    res.json(await joinGuest(req.headers.cookie, input))
+  })
+  api.use('/guest', guestAccess)
   api.post('/join', limit(125, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
     const input = body(
       z.object({
@@ -399,6 +466,12 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       throw new Problem(403, 'This access code is invalid for the room.')
     const account = input.useAccount ? await studentSession(db, studentToken(req.headers.cookie)) : undefined
     if (input.useAccount && !account) throw new Problem(401, 'Sign in to your student account.')
+    if (!account && !input.code && guestToken(req.headers.cookie)) {
+      guests.throttle(guestToken(req.headers.cookie))
+      const nickname = body(textField(40), input.nickname ?? input.guest)
+      res.json(await joinGuest(req.headers.cookie, { pin: input.pin, nickname, avatar: input.avatar }))
+      return
+    }
     const { gameId, raw } = await games.join(input, (room) => roomToken(req.headers.cookie, room), account?.digest)
     setCookie(res, playerCookie(gameId), raw, playerDuration)
     notify(gameId)
@@ -407,7 +480,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   api.get('/player/:room/leaderboard', async (req, res) => {
     const gameId = body(gameIdSchema, req.params.room)
     const game = required((await games.game(gameId)))
-    const raw = roomToken(req.headers.cookie, gameId)
+    const raw = playerToken(guests, req.headers.cookie, gameId)
     const player = raw ? (await games.player(gameId, raw)) : undefined
     if (
       !player?.student_id ||
@@ -436,7 +509,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
 
   api.get('/player/:room/results', async (req, res) => {
     const room = body(gameIdSchema, req.params.room)
-    const raw = roomToken(req.headers.cookie, room)
+    const raw = playerToken(guests, req.headers.cookie, room)
     if (!raw) throw new Problem(403, 'This player session is unavailable.')
     const result = required(await db.one<{
       name: string; avatar: number; rank: number; score: number; correct: number; questions: number; rankingMode: import('../shared/ranking').RankingMode; snapshot?: string
@@ -1044,8 +1117,9 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
           student_id: string | null
           linked_student_id: string | null
           linked_name: string | null
+          guest_workspace: number
         }>(
-          `SELECT p.id,p.display_name,p.student_id,p.linked_student_id,s.display_name AS linked_name
+          `SELECT p.id,p.display_name,p.student_id,p.linked_student_id,p.guest_workspace,s.display_name AS linked_name
           FROM participants p JOIN results r ON r.game_id=p.game_id AND r.participant_id=p.id
           LEFT JOIN students s ON s.id=p.linked_student_id
           WHERE p.game_id=? AND p.id=? AND p.removed=0`,
@@ -1054,6 +1128,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         )),
         'Participant not found in this report.',
       )
+      if (participant.guest_workspace) throw new Problem(403, 'Guest practice results cannot be linked to a student.')
       if (participant.student_id) throw new Problem(409, 'This result belongs to a verified student.')
       if (participant.linked_student_id === studentId) return
 
@@ -1129,7 +1204,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   return api
 }
 
-export async function media(db: DB, games: GameEngine, req: Request, res: Response, practice = new Practice(db)) {
+export async function media(db: DB, games: GameEngine, req: Request, res: Response, practice = new Practice(db), guests?: GuestPractice) {
   const fileId = body(gameIdSchema, req.params.id)
   const media = required(
     (await db.one<{ owner: string; mime: string }>(
@@ -1142,9 +1217,11 @@ export async function media(db: DB, games: GameEngine, req: Request, res: Respon
     const cookies = parseCookie(req.headers.cookie ?? '')
     const reference = `/media/${fileId}`
     let allowed = false
-    for (const [key, raw] of Object.entries(cookies)) {
-      if (!key.startsWith('qa_p_') || !raw) continue
-      const gameId = key.slice(5)
+    const roomCookies = Object.entries(cookies).filter(([key, raw]) => key.startsWith('qa_p_') && raw)
+      .map(([key, raw]) => [key.slice(5), raw] as const)
+    const guestRooms = guests?.roomEntries(guestToken(req.headers.cookie)) ?? []
+    for (const [gameId, raw] of [...roomCookies, ...guestRooms]) {
+      if (!raw) continue
       if (!gameIdSchema.safeParse(gameId).success || !(await games.player(gameId, raw))) continue
       const game = (await games.game(gameId))
       if (!game || game.owner !== media.owner || game.phase === 'CANCELLED') continue
@@ -1157,6 +1234,9 @@ export async function media(db: DB, games: GameEngine, req: Request, res: Respon
     if (!allowed && typeof req.query.practice === 'string' && gameIdSchema.safeParse(req.query.practice).success) {
       const student = await studentSession(db, studentToken(req.headers.cookie))
       allowed = Boolean(student && await practice.permitsMedia(student, reference, media.owner, req.query.practice))
+    }
+    if (!allowed && guests && typeof req.query.guest === 'string' && gameIdSchema.safeParse(req.query.guest).success) {
+      allowed = await guests.permitsMedia(guestToken(req.headers.cookie), reference, media.owner, req.query.guest)
     }
     if (!allowed) throw new Problem(404, 'Image unavailable.')
   }

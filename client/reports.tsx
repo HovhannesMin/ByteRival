@@ -323,7 +323,8 @@ export function ReportPage() {
                           {r.linkedStudentName ?? t('Verified profile')}
                         </Link>
                       )}
-                      {(!r.student || r.linkedStudentName !== null) && (
+                      {Boolean(r.guestWorkspace) && <span>{t('Guest practice')}</span>}
+                      {!r.guestWorkspace && (!r.student || r.linkedStudentName !== null) && (
                         <button
                           type="button"
                           className="text-button"
