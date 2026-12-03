@@ -20,23 +20,28 @@ function symbol({ line, code, face }, small = false) {
 }
 
 function lettering({ text, code }) {
-  return `<g fill="none" stroke="${text}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M26 5v26M26 12C18-2 3 5 3 18s15 20 23 7M39 5v16q0 10 10 10 9 0 13-8M62 5v26M76 5v26m0-15q6-11 15-11M103 6v25M139 5v40m0-32C131-2 116 5 116 18s15 20 23 7M175 5v26m0-19C167-2 152 5 152 18s15 20 23 7M211-10v41m0-19C203-2 188 5 188 18s15 20 23 7M225 17h24q0-13-11-13c-16 0-18 29 1 29q6 0 10-4"/>
-  </g><circle cx="263" cy="29" r="4.6" fill="${code}"/><circle cx="103" cy="-4" r="3.4" fill="${text}"/>`
+  return `<g fill="none" stroke="${text}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 31V-9h12q12 0 12 10T16 10H4m12 0q15 0 15 10T17 31H4"/>
+    <path d="m40 5 11 24m13-24L50 39q-3 7-10 6"/>
+    <path d="M77-6v29q0 12 12 6M71 5h17"/>
+    <path d="M100 17h23q0-13-11-13c-15 0-17 28 0 28q6 0 11-4"/>
+    <path d="M139 31V-9h13q15 0 15 11t-15 11h-13m13 0 16 18"/>
+    <path d="M181 6v25m11-26 10 26 11-26m28 0v26m0-19c-8-13-22-7-22 6s14 19 22 7m13-34v40"/>
+  </g><circle cx="181" cy="-4" r="3" fill="${text}"/><circle cx="270" cy="29" r="4.6" fill="${code}"/>`
 }
 
-const svg = (box, body, label = 'Auriqade Neural Network logo') =>
+const svg = (box, body, label = 'ByteRival Neural Network logo') =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" role="img" aria-label="${label}">\n${body.replace(/[ \t]+$/gm, '').trimEnd()}\n</svg>\n`
 
 await Promise.all([
-  save('auriqade-symbol.svg', svg('20 0 140 150', symbol(night))),
-  save('auriqade-symbol-light.svg', svg('20 0 140 150', symbol(day))),
-  save('auriqade-logo-dark.svg', svg('0 0 455 150', `${symbol(night)}<g transform="translate(171 63)">${lettering(night)}</g>`)),
-  save('auriqade-logo-light.svg', svg('0 0 455 150', `${symbol(day)}<g transform="translate(171 63)">${lettering(day)}</g>`)),
-  save('auriqade-logo-stacked.svg', svg('0 0 300 240', `<g transform="translate(60 0)">${symbol(night)}</g><g transform="translate(15 183)">${lettering(night)}</g>`)),
-  save('auriqade-wordmark.svg', svg('-4 -16 278 66', lettering(day), 'auriqade.')),
-  save('auriqade-monochrome.svg', svg('0 0 455 150', `${symbol(mono)}<g transform="translate(171 63)">${lettering(mono)}</g>`)),
-  save('auriqade-loading.svg', svg('20 0 140 150', `<style>
+  save('byterival-symbol.svg', svg('20 0 140 150', symbol(night))),
+  save('byterival-symbol-light.svg', svg('20 0 140 150', symbol(day))),
+  save('byterival-logo-dark.svg', svg('0 0 455 150', `${symbol(night)}<g transform="translate(171 63)">${lettering(night)}</g>`)),
+  save('byterival-logo-light.svg', svg('0 0 455 150', `${symbol(day)}<g transform="translate(171 63)">${lettering(day)}</g>`)),
+  save('byterival-logo-stacked.svg', svg('0 0 300 240', `<g transform="translate(60 0)">${symbol(night)}</g><g transform="translate(15 183)">${lettering(night)}</g>`)),
+  save('byterival-wordmark.svg', svg('-4 -16 278 66', lettering(day), 'ByteRival.')),
+  save('byterival-monochrome.svg', svg('0 0 455 150', `${symbol(mono)}<g transform="translate(171 63)">${lettering(mono)}</g>`)),
+  save('byterival-loading.svg', svg('20 0 140 150', `<style>
     @media (prefers-reduced-motion: no-preference) {
       .nodes {animation: arrive .24s ease-out both}
       .outline {stroke-dasharray:375;animation: draw .64s .08s ease-out both}
@@ -50,14 +55,14 @@ await Promise.all([
 
 const tile = svg('0 0 180 180', `<rect width="180" height="180" rx="41" fill="${night.face}"/>
   <g transform="translate(17 28) scale(.81)">${symbol(night, true)}</g>`)
-await save('auriqade-favicon.svg', tile)
+await save('byterival-favicon.svg', tile)
 const image = (source) => sharp(Buffer.from(source))
 const png32 = await image(tile).resize(32, 32).png().toBuffer()
 const ico = Buffer.from([0,0,1,0,1,0,32,32,0,0,1,0,32,0,0,0,0,0,22,0,0,0])
 ico.writeUInt32LE(png32.length, 14)
-await save('auriqade-favicon.ico', Buffer.concat([ico, png32]))
+await save('byterival-favicon.ico', Buffer.concat([ico, png32]))
 for (const size of [192, 512]) {
-  await save(`auriqade-icon-${size}.png`, await image(tile).resize(size,size).png().toBuffer())
+  await save(`byterival-icon-${size}.png`, await image(tile).resize(size,size).png().toBuffer())
 }
 
 const art = svg('0 0 1200 630', `<defs><linearGradient id="aurora" x2="1" y2="1"><stop stop-color="#75E9C7"/><stop offset=".6" stop-color="#A3B5FF"/><stop offset="1" stop-color="#FF91BF"/></linearGradient>
@@ -67,9 +72,9 @@ const art = svg('0 0 1200 630', `<defs><linearGradient id="aurora" x2="1" y2="1"
     `<path opacity="${0.10 + i/40}" d="M449 ${632-i*12}C710 ${690-i*5} 671 ${139+i*9} 924 ${120+i*9}S1151 ${399+i*7} 1260 ${49+i*29}"/>`).join('')}</g>
   <g transform="translate(70 75) scale(.56)">${symbol(night)}<g transform="translate(171 63)">${lettering(night)}</g></g>
   <g transform="translate(860 216) scale(1.35)">${symbol(night)}</g>
-  <g fill="#F4F0FF" font-family="sans-serif" font-weight="700" font-size="68"><text x="80" y="300">A New Dimension</text><text x="80" y="384">of Learning</text></g>
-  <text x="83" y="456" fill="#B9BAD3" font-family="sans-serif" font-size="28">Intelligence Through Education</text>`, 'Auriqade — A New Dimension of Learning')
-await save('auriqade-social-preview.png', await image(art).resize(1200,630).png().toBuffer())
+  <g fill="#F4F0FF" font-family="sans-serif" font-weight="700" font-size="68"><text x="80" y="300">Learn. Compete.</text><text x="80" y="384">Level Up.</text></g>
+  <text x="83" y="456" fill="#B9BAD3" font-family="sans-serif" font-size="28">Intelligence Through Education</text>`, 'ByteRival — Learn. Compete. Level Up.')
+await save('byterival-social-preview.png', await image(art).resize(1200,630).png().toBuffer())
 
 // Original linework, generated at build-authoring time rather than animated per frame.
 const ribbon = Array.from({ length: 24 }, (_, i) =>
@@ -111,6 +116,6 @@ for (const [name, accent, path] of courses) {
     <ellipse cx="361" cy="126" rx="129" ry="88" fill="#131326" fill-opacity=".80" stroke="${accent}" stroke-opacity=".35"/>
     <path d="${path}" fill="none" stroke="${accent}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
     <g fill="${accent}"><circle cx="129" cy="66" r="3"/><circle cx="523" cy="58" r="4"/><circle cx="606" cy="163" r="2"/></g>
-  `, 'Auriqade abstract course illustration')
+  `, 'ByteRival abstract course illustration')
   await writeFile(new URL(`../assets/courses/${name}.svg`, directory), graphic)
 }

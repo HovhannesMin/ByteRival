@@ -1,6 +1,6 @@
-export const studentPreviewDatabase = 'data/auriqade-student-universe-preview.sqlite'
+export const studentPreviewDatabase = 'data/byterival-student-preview.sqlite'
 export const demoStudent = {
   id: 'preview-universe-demo-student',
-  email: 'student@auriqade.local',
-  password: 'Auriqade-Practice-Demo!',
+  email: 'student@byterival.local',
+  password: 'ByteRival-Practice-Demo!',
 } as const

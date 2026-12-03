@@ -71,7 +71,7 @@ function ShareDialog({ group, name, course, month, close }: { group: string; nam
         <input readOnly aria-label={t('Leaderboard link')} value={share.url} onFocus={(event) => event.target.select()} />
         <div className="header-actions">
           <Copy value={share.url} label={t('Copy link')} />
-          {image && <a className="button secondary" href={image} download="auriqade-leaderboard.png">{t('Download QR code')}</a>}
+          {image && <a className="button secondary" href={image} download="byterival-leaderboard.png">{t('Download QR code')}</a>}
           <a className="button secondary" href={share.url} target="_blank" rel="noopener noreferrer">{t('Open leaderboard')}</a>
           <button className="button secondary" disabled={!image} onClick={() => {
             setPresent(true)

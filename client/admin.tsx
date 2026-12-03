@@ -100,7 +100,7 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
         <section className="aurora-intro">
           <div className="aurora-intro-copy">
             <span className="aurora-tagline"><span aria-hidden="true" />{t('Intelligence Through Education')}</span>
-            <h1>{t('A New Dimension')}<br /><em>{t('of Learning')}</em></h1>
+            <h1>{t('Learn. Compete.')}<br /><em>{t('Level Up.')}</em></h1>
             <p>{t('Bring live quizzes, programming questions, and student progress into one classroom workspace.')}</p>
             <Link className="button primary" to="/join">{t('Join a Quiz')} <ArrowUpRight size={18} /></Link>
           </div>
@@ -161,7 +161,7 @@ export function Admin() {
   if (auth.error)
     return (
       <main className="center-screen">
-        <Empty title={t('Auriqade could not connect')} description={auth.error}>
+        <Empty title={t('ByteRival could not connect')} description={auth.error}>
           <button className="button primary" onClick={auth.refresh}>
             {t('Retry')}
           </button>
@@ -170,7 +170,7 @@ export function Admin() {
     )
   if (!auth.data)
     return (
-      <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
+      <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
     )
   if (!user) return <Login onLogin={setOverride} />
   return (

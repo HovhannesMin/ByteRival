@@ -72,15 +72,19 @@ export async function seed(db: DB) {
   return (await db.transaction(async () => (await seedRows(db))))
 }
 async function seedRows(db: DB) {
-  if ((await db.one('SELECT id FROM lecturers WHERE id=?', DEMO))) return false
+  if (await db.one('SELECT id FROM lecturers WHERE id=?', DEMO)) {
+    await db.run("UPDATE lecturers SET email=?,password=? WHERE id=? AND demo=1 AND email='lecturer@quizarena.local'",
+      'lecturer@byterival.local', passwordHash('ByteRival-Demo-2026!'), DEMO)
+    return false
+  }
   const today = Date.now()
   await db.transaction(async () => {
     await db.run(
       'INSERT INTO lecturers(id,email,name,password,demo) VALUES (?,?,?,?,1)',
       DEMO,
-      'lecturer@quizarena.local',
+      'lecturer@byterival.local',
       'Alex Morgan',
-      passwordHash('QuizArena-Demo-2026!'),
+      passwordHash('ByteRival-Demo-2026!'),
     )
     await addOfficialCourses(db, DEMO)
     for (const [courseIndex, [, , color, art]] of officialCourses.entries()) {
@@ -130,7 +134,7 @@ async function seedRows(db: DB) {
           group,
           course,
           `Group 0${groupIndex + 1}`,
-          'A fictional classroom cohort for exploring Auriqade.',
+          'A fictional classroom cohort for exploring ByteRival.',
           color,
           ['code', 'rocket', 'layers', 'target', 'sparkles', 'users'][courseIndex],
           new Date(today - 6 * week).toISOString().slice(0, 10),

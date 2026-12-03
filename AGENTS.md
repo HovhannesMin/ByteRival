@@ -1,4 +1,4 @@
-# QuizArena engineering
+# ByteRival engineering
 
 Work in this checkout. Read PROGRESS.md and ARCHITECTURE.md before resuming and use PROJECT_SPEC.md for acceptance.
 Keep the game server authoritative for phase, time, answers and ranking. Scope every operation by owner, room or verified participant. Keep answers private until reveal and preserve immutable historical content.

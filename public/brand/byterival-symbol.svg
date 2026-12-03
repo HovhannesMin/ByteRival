@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 0 140 150" role="img" aria-label="Auriqade Neural Network logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 0 140 150" role="img" aria-label="ByteRival Neural Network logo">
 <path class="outline" d="M90 14 34 43v65l56 29 56-29V43Z" fill="none" stroke="#A3B5FF" stroke-width="5" stroke-linejoin="round"/>
   <path class="links" d="M90 14v123M34 43l112 65m0-65L34 108" stroke="#A3B5FF" stroke-width="2" opacity=".45" fill="none"/>
   <g class="nodes" fill="#A3B5FF"><circle cx="90" cy="14" r="7"/><circle cx="34" cy="43" r="7"/><circle cx="34" cy="108" r="7"/><circle cx="90" cy="137" r="7"/><circle cx="146" cy="108" r="7"/><circle cx="146" cy="43" r="7"/></g>

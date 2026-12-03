@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -41,6 +41,14 @@ function databaseEnv() {
   return { DATABASE_BACKEND: postgresTest ? 'postgres' : 'sqlite', PG_SCHEMA: testSchema, DATABASE_PATH: join(dir, 'browser.sqlite') }
 }
 
+function verificationCode(email: string) {
+  const sent = readFileSync(join(dir, 'emails.jsonl'), 'utf8').trim().split('\n')
+    .map((line) => JSON.parse(line) as { email: string; code: string })
+    .findLast((message) => message.email === email)
+  if (!sent) throw new Error('Expected a verification email in the test outbox.')
+  return sent.code
+}
+
 async function startBackend() {
   backend = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
     env: {
@@ -49,13 +57,14 @@ async function startBackend() {
       WEB_PORT: webPort,
       ...databaseEnv(),
       NODE_ENV: 'test',
+      QA_EMAIL_OUTBOX: join(dir, 'emails.jsonl'),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error('API startup timed out')), 30000)
     backend!.stdout!.on('data', (chunk) => {
-      if (String(chunk).includes('quiz_arena_ready')) {
+      if (String(chunk).includes('byterival_ready')) {
         clearTimeout(timeout)
         resolve()
       }
@@ -221,7 +230,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
   try {
     await host.goto(origin)
     await expect(host.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible()
-    await expect(host.getByRole('link', { name: 'Auriqade', exact: true })).toBeVisible()
+    await expect(host.getByRole('link', { name: 'ByteRival', exact: true })).toBeVisible()
     await host.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
     await host.screenshot({ path: testInfo.outputPath('landing-dark.png') })
     await host.getByRole('combobox', { name: 'Appearance' }).selectOption('light')
@@ -689,10 +698,10 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await host.getByLabel('Question type').selectOption('code')
     const codeEditor = host.locator('.code-editor-panel')
     await codeEditor.getByLabel('Programming language').selectOption('HTML')
-    const literal = '<script>window.quizArenaInjected = true</script>\n<main>Quiz text</main>'
+    const literal = '<script>window.byteRivalInjected = true</script>\n<main>Quiz text</main>'
     await codeEditor.getByLabel('Programming code').fill(literal)
-    await expect(codeEditor.locator('.numbered-code')).toContainText('window.quizArenaInjected = true')
-    expect(await host.evaluate(() => 'quizArenaInjected' in window)).toBe(false)
+    await expect(codeEditor.locator('.numbered-code')).toContainText('window.byteRivalInjected = true')
+    expect(await host.evaluate(() => 'byteRivalInjected' in window)).toBe(false)
     await expect.poll(async () => (await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`))
       .questions[0]?.code).toBe(literal)
     const saved = await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`)
@@ -709,7 +718,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
       const started = host.waitForEvent('download')
       await host.getByRole('button', { name: 'Export ' + format, exact: true }).click()
       const exported = await started
-      expect(exported.suggestedFilename()).toBe('auriqade-questions.' + format.toLowerCase())
+      expect(exported.suggestedFilename()).toBe('byterival-questions.' + format.toLowerCase())
       const target = await write<{ id: string }>(teacher.request, '/quizzes', { ...sample, title: format + ' import', questions: [] })
       await host.goto(`${origin}/quizzes/${target.id}/edit`)
       await host.getByRole('button', { name: 'Import questions', exact: true }).click()
@@ -952,8 +961,23 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     await student.getByLabel('Last name').fill('Fictional')
     await student.getByLabel('Email address').fill('amina@fictional.invalid')
     await student.getByLabel('Password', { exact: true }).fill(password)
+    await student.getByLabel('Repeat password').fill(password + 'mismatch')
     await student.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(student.getByText('Passwords do not match.')).toBeVisible()
+    await student.getByLabel('Repeat password').fill(password)
+    await student.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(student.getByRole('heading', { name: 'Verify your email' })).toBeVisible()
+    const email = 'amina@fictional.invalid'
+    expect(await status(mobile, '/student/login', { email, password })).toBe(401)
+    const code = verificationCode(email)
+    expect(await status(guest, '/student/register/verify', { code })).toBe(400)
+    await student.getByLabel('Verification code').fill(code === '00000000' ? '11111111' : '00000000')
+    await student.getByRole('button', { name: 'Verify email', exact: true }).click()
+    await expect(student.getByText('The code is invalid or expired.', { exact: false })).toBeVisible()
+    await student.getByLabel('Verification code').fill(code)
+    await student.getByRole('button', { name: 'Verify email', exact: true }).click()
     await expect(student.getByRole('heading', { name: 'Amina Fictional' })).toBeVisible()
+    expect(await status(mobile, '/student/register/verify', { code })).toBe(400)
     await student.getByRole('combobox', { name: 'Appearance' }).selectOption('light')
     await shot(student, 'mobile-student-dashboard-light')
     await student.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
@@ -971,13 +995,15 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     await expect(lecturer.locator('li').filter({ hasText: 'Amina Fictional' })).toContainText('Verified account')
     await shot(lecturer, 'lecturer-verified-student-id')
     expect(await status(guest, '/student/register', { first_name: 'Boreal', last_name: 'Test',
-      email: 'boreal@fictional.invalid', password })).toBe(204)
+      email: 'boreal@fictional.invalid', password, confirmPassword: password })).toBe(202)
+    expect(await status(guest, '/student/register/verify', { code: verificationCode('boreal@fictional.invalid') })).toBe(204)
     const guestId = (await read<{ user: { id: string } }>(guest.request, '/student/auth')).user.id
     expect(await status(staff, '/student-accounts/' + boreal.id + '/verification', { accountId: guestId }, 'PUT')).toBe(204)
     expect(await status(staff, '/student-accounts/' + boreal.id + '/verification', { accountId: publicId }, 'PUT')).toBe(409)
     expect(await status(staff, '/student/register', {
-      first_name: 'Cedar', last_name: 'Ungrouped', email: 'cedar@fictional.invalid', password,
-    })).toBe(204)
+      first_name: 'Cedar', last_name: 'Ungrouped', email: 'cedar@fictional.invalid', password, confirmPassword: password,
+    })).toBe(202)
+    expect(await status(staff, '/student/register/verify', { code: verificationCode('cedar@fictional.invalid') })).toBe(204)
     expect(await read(staff.request, '/student/library')).toEqual([])
     expect(await status(staff, '/public-practice/' + quiz.id, { enabled: true }, 'PUT')).toBe(204)
     const publicQuiz = (await read<{ id: string; groupId: string; solo: boolean; multiplayer: boolean }[]>(staff.request, '/student/library'))[0]

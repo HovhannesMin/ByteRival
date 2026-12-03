@@ -227,6 +227,7 @@ button:disabled, .button[aria-disabled='true'] { box-shadow: none; }
   font-weight: 710;
   letter-spacing: -.075em;
   line-height: .97;
+  overflow-wrap: anywhere;
 }
 .aurora-intro h1 em { color: var(--purple); font-style: normal; }
 .aurora-intro-copy > p { max-width: 40ch; color: var(--ink-soft); font-size: clamp(16px, 1.4vw, 20px); }

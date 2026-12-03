@@ -4,7 +4,7 @@ import type { LoadMetrics } from './load-metrics'
 import { createStore, type DB } from './async-store'
 import { postgresMigration, postgresQuery, schemaName } from './postgres-sql'
 export type { DB } from './async-store'
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { randomBytes, randomUUID, createHash, scryptSync, timingSafeEqual } from 'node:crypto'
 
@@ -67,7 +67,8 @@ export async function openDatabase(path?: string, metrics?: LoadMetrics, migrate
       async close() { await pool.end() },
     })
   } else {
-    const filename = path || process.env.DATABASE_PATH || 'data/quizarena.sqlite'
+    const filename = path || process.env.DATABASE_PATH
+      || (existsSync('data/byterival.sqlite') || !existsSync('data/quizarena.sqlite') ? 'data/byterival.sqlite' : 'data/quizarena.sqlite')
     if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 })
     const connection = new DatabaseSync(filename)
     connection.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
@@ -87,7 +88,14 @@ export async function openDatabase(path?: string, metrics?: LoadMetrics, migrate
   if (!migrate) return db
   try {
     await db.transaction(async () => {
-      if (url) await db.exec(`CREATE SCHEMA IF NOT EXISTS "${schemaName(process.env.PG_SCHEMA || '')}"`)
+      if (url && process.env.NODE_ENV === 'production') {
+        const safe = await db.one<{ ready: number }>(`SELECT CASE WHEN current_database()='byterival'
+          AND current_schema()='byterival_app' AND to_regclass('byterival_app.games') IS NOT NULL
+          AND to_regclass('byterival_app.migrations') IS NOT NULL THEN 1 ELSE 0 END AS ready`)
+        if (!safe?.ready) throw new Error('Production database identity or classroom schema could not be verified.')
+        const baseline = await db.one('SELECT name FROM migrations WHERE name=?', '001_initial.sql')
+        if (!baseline) throw new Error('Production migration history could not be verified.')
+      } else if (url) await db.exec(`CREATE SCHEMA IF NOT EXISTS "${schemaName(process.env.PG_SCHEMA || '')}"`)
       await db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)')
       const directory = resolve('migrations')
       for (const file of readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()) {

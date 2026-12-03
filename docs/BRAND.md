@@ -1,6 +1,6 @@
-# Auriqade brand guidelines
+# ByteRival brand guidelines
 
-Auriqade combines **Aura**, **IQ**, and **Academy**. The wordmark reads **auriqade.** The primary line is **A New Dimension of Learning**. Brand copy also includes **Intelligence Through Education**, **Think Without Boundaries.**, and **Learn. Play. Code. Grow.**
+The ByteRival wordmark uses original vector lettering. The primary line is **Learn. Compete. Level Up.**
 
 ## Neural Network identity
 
@@ -36,4 +36,4 @@ Controls use 150 ms transitions, dialogs approximately 230 ms, and scene entranc
 | Characters | Existing original legacy vectors and MIT-licensed Microsoft Fluent PNGs. The files, IDs, and mappings are unchanged. The [existing provenance note](../public/assets/emoji/SOURCE.md) records the 44 selectable assets and reserved ID. |
 | Audio and lecturer uploads | Existing synthesized audio and privately stored lecturer media. Lecturer-provided assets retain their original ownership. |
 
-Originality is part of review. New assets use Auriqade geometry, local authoring and typography. External design screenshots, proprietary emoji packs and independent product artwork are excluded.
+Originality is part of review. New assets use ByteRival geometry, local authoring and typography. External design screenshots, proprietary emoji packs and independent product artwork are excluded.

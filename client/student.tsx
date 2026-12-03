@@ -31,6 +31,7 @@ export function StudentShell() {
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [verification, setVerification] = useState<{ previewCode?: string } | null>(null)
   const user = auth.data?.user
   const [navOpen, setNavOpen] = useState(false)
   const activating = location.pathname === '/student/activate'
@@ -39,6 +40,11 @@ export function StudentShell() {
   const livePin = pendingPin && /^\d{6}$/.test(pendingPin) ? pendingPin : null
   const liveQuery = livePin ? '?livePin=' + livePin : ''
   const invite = new URLSearchParams(location.hash.slice(1)).get('code') ?? ''
+  const verifying = registering && verification !== null
+  useEffect(() => {
+    setVerification(null)
+    setError('')
+  }, [location.pathname])
   useEffect(() => {
     if (!user) return
     document.documentElement.dataset.motion = user.reduceMotion ? 'reduced' : 'full'
@@ -48,7 +54,12 @@ export function StudentShell() {
     setBusy(true)
     setError('')
     try {
-      await api('/student/' + (activating ? 'activate' : registering ? 'register' : 'login'), 'POST', data)
+      if (registering && !verifying) {
+        if (data.password !== data.confirmPassword) throw new Error('Passwords do not match.')
+        setVerification(await api<{ previewCode?: string }>('/student/register', 'POST', data))
+        return
+      }
+      await api('/student/' + (activating ? 'activate' : verifying ? 'register/verify' : 'login'), 'POST', data)
       if (demo && location.pathname === '/student') navigate('/student/practice')
       if (livePin) navigate('/join?pin=' + livePin, { replace: true })
       else if (activating || registering) navigate('/student', { replace: true })
@@ -56,10 +67,10 @@ export function StudentShell() {
     } catch (error) { setError((error as Error).message) }
     finally { setBusy(false) }
   }
-  if (auth.error) return <Empty title={t('Auriqade could not connect')} description={auth.error}>
+  if (auth.error) return <Empty title={t('ByteRival could not connect')} description={auth.error}>
     <button className="button secondary" onClick={auth.refresh}>{t('Retry')}</button>
   </Empty>
-  if (!auth.data) return <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
+  if (!auth.data) return <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
   return <div className="universe">
     <a className="skip-link" href="#student-main">{t('Skip to content')}</a>
     <header className="universe-bar">
@@ -81,16 +92,22 @@ export function StudentShell() {
       </section>
       <section className="panel universe-auth">
         <GraduationCap size={30} />
-        <h2>{t(activating ? 'Activate student account' : registering ? 'Create your student account' : 'Student sign in')}</h2>
+        <h2>{t(activating ? 'Activate student account' : verifying ? 'Verify your email' : registering ? 'Create your student account' : 'Student sign in')}</h2>
         {activating && <p>{t('Use the one-time invitation from your lecturer to set your password.')}</p>}
         {!activating && !registering && import.meta.env.DEV && auth.data.preview && <button type="button" className="button secondary universe-demo"
           disabled={busy} onClick={() => void signIn({ email: demoStudent.email, password: demoStudent.password }, true)}>
           <Zap size={18} /> {t('Try as a demo student')}
         </button>}
-        <form className="form-stack" onSubmit={(event) => {
+        <form className="form-stack" key={verifying ? 'verify' : location.pathname} onSubmit={(event) => {
           event.preventDefault()
           void signIn(Object.fromEntries(new FormData(event.currentTarget)))
         }}>
+          {verifying ? <>
+            <p>{t('Enter the 8-digit code from your email. It expires in 15 minutes.')}</p>
+            {verification.previewCode && <p>{t('Local preview code')} <strong>{verification.previewCode}</strong></p>}
+            <label>{t('Verification code')}<input name="code" required autoFocus inputMode="numeric"
+              autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} /></label>
+          </> : <>
           {activating && <label>{t('Invitation code')}<input name="code" required defaultValue={invite} autoComplete="off" /></label>}
           {registering && <>
             <label>{t('First name')}<input name="first_name" autoComplete="given-name" maxLength={60} required /></label>
@@ -99,8 +116,13 @@ export function StudentShell() {
           <label>{t('Email address')}<input type="email" name="email" required autoComplete="username" /></label>
           <label>{t('Password')}<input type="password" name="password" required maxLength={128}
             minLength={activating || registering ? 12 : undefined} autoComplete={activating || registering ? 'new-password' : 'current-password'} /></label>
-          <Alert>{error}</Alert>
-          <button className="button primary" disabled={busy}>{t(activating ? 'Activate account' : registering ? 'Create account' : 'Sign in')}</button>
+          {registering && <label>{t('Repeat password')}<input type="password" name="confirmPassword" required
+            autoComplete="new-password" minLength={12} maxLength={128} /></label>}
+          </>}
+          <Alert>{t(error)}</Alert>
+          <button className="button primary" disabled={busy}>{t(activating ? 'Activate account' : verifying ? 'Verify email' : registering ? 'Create account' : 'Sign in')}</button>
+          {verifying && <button className="button secondary" type="button" disabled={busy}
+            onClick={() => { setVerification(null); setError('') }}>{t('Start again or request a new code')}</button>}
         </form>
         <div className="universe-tools">
           <Link to={(activating || registering ? '/student' : '/student/register') + liveQuery}>{t(activating || registering ? 'Student sign in' : 'Create a student account')}</Link>
@@ -133,7 +155,7 @@ export function StudentHomePage({ results = false }: { results?: boolean }) {
   const user = useStudent()
   const source = useResource<StudentHome>('/student/home')
   const data = source.data
-  if (!data) return source.error ? <Alert>{source.error}</Alert> : <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
+  if (!data) return source.error ? <Alert>{source.error}</Alert> : <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
   const hasClassroom = data.groups.length > 0 || data.officialCount > 0
   return <div className="universe-stack">
     {results ? <Header title={t('My Results')} /> : <>

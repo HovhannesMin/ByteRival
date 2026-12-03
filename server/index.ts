@@ -303,7 +303,7 @@ app.use(
           code: (error as NodeJS.ErrnoException).code,
         }),
       )
-      res.status(500).json({ error: 'Auriqade could not complete the request.' })
+      res.status(500).json({ error: 'ByteRival could not complete the request.' })
     }
   },
 )
@@ -330,7 +330,7 @@ timer.unref()
 server.listen(serverPort, process.env.BIND_HOST || (production ? '0.0.0.0' : '127.0.0.1'), () => {
   console.log(
     JSON.stringify({
-      event: 'quiz_arena_ready',
+      event: 'byterival_ready',
       dashboard: production ? process.env.PUBLIC_ORIGIN : `http://localhost:${webPort}`,
       joinOrigin: allowedJoin,
     }),

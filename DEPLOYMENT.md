@@ -1,17 +1,17 @@
-# Deploy Auriqade on Render Free
+# Deploy ByteRival on Render Free
 
-Auriqade runs as a single Node web service. It serves the React frontend, REST API, and Socket.IO from one HTTPS origin. Neon stores quiz history, scores, and uploaded images.
+ByteRival runs as a single Node web service. It serves the React frontend, REST API, and Socket.IO from one HTTPS origin. Neon stores quiz history, scores, and uploaded images.
 
-The live Free service is [Auriqade](https://auriqade.onrender.com), linked to `HovhannesMin/auriqade` on `main` with automatic deploys off. Use that service for future releases. The old QuizArena address forwards browser links to Auriqade. Follow the [release and rollback runbook](docs/PRODUCTION_RELEASE.md) for production changes.
+The live Free service is [ByteRival](https://byterival.onrender.com), linked to `HovhannesMin/ByteRival` on `main` with automatic deploys off. Use that service for future releases. The legacy Auriqade and QuizArena addresses forward browser links to ByteRival. Follow the [release and rollback runbook](docs/PRODUCTION_RELEASE.md) for production changes.
 
 ## Prepare the database and lecturer login
 
-The existing Neon project contains the `auriqade` database and the `quizarena_app` schema. The SQLite snapshot was imported and verified against the source. Use the **direct** Neon connection string for the `auriqade` database. In the Neon dashboard, select the existing project's production branch, choose database `auriqade`, and turn off connection pooling in the Connect dialog. Copy the URL directly to Render's environment settings.
+The existing Neon project contains the `byterival` database and the `byterival_app` schema. The SQLite snapshot was imported and verified against the source. Use the **direct** Neon connection string for the `byterival` database. In the Neon dashboard, select the existing project's production branch, choose database `byterival`, and turn off connection pooling in the Connect dialog. Copy the URL directly to Render's environment settings.
 
 The snapshot contains a demo lecturer. Create a regular lecturer against the imported schema before using the public site. Run this from your local checkout, which loads the private connection from `.env.local`:
 
 ```sh
-DATABASE_BACKEND=postgres PG_SCHEMA=quizarena_app npm run lecturer:create -- you@example.com "Your Name"
+DATABASE_BACKEND=postgres PG_SCHEMA=byterival_app npm run lecturer:create -- you@example.com "Your Name"
 ```
 
 Save the generated password privately. The new lecturer gets a separate workspace. Imported demo data remains under the demo owner, and demo login is disabled in production.
@@ -24,7 +24,7 @@ Register or sign in at [Render](https://dashboard.render.com/). Select **New →
 
 | Render field | Value |
 | --- | --- |
-| Name | `auriqade`, or an available variant |
+| Name | `byterival`, or an available variant |
 | Runtime | Node |
 | Region | Ohio, near the existing Neon database |
 | Instance type | Free |
@@ -41,12 +41,16 @@ Under **Environment Variables**, enter:
 | `NODE_VERSION` | `24.22.1` |
 | `NODE_ENV` | `production` |
 | `DATABASE_BACKEND` | `postgres` |
-| `DATABASE_URL_UNPOOLED` | The private **direct** Neon URL for `auriqade` |
-| `PG_SCHEMA` | `quizarena_app` |
+| `DATABASE_URL_UNPOOLED` | The private **direct** Neon URL for `byterival` |
+| `PG_SCHEMA` | `byterival_app` |
+| `BREVO_API_KEY` | Private Brevo transactional API key |
+| `VERIFICATION_EMAIL_FROM` | Verified sender address with Brevo |
 
 As an alternative to the manual form, use **New → Blueprint** and select the repository. The included `render.yaml` prompts for the Neon URL and schema.
 
-Render supplies `PORT` and the HTTPS origin through `RENDER_EXTERNAL_URL`. Auriqade binds to `0.0.0.0`, applies required schema migrations, and starts serving traffic. Set `PUBLIC_ORIGIN` only if using a custom HTTPS domain, with no trailing slash.
+Render supplies `PORT` and the HTTPS origin through `RENDER_EXTERNAL_URL`. ByteRival binds to `0.0.0.0`, applies required schema migrations, and starts serving traffic. Set `PUBLIC_ORIGIN` only if using a custom HTTPS domain, with no trailing slash.
+
+New student accounts require email verification. Configure both email variables in Render before inviting students to register. Existing users keep access when delivery is unavailable. Render Free supports sending through the [Brevo HTTPS API](https://developers.brevo.com/reference/send-transac-email).
 
 ## Open and verify the public URL
 
@@ -58,13 +62,13 @@ Use a separate service and Neon branch to qualify classroom capacity. The fixtur
 
 ## Local development and recovery
 
-`npm run dev` uses SQLite by default. To use the imported Neon database locally, run `DATABASE_BACKEND=postgres PG_SCHEMA=quizarena_app npm run dev`. End active games before switching which database you use for a real class.
+`npm run dev` uses SQLite by default. To use the imported Neon database locally, run `DATABASE_BACKEND=postgres PG_SCHEMA=byterival_app npm run dev`. End active games before switching which database you use for a real class.
 
 Keep the verified SQLite backup. To import a different verified SQLite snapshot, use a fresh dedicated schema and the imported application's direct database URL in your ignored environment file:
 
 ```sh
 DATABASE_PATH=backups/your-verified-snapshot.sqlite \
-PG_SCHEMA=quizarena_new_import \
+PG_SCHEMA=byterival_new_import \
 CONFIRM_NEON_IMPORT=yes npm run db:transfer-neon
 ```
 

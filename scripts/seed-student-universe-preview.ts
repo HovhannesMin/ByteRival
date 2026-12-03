@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { DatabaseSync, backup } from 'node:sqlite'
 import { openDatabase, passwordHash } from '../server/db'
 import { setPracticePermission, setPublicPracticePermission } from '../server/practice'
 import type { Question } from '../shared/model'
@@ -5,6 +7,11 @@ import type { Question } from '../shared/model'
 import { demoStudent, studentPreviewDatabase as file } from '../shared/student-preview'
 if (process.env.NODE_ENV !== 'development' || process.env.DATABASE_BACKEND !== 'sqlite' || process.env.DATABASE_PATH !== file)
   throw new Error('Student Universe fixtures require the named local SQLite preview.')
+const legacyPreview = 'data/auriqade-student-universe-preview.sqlite'
+if (!existsSync(file) && existsSync(legacyPreview)) {
+  const legacy = new DatabaseSync(legacyPreview, { readOnly: true })
+  try { await backup(legacy, file) } finally { legacy.close() }
+}
 const db = await openDatabase(file)
 try {
   const owner = 'demo-lecturer'
@@ -34,6 +41,8 @@ try {
       await setPracticePermission(db, owner, quiz, group, true, true)
     }
     await setPublicPracticePermission(db, owner, quiz, true)
+    await db.run("UPDATE student_accounts SET email=?,password=? WHERE student_id=? AND email='student@auriqade.local'",
+      demoStudent.email, passwordHash(demoStudent.password), demoStudent.id)
     if (!await db.one('SELECT id FROM students WHERE id=?', demoStudent.id)) {
       await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)',
         demoStudent.id, owner, 'Aurora', 'Demo', 'Aurora Demo', 8, demoStudent.id, 0, Date.now())

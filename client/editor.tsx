@@ -802,7 +802,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
           <FileUp size={16} /> {t('Import questions')}
         </button>
         <button className="button secondary" type="button" onClick={() =>
-          saveFile('auriqade-questions.json', JSON.stringify(form.questions, null, 2), 'application/json')}>
+          saveFile('byterival-questions.json', JSON.stringify(form.questions, null, 2), 'application/json')}>
           {t('Export JSON')}
         </button>
         <button className="button secondary" type="button" onClick={() => {
@@ -821,7 +821,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
             correct: question.answers.flatMap((answer, index) => answer.correct ? [index + 1] : []).join('|'),
             explanation: question.explanation,
           }))
-          saveFile('auriqade-questions.csv', Papa.unparse(rows, { escapeFormulae: true }))
+          saveFile('byterival-questions.csv', Papa.unparse(rows, { escapeFormulae: true }))
         }}>{t('Export CSV')}</button>
 
         {!editable && <Badge>{t('Archived')}</Badge>}

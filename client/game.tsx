@@ -66,7 +66,7 @@ function useRoom(room: string, role: 'host' | 'student') {
     socket.on('disconnect', () => setConnection('lost'))
     socket.on('connect_error', (error: Error) => {
       setConnection('lost')
-      setError(error.message === 'xhr poll error' ? 'Reconnecting to Auriqade…' : error.message)
+      setError(error.message === 'xhr poll error' ? 'Reconnecting to ByteRival…' : error.message)
     })
     socket.on('room:error', (error: string) => setError(error))
     socket.on('room:state', (value: GameState) => {

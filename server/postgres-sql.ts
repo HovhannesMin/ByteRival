@@ -1,4 +1,4 @@
-// Translate only the SQLite-specific constructs present in QuizArena's static
+// Translate only the SQLite-specific constructs present in ByteRival's static
 // queries. Values remain bound parameters, never interpolated into SQL.
 export function postgresQuery(sql: string) {
   let index = 0

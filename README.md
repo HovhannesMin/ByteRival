@@ -1,8 +1,8 @@
-# Auriqade
+# ByteRival
 
-Auriqade runs private classroom quizzes with separate courses, group rosters, historical reports, and cumulative ranked standings. It is an independent lecturer workspace. Course names and links point to their official Academy pages.
+ByteRival runs private classroom quizzes with separate courses, group rosters, historical reports, and cumulative ranked standings. It is an independent lecturer workspace. Course names and links point to their official Academy pages.
 
-Use the [Auriqade local review](AURIQADE_LOCAL.md), [brand guidelines](docs/BRAND.md), and [controlled release runbook](docs/PRODUCTION_RELEASE.md) for this release.
+Use the [local Student Universe guide](docs/STUDENT_UNIVERSE.md), [brand guidelines](docs/BRAND.md), and [release runbook](docs/PRODUCTION_RELEASE.md) for this release.
 
 ## Start on your Mac
 
@@ -17,7 +17,7 @@ npm run dev
 
 The lecturer dashboard is at [localhost:5173](http://localhost:5173/) and students join at [localhost:5173/join](http://localhost:5173/join) on the host Mac. Vite prints a **Network** URL for students on the same Wi-Fi. During class, share the host lobby’s QR code or join link. Keep the terminal running.
 
-The seed command is optional. The demo account is `lecturer@quizarena.local` with password `QuizArena-Demo-2026!`. Sign in with these credentials to open the demo workspace. The demo contains 12 groups, 144 fictional students, six published ten-question quizzes, three drafts and 25 completed ranked sessions.
+The seed command is optional. The demo account is `lecturer@byterival.local` with password `ByteRival-Demo-2026!`. Sign in with these credentials to open the demo workspace. The demo contains 12 groups, 144 fictional students, six published ten-question quizzes, three drafts and 25 completed ranked sessions.
 
 To issue credentials for a lecturer, run this command from the project directory:
 
@@ -69,17 +69,19 @@ With the app running, use SQLite’s online backup API to create a consistent ba
 
 ```sh
 mkdir -p data/backups
-sqlite3 data/quizarena.sqlite ".backup 'data/backups/quizarena-$(date +%F-%H%M%S).sqlite'"
+sqlite3 data/byterival.sqlite ".backup 'data/backups/quizarena-$(date +%F-%H%M%S).sqlite'"
 sqlite3 data/backups/YOUR_BACKUP.sqlite 'PRAGMA integrity_check;'
 ```
 
-To restore, stop the server, then copy the verified backup to a new filename such as `data/quizarena-restored.sqlite`. Set `DATABASE_PATH=data/quizarena-restored.sqlite` in `.env`, migrate and restart. Keeping a new filename avoids reusing stale WAL sidecars and preserves the old database. Backups contain rosters, historical answers and uploaded images. Store them as private data.
+To restore, stop the server, then copy the verified backup to a new filename such as `data/byterival-restored.sqlite`. Set `DATABASE_PATH=data/byterival-restored.sqlite` in `.env`, migrate and restart. Keeping a new filename avoids reusing stale WAL sidecars and preserves the old database. Backups contain rosters, historical answers and uploaded images. Store them as private data.
 
 See [architecture](ARCHITECTURE.md), [requirements](PROJECT_SPEC.md), [verification status](PROGRESS.md), and [deployment](DEPLOYMENT.md).
 
 ## PostgreSQL and Render
 
-Local `npm run dev` uses SQLite by default. Production requires PostgreSQL and a dedicated `PG_SCHEMA`. See [DEPLOYMENT.md](DEPLOYMENT.md) for the Neon connection, account provisioning, and Render Free settings.
+Local `npm run dev` uses SQLite by default. Production requires PostgreSQL and the `byterival_app` schema in database `byterival`. See [DEPLOYMENT.md](DEPLOYMENT.md) for the Neon connection, account provisioning, and Render Free settings.
+
+Self-registration requires a matching password confirmation and an email code. The isolated local preview shows the code directly.
 
 ## V1.1 preview
 

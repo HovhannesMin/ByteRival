@@ -5,7 +5,7 @@ export function allowedRoomRequest(req: Pick<IncomingMessage, 'headers' | 'metho
   const origin = req.headers.origin
   if (origin) return validOrigin(origin, req.headers.host)
 
-  const transport = new URL(req.url ?? '/', 'http://quizarena.invalid').searchParams.get('transport')
+  const transport = new URL(req.url ?? '/', 'http://byterival.invalid').searchParams.get('transport')
   if (req.method !== 'GET' || transport !== 'polling') return false
 
   // Browsers omit fetch metadata on ordinary HTTP LAN addresses. Development

@@ -1,6 +1,15 @@
-# Auriqade progress
+# ByteRival progress
 
-Updated 2026-12-01.
+Updated 2026-12-03.
+
+## ByteRival release
+
+- Rebranded the app, bilingual navigation, vector artwork, application icons, metadata, QR and shared-link origin, package name, and local preview.
+- Added student password confirmation and browser-bound email verification. Migration 014 adds expiring pending registrations. Production delivery requires a verified Brevo sender.
+- Preserved both original database backends, existing account and game identities, legacy student invitation links, and historical score records.
+- Passed the 33-test suite and all three browser workflows on both SQLite and isolated PostgreSQL. The isolated 50-student run completed 500 answers with no failed requests or unexpected disconnects and 20 ms p95 acknowledgment latency.
+- Verified a private production backup and its independent local restore before testing migrations 011–014. All original application columns matched after the migration rehearsal. See the [release and recovery runbook](docs/PRODUCTION_RELEASE.md).
+
 
 ## Student registration, Live Host formats and motion
 

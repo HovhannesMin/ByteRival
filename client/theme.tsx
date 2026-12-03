@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { Contrast } from 'lucide-react'
 import { useTranslation } from './i18n'
 
-const key = 'auriqade.theme'
+const key = 'byterival.theme'
+const legacyKey = 'auriqade.theme'
 const scheme = matchMedia('(prefers-color-scheme: dark)')
 type ThemeChoice = 'system' | 'light' | 'dark'
 const listeners = new Set<() => void>()
@@ -31,7 +32,7 @@ function apply(value: ThemeChoice) {
   for (const listener of listeners) listener()
 }
 function selectTheme(value: ThemeChoice) {
-  try { localStorage.setItem(key, value) } catch { /* The active tab can still change appearance. */ }
+  try { localStorage.setItem(key, value); localStorage.removeItem(legacyKey) } catch { /* The active tab can still change appearance. */ }
   apply(value)
 }
 function subscribe(listener: () => void) {

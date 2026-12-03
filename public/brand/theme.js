@@ -1,6 +1,6 @@
 (() => {
   let choice
-  try { choice = localStorage.getItem('auriqade.theme') } catch { /* Use the system preference. */ }
+  try { choice = localStorage.getItem('byterival.theme') ?? localStorage.getItem('auriqade.theme') } catch { /* Use the system preference. */ }
   if (choice !== 'light' && choice !== 'dark') choice = 'system'
   const theme = choice === 'system'
     ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')

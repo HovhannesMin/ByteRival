@@ -1,5 +1,6 @@
 import express, { type Response } from 'express'
 import { rateLimit } from 'express-rate-limit'
+import { parseCookie, stringifySetCookie } from 'cookie'
 import { z } from 'zod'
 import { gameIdSchema, identifiers, textField } from '../shared/model'
 import { practiceModes } from '../shared/practice'
@@ -11,11 +12,18 @@ import {
   activateStudent, changeStudentPassword, publicStudent, requireStudentSession,
   studentCookie, studentLogin, studentSession, studentToken, type StudentAccount,
 } from './student-auth'
-import { registerLearner } from './learner-registration'
+import { beginLearnerRegistration, registrationAge, verifyLearnerRegistration } from './learner-registration'
 import { privateBoard, studentHome } from './student-portal'
 
 const email = z.email().max(200).transform((value) => value.toLowerCase())
 const password = z.string().min(12).max(128)
+const registrationCookieName = 'byterival_registration'
+function registrationCookie(res: Response, value: string, maxAge: number) {
+  res.append('Set-Cookie', stringifySetCookie({
+    name: registrationCookieName, value, httpOnly: true, sameSite: 'strict',
+    secure: process.env.NODE_ENV === 'production', path: '/api/student/register', maxAge,
+  }))
+}
 export function studentRouter(db: DB, practice: Practice, notify: (room: string) => void) {
   const api = express.Router()
   const access = limit(150, 60_000, 'Too many attempts. Try again in a minute.')
@@ -33,9 +41,23 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
         && process.env.DATABASE_PATH === studentPreviewDatabase,
     })
   })
-  api.post('/register', limit(35, 60 * 60_000, 'Too many registration attempts.'), attempt('email'), async (req, res) => {
-    const input = body(z.object({ first_name: textField(60), last_name: textField(60), email, password }).strict(), req.body)
-    studentCookie(res, await registerLearner(db, input), true)
+  api.post('/register', limit(120, 60 * 60_000, 'Too many registration attempts.'), rateLimit({
+    windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator: (req) => hash(String(req.body?.email ?? '').slice(0, 200).toLowerCase()),
+    message: { error: 'Too many registration attempts.' },
+  }), async (req, res) => {
+    const input = body(z.object({
+      first_name: textField(60), last_name: textField(60), email, password, confirmPassword: password,
+    }).strict().refine((data) => data.password === data.confirmPassword, 'Passwords do not match.'), req.body)
+    const { raw, previewCode } = await beginLearnerRegistration(db, input)
+    registrationCookie(res, raw, registrationAge / 1000)
+    res.set('Cache-Control', 'no-store').status(202).json({ previewCode })
+  })
+  api.post('/register/verify', limit(180, 60_000, 'Too many verification attempts.'), async (req, res) => {
+    const { code } = body(z.object({ code: z.string().regex(/^\d{8}$/) }).strict(), req.body)
+    const raw = parseCookie(req.headers.cookie ?? '')[registrationCookieName]
+    studentCookie(res, await verifyLearnerRegistration(db, raw, code), true)
+    registrationCookie(res, '', 0)
     res.sendStatus(204)
   })
   api.post('/activate', access, attempt('code'), async (req, res) => {

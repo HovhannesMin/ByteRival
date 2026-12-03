@@ -56,7 +56,7 @@ function App() {
     <BrowserRouter>
       <Suspense
         fallback={
-          <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
+          <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
         }
       >
         <Routes>

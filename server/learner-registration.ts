@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { hash, id, Problem, required, token, type DB } from './db'
 import { digestStudentPassword, newStudentSession } from './student-auth'
+import { sendVerificationEmail } from './verification-email'
 
 export const learnerOwner = 'auriqade-independent-learners'
 export const publicPracticeGroup = 'auriqade-public-practice'
@@ -15,20 +16,58 @@ export async function provisionPublicPractice(db: DB) {
     publicPracticeGroup, publicPracticeCourse, 'Independent practice', '#6d48ec')
 }
 
-export async function registerLearner(db: DB, input: { first_name: string; last_name: string; email: string; password: string }) {
+export const registrationAge = 15 * 60_000
+const existingAccount = 'This email already has a student account. Sign in to continue.'
+const invalidCode = 'The code is invalid or expired. Request a new code if needed.'
+
+type Registration = { first_name: string; last_name: string; email: string; password: string }
+export async function beginLearnerRegistration(db: DB, input: Registration) {
+  if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', input.email))
+    throw new Problem(409, existingAccount)
+  const raw = token()
+  const challenge = hash(raw)
+  const code = String(randomInt(100_000_000)).padStart(8, '0')
   const password = await digestStudentPassword(input.password)
-  return db.transaction(async () => {
-    if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', input.email))
-      throw new Problem(409, 'This email already has a student account. Sign in to continue.')
+  const expires = Date.now() + registrationAge
+  await db.run('DELETE FROM student_pending_registrations WHERE expires<=?', Date.now())
+  await db.run(`INSERT INTO student_pending_registrations(email,first_name,last_name,password,challenge,code,expires)
+    VALUES (?,?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET
+      first_name=excluded.first_name,last_name=excluded.last_name,password=excluded.password,
+      challenge=excluded.challenge,code=excluded.code,expires=excluded.expires,attempts=5`,
+    input.email, input.first_name, input.last_name, password, challenge, hash(raw + ':' + code), expires)
+  try {
+    return { raw, previewCode: await sendVerificationEmail(input.email, code) }
+  } catch (error) {
+    await db.run('DELETE FROM student_pending_registrations WHERE challenge=?', challenge)
+    throw error
+  }
+}
+
+export async function verifyLearnerRegistration(db: DB, raw: string | undefined, code: string) {
+  if (!raw || !/^[A-Za-z0-9_-]{43}$/.test(raw)) throw new Problem(400, invalidCode)
+  const challenge = hash(raw)
+  const result = await db.transaction(async () => {
+    const attempt = await db.run(`UPDATE student_pending_registrations
+      SET attempts=attempts-1 WHERE challenge=? AND expires>? AND attempts>0`, challenge, Date.now())
+    if (!attempt.changes) return
+    const input = await db.one<Registration>(
+      'SELECT first_name,last_name,email,password FROM student_pending_registrations WHERE challenge=? AND code=?',
+      challenge, hash(raw + ':' + code))
+    if (!input) return
+    await db.run('DELETE FROM student_pending_registrations WHERE challenge=?', challenge)
+    if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', input.email)) return null
     await provisionPublicPractice(db)
     const account = id()
     const name = input.first_name + ' ' + input.last_name
     await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)',
       account, learnerOwner, input.first_name, input.last_name, name, randomInt(20), hash(token()), 0, Date.now())
     await db.run('INSERT INTO student_accounts(student_id,email,password,created) VALUES (?,?,?,?)',
-      account, input.email, password, Date.now())
+      account, input.email, input.password, Date.now())
     return newStudentSession(db, account)
   })
+  if (result === null) throw new Problem(409, existingAccount)
+  if (!result) throw new Problem(400, invalidCode)
+  return result
 }
 
 export async function linkLearner(db: DB, owner: string, student: string, account: string) {

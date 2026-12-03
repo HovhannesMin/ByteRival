@@ -1,10 +1,10 @@
 # Architecture
 
-Auriqade is a modular Node and Express application. Vite builds a split React client, Socket.IO carries room state, and the async storage layer supports local SQLite and production PostgreSQL. The development proxy keeps the API, media and sockets on the same browser origin. A production process serves the prebuilt client alongside the API.
+ByteRival is a modular Node and Express application. Vite builds a split React client, Socket.IO carries room state, and the async storage layer supports local SQLite and production PostgreSQL. The development proxy keeps the API, media and sockets on the same browser origin. A production process serves the prebuilt client alongside the API.
 
 ## Aurora Experience
 
-The Auriqade UI uses bundled brand vectors, themed role-based surfaces and a shared CSS palette. A small same-origin startup script applies the system or saved browser preference before rendering. The interface theme is independent of the six persisted room themes. Existing lecturer audio and motion preferences, room palettes, character mappings, QR paths and session identities remain compatible. The rebrand uses the existing data adapters without a migration. The fictional review launcher explicitly uses its own SQLite file.
+The ByteRival UI uses bundled brand vectors, themed role-based surfaces and a shared CSS palette. A small same-origin startup script applies the system or saved browser preference before rendering. The interface theme is independent of the six persisted room themes. Existing lecturer audio and motion preferences, room palettes, character mappings, QR paths and session identities remain compatible. The rebrand renames the existing production database and schema in place. Startup checks their identities and the existing migration history before applying updates. The fictional review launcher explicitly uses its own SQLite file.
 
 
 ## Authority and identity
@@ -38,6 +38,8 @@ The production path, SQLite backup and restore procedures, and the PostgreSQL po
 
 ## Student Universe
 
+New self-registrations require a password confirmation and an eight-digit email code. Pending registrations use migration 014 and expire after 15 minutes or five failed attempts. A browser-bound HttpOnly cookie and hashed challenge protect fulfillment. PostgreSQL and SQLite serialize code consumption and account creation in one transaction. Existing student accounts and previously issued lecturer invitations retain their established flows.
+
 Students self-register for a stable account ID under an independent learner workspace. The workspace cannot sign into the lecturer interface. Lecturer verification adds an owner-scoped link to an existing roster row. Game admission resolves a signed-in account through the active group membership and preserves the roster ID in the official participant record. Existing accounts linked directly to a roster remain valid. Hashed expiring invitations, salted password digests, hashed sessions and role-specific cookies protect activation, reset, and the student API. Both REST and the practice Socket.IO namespace validate room membership and the granted quiz snapshot. Socket notifications prompt clients to fetch an authorized view. The room host sees the same question and reveal data as participants.
 
 Migration `011_student_universe.sql` adds `student_accounts`, `student_activations`, `student_sessions`, `practice_permissions`, `practice_rooms`, `practice_players`, `practice_answers`, `practice_results` and `student_import_identities`. Indexes cover session lookup and expiry, group permissions, active PINs, room timing, student practice history and import identities. The result and answer keys include the participant and room. Migration `012_student_universe_operations.sql` adds an official-rematch link and an optional calendar month on revocable group shares. Migration `013_student_registration_and_live_modes.sql` adds `student_account_links`, `public_practice_permissions`, and classically defaulted game-format and admission settings. Public solo use requires an explicit published permission and is independent of enrollment.
@@ -48,7 +50,7 @@ See the [verified behaviors and runbook](docs/STUDENT_UNIVERSE.md) and [duplicat
 
 ## Functional and topic references
 
-The PIN lobby, host controls and podium flow drew on Kahoot’s public support material. The six course categories and their links come from the Academy course pages. Auriqade includes original local course covers, branding, avatar art and synthesized sounds. [Kahoot live hosting](https://support.kahoot.com/hc/en-us/articles/360039422694-How-to-host-a-live-kahoot), [Kahoot live game tips](https://support.kahoot.com/hc/en-us/articles/360039900153-Tips-for-hosting-a-live-game), [Picsart Academy AI Modern Software Developer](https://picsartacademy.am/en/courses/modern-ai-software-developer)
+The PIN lobby, host controls and podium flow drew on Kahoot’s public support material. The six course categories and their links come from the Academy course pages. ByteRival includes original local course covers, branding, avatar art and synthesized sounds. [Kahoot live hosting](https://support.kahoot.com/hc/en-us/articles/360039422694-How-to-host-a-live-kahoot), [Kahoot live game tips](https://support.kahoot.com/hc/en-us/articles/360039900153-Tips-for-hosting-a-live-game), [Picsart Academy AI Modern Software Developer](https://picsartacademy.am/en/courses/modern-ai-software-developer)
 
 ## V1.1 classroom experience
 

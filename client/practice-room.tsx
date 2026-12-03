@@ -86,7 +86,7 @@ function Room({ room }: { room: string }) {
   if (stateError) return <Empty title={t('Practice room unavailable')} description={stateError}>
     <Link className="button secondary" to="/student/practice">{t('Practice Arena')}</Link>
   </Empty>
-  if (!state) return <BrandLoading>{t('Loading Auriqade…')}</BrandLoading>
+  if (!state) return <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
   const link = state.pin ? new URL('/student/join?pin=' + state.pin, state.joinOrigin ?? window.location.origin).href : ''
   return <div className={'universe-stack universe-room mode-' + state.mode}>
     <div className="universe-tools"><Link to="/student/practice">{t('Practice Arena')}</Link><span>·</span><span>{state.group}</span>

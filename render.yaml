@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: auriqade
+    name: byterival
     runtime: node
     plan: free
     region: ohio
@@ -18,4 +18,8 @@ services:
       - key: DATABASE_URL_UNPOOLED
         sync: false
       - key: PG_SCHEMA
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: VERIFICATION_EMAIL_FROM
         sync: false

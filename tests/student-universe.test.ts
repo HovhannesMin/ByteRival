@@ -70,7 +70,7 @@ async function migrateLegacy() {
 }
 const open = () => pgMode ? openDatabase() : openDatabase(sqlitePath())
 beforeEach(async () => {
-  folder = mkdtempSync(join(tmpdir(), 'auriqade-universe-test-'))
+  folder = mkdtempSync(join(tmpdir(), 'byterival-universe-test-'))
   schema = 'qa_universe_' + randomUUID().replaceAll('-', '')
   if (pgMode) {
     process.env.DATABASE_BACKEND = 'postgres'
@@ -116,7 +116,7 @@ afterEach(async () => {
 describe('Student Universe', () => {
   it('keeps the previous schema rows intact, gates account claiming, and invalidates old sessions on assisted reset', async () => {
     expect(await db.one('SELECT first_name,last_name,created FROM students WHERE id=?','old')).toEqual({ first_name: 'Ani', last_name: 'Example', created: 123456 })
-    expect(await db.all('SELECT name FROM migrations')).toHaveLength(13)
+    expect(await db.all('SELECT name FROM migrations')).toHaveLength(14)
     expect((await leaderboard(db, 'legacy-group')).map(({ id, score, rank }) => ({ id, score, rank })))
       .toEqual([{ id: 'old', score: 1000, rank: 1 }])
     expect(await db.one("SELECT selected,points FROM answers WHERE game_id='legacy-room'")).toEqual({selected:'[]',points:1000})

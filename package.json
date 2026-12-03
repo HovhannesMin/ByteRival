@@ -1,5 +1,5 @@
 {
-  "name": "auriqade",
+  "name": "byterival",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "preview:student-universe": "bash scripts/preview-student-universe.sh",
     "test:load:student-universe": "bash scripts/load-student-universe.sh",
     "students:duplicates": "node --import tsx scripts/student-duplicates.ts",
-    "preview:auriqade": "bash scripts/preview-auriqade.sh",
+    "preview:byterival": "bash scripts/preview-byterival.sh",
     "preview:v13": "bash scripts/preview-v13.sh",
     "db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/migrate.ts",
     "db:transfer-neon": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/transfer-to-postgres.ts",

@@ -9,7 +9,7 @@ umask 077
 QA_DUPLICATE_SQLITE_FILE=/absolute/path/to/isolated.sqlite npm run students:duplicates -- report OWNER_ID /private/path/duplicate-report.json
 ```
 
-For an approved PostgreSQL investigation, omit `QA_DUPLICATE_SQLITE_FILE`, supply the direct `DATABASE_URL_UNPOOLED` privately, and set `PG_SCHEMA=quizarena_app`. The target report must be new and outside the checkout. It lists opaque IDs, group memberships, activity references, and creation times. Treat it as private. A shared normalized name is a review candidate. Obtain independent evidence before calling a record redundant. An unrelated account, independent membership, classroom participant or linked participant, external identifier, or activation protects the record.
+For an approved PostgreSQL investigation, omit `QA_DUPLICATE_SQLITE_FILE`, supply the direct `DATABASE_URL_UNPOOLED` privately, and set `PG_SCHEMA=byterival_app`. The target report must be new and outside the checkout. It lists opaque IDs, group memberships, activity references, and creation times. Treat it as private. A shared normalized name is a review candidate. Obtain independent evidence before calling a record redundant. An unrelated account, independent membership, classroom participant or linked participant, external identifier, or activation protects the record.
 
 ## Approved exact-ID cleanup
 
