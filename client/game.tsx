@@ -342,13 +342,16 @@ function GameAnswers({
   const { t } = useTranslation()
   const q = state.question
   if (!q) return null
+  const graded = Boolean(state.reveal && !state.reveal.skipped && q.type !== 'poll')
   return (
     <div className="answers game-answers">
       {q.answers.map((a) => {
         const i = a.canonicalIndex
         const confirmed = state.me?.selected?.includes(a.id)
-        const chosen = Boolean(confirmed || selected.includes(a.id))
-        const correct = state.reveal?.correct.includes(a.id)
+        const chosen = Boolean(confirmed || (!graded && selected.includes(a.id)))
+        const correct = graded && Boolean(state.reveal?.correct.includes(a.id))
+        const wrong = Boolean(!host && graded && confirmed && !correct)
+        const result = host ? undefined : correct ? 'correct' : wrong ? 'incorrect' : undefined
         const count = state.reveal?.counts[a.id]
         const totalVotes = state.submitted
         const fraction = totalVotes ? (count ?? 0) / totalVotes : 0
@@ -363,12 +366,14 @@ function GameAnswers({
             {a.image && <QuizMedia src={a.image} alt={a.imageAlt || (a.text ? '' : t('Answer illustration'))} caption={a.caption} />}
             {correct && (
               <span className="answer-indicator">
-                <Check size={19} /> {t('Correct')}
+                <Check size={19} aria-hidden="true" />
+                {t(host ? 'Correct' : confirmed ? 'Your answer · Correct' : 'Correct answer')}
               </span>
             )}
             {chosen && !correct && (
               <span className="answer-indicator">
-                <Check size={19} /> {confirmed ? t('Submitted') : t('Selected')}
+                {wrong ? <X size={19} aria-hidden="true" /> : <Check size={19} aria-hidden="true" />}
+                {t(wrong ? 'Your answer · Incorrect' : confirmed ? 'Submitted' : 'Selected')}
               </span>
             )}
             {count !== undefined && !state.reveal?.skipped && (
@@ -380,9 +385,9 @@ function GameAnswers({
             )}
           </>
         )
-        const theme = `answer-card answer-${i} ${correct ? 'answer-correct' : ''} ${chosen ? 'answer-selected' : ''} ${state.reveal && q.type !== 'poll' && !correct && !state.reveal.skipped ? 'answer-dim' : ''}`
+        const theme = `answer-card answer-${i} ${correct ? 'answer-correct' : ''} ${chosen ? 'answer-selected' : ''} ${graded && !correct && !wrong ? 'answer-dim' : ''}`
         return host || state.phase !== 'QUESTION_ACTIVE' || state.me?.selected ? (
-          <div className={theme} key={a.id}>
+          <div className={theme} data-answer-result={result} key={a.id}>
             {content}
           </div>
         ) : (
@@ -596,7 +601,7 @@ function QuestionScene({
         </aside>
       )}
       {reveal && !poll && !state.reveal?.skipped && !host && (
-        <div className={`game-feedback ${state.me?.correct ? 'positive' : ''}`}>
+        <div className={`game-feedback ${state.me?.correct ? 'positive' : state.me?.selected ? 'negative' : ''}`} role="status">
           {state.me && <Avatar value={state.me.avatar} size={34} reaction={state.me.correct ? 'correct' : 'retry'} />}
           {state.me?.correct ? (
             <>
@@ -604,7 +609,7 @@ function QuestionScene({
               {number(state.me.latest ?? 0)} {t('points')}
             </>
           ) : state.me?.selected ? (
-            t('Answer revealed. Keep going!')
+            <><X size={19} aria-hidden="true" /> {t('Your answer was incorrect.')}</>
           ) : (
             t('Time’s up. Keep going!')
           )}

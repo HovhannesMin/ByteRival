@@ -1261,7 +1261,27 @@ test('lecturer chooses how points and ranking work while student authorization s
         const sent = await Promise.all([client, companion].map((socket, player) =>
           socket.timeout(4000).emitWithAck('room:answer', { question: question.id, selected: [player === Number(index > 0) ? 'right' : 'wrong'] })))
         expect(sent).toEqual([{ ok: true }, { ok: true }])
+        const checkReveal = mode === 'accuracy' && index === 1
+        if (checkReveal) {
+          await phone.getByRole('combobox', { name: 'Appearance' }).selectOption('dark')
+          await expect(phone.getByRole('status').filter({ hasText: 'Answer locked' })).toBeVisible()
+          await expect(phone.locator('[data-answer-result]')).toHaveCount(0)
+        }
         await write(staff.request, '/games/' + room + '/action', { action: 'reveal' })
+        if (checkReveal) {
+          const wrong = phone.locator('[data-answer-result="incorrect"]')
+          const correct = phone.locator('[data-answer-result="correct"]')
+          await expect(wrong).toContainText('Wrong choice')
+          await expect(wrong).toContainText('Your answer · Incorrect')
+          await expect(wrong.locator('.answer-indicator svg.lucide-x')).toBeVisible()
+          await expect(correct).toContainText('Right choice')
+          await expect(correct).toContainText('Correct answer')
+          await expect(peer.locator('[data-answer-result="correct"]')).toContainText('Your answer · Correct')
+          await expect(phone.getByRole('status').filter({ hasText: 'Your answer was incorrect.' })).toBeVisible()
+          await expect(host.locator('[data-answer-result]')).toHaveCount(0)
+          await expectNoOverflow(phone)
+          await phone.locator('.question-scene').screenshot({ path: testInfo.outputPath('answer-reveal-mobile.png'), animations: 'disabled' })
+        }
         await write(staff.request, '/games/' + room + '/action', { action: 'next' })
         await expect(host.locator('.round-board .ranking-mode-badge')).toHaveText(label)
         if (index === questions.length - 1) {

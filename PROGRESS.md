@@ -2,6 +2,10 @@
 
 Updated 2026-12-03.
 
+## Student answer reveal
+
+- The student view marks a submitted incorrect option with an X and the correct options with checkmarks after reveal. The cards retain their original option symbols. The feedback copy and labels support Armenian and English.
+
 ## Configurable classroom ranking
 
 - Added Accuracy First by default for new quizzes and a Classic game override at hosting. Accuracy First now awards 1,000 points for each correct eligible answer. Speed Based keeps the existing per-question scoring settings.
