@@ -1,6 +1,11 @@
 # ByteRival progress
 
-Updated 2026-12-03.
+Updated 2026-12-04.
+
+## Quiz publication and access
+
+- The editor saves drafts separately from approved quiz content. The animated publication dialog manages Official Classroom, solo practice, student rooms and guest access with English and Armenian labels. Quiz Library links back to those settings.
+- Additive migration 017 freezes the approved version for classroom and practice use. The pre-release Neon backup matched all 37 tables on isolated restore. The migration rehearsal preserved the existing rows and access. See the [publication and release guide](docs/QUIZ_PUBLICATION.md).
 
 ## Neural Digital Arena production release
 

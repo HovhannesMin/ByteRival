@@ -147,6 +147,13 @@ async function joinByNicknameInArmenian(page: Page, pin: string, nickname: strin
   await expect(page.getByRole('heading', { name: 'Սպասում ենք դասախոսին' })).toBeVisible()
   await expectNoOverflow(page)
 }
+async function confirmPublish(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Publish quiz' })
+  await dialog.getByRole('button', { name: 'Publish quiz', exact: true }).click()
+  await expect(dialog.getByRole('status')).toContainText('Quiz published successfully!')
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+}
 async function expectNoOverflow(page: Page) {
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
@@ -340,7 +347,8 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
     const quizId = host.url().match(/\/quizzes\/([^/]+)\/edit/)![1]
     await host.getByRole('button', { name: 'Publish quiz' }).click()
-    await expect(host.getByRole('alert')).toContainText('needs a prompt')
+    await expect(host.getByRole('dialog').getByRole('alert')).toContainText('needs a prompt')
+    await host.getByRole('button', { name: 'Go to question 1' }).click()
     await host.getByLabel('Question text').fill(questionText)
     await host.getByText('Question media and explanation', { exact: true }).click()
     await host.getByRole('button', { name: /^Question image/ }).setInputFiles({
@@ -365,6 +373,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
       })
       .toBe('Արդյո՞ք 2 + 2 = 4։')
     await host.getByRole('button', { name: 'Publish quiz' }).click()
+    await confirmPublish(host)
     await expect(host.getByText('Published · 2 questions')).toBeVisible()
     const mediaUrl = (await read<{ questions: Question[] }>(teacher.request, `/quizzes/${quizId}`)).questions[0].image!
     expect(mediaUrl).toMatch(/^\/media\//)
@@ -747,6 +756,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
       })))
     }
     await write(teacher.request, `/quizzes/${quizId}`, { ...saved, questions: [poll] }, 'PUT')
+    await write(teacher.request, `/quizzes/${quizId}/publish`, { published: true }, 'PATCH')
     const rankingsBeforePoll = await read<Leader[]>(teacher.request, `/groups/${groupId}/leaderboard`)
     const pollRoom = await write<{ id: string; pin: string }>(teacher.request, '/games', { assignment_id: replayAssignment.id, monitoring: 'off' })
     await host.goto(`${origin}/host/${pollRoom.id}`)
@@ -816,6 +826,7 @@ test('interactive gameplay, private fair play, bank and analytics', async ({ bro
     const saved = await read<{ questions: Question[] }>(staff.request, '/quizzes/' + quizId)
     expect(saved.questions.every((q) => q.source?.revision === 1)).toBe(true)
     await host.getByRole('button', { name: 'Publish quiz' }).click()
+    await confirmPublish(host)
     await expect(host.getByText('Published · 3 questions')).toBeVisible()
     const assignment = await write<{ id: string }>(staff.request, '/quizzes/' + quizId + '/assign', { group_id: group.id })
     const room = await write<{ id: string; pin: string }>(staff.request, '/games', {
@@ -1764,4 +1775,209 @@ test('Neural Digital Arena keeps join input, motion and room admission in sync',
   } finally {
     await Promise.all([staff.close(), desktopContext.close(), phone.close()])
   }
+})
+
+
+test('publishes a frozen quiz and manages classroom, student and guest access atomically', async ({ browser }, testInfo) => {
+  const staff = await browser.newContext()
+  const student = await browser.newContext()
+  const outsider = await browser.newContext()
+  const otherStaff = await browser.newContext()
+  const guest = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const host = await staff.newPage()
+  const visitor = await guest.newPage()
+  const practice = await student.newPage()
+  const status = async (context: BrowserContext, path: string, data: unknown, method = 'POST') =>
+    (await context.request.fetch(origin + '/api' + path, { method, headers, data })).status()
+  const screenshot = (name: string) => host.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' })
+  try {
+    await write(staff.request, '/login', { email: 'teacher@test.invalid', password: lecturerPassword })
+    const [course, otherCourse] = (await read<Dashboard>(staff.request, '/dashboard')).courses
+    const otherLecturer = execFileSync(process.execPath,
+      ['--import', 'tsx', 'server/create-lecturer.ts', 'other-publisher@test.invalid', 'Other Publisher'],
+      { env: { ...process.env, ...databaseEnv() }, encoding: 'utf8' })
+    await write(otherStaff.request, '/login', { email: 'other-publisher@test.invalid',
+      password: /^Password +([^\s]+)$/m.exec(otherLecturer)?.[1] })
+    const group = await write<{ id: string }>(staff.request, '/groups', { course_id: course.id, name: 'Publication Group', color: '#6356b7' })
+    const other = await write<{ id: string }>(staff.request, '/groups', { course_id: otherCourse.id, name: 'Other Publication Group', color: '#6356b7' })
+    for (const [i, context] of [student, outsider].entries()) {
+      const learner = await write<{ id: string }>(staff.request, '/students', { group_id: i ? other.id : group.id, first_name: 'Fictional', last_name: 'Publisher ' + i })
+      const invite = await write<{ code: string }>(staff.request, '/student-accounts/' + learner.id + '/invitation', {})
+      expect(await status(context, '/student/activate', { code: invite.code, email: 'publication-' + i + '@fixture.invalid', password: 'Fictional-Student-Password-42' })).toBe(204)
+    }
+    const makeQuiz = (title: string, questions: Question[]) => write<{ id: string }>(staff.request, '/quizzes',
+      { title, description: 'Fictional publication fixture', course_id: course.id, questions })
+    const csv = await makeQuiz('CSV publication fixture', [])
+    await host.goto('/quizzes/' + csv.id + '/edit')
+    await host.getByRole('button', { name: 'Import questions', exact: true }).click()
+    await host.getByLabel('Questions file').setInputFiles({ name: 'fixture.csv', mimeType: 'text/csv',
+      buffer: Buffer.from('question,type,seconds,points,answer_1,answer_2,correct\nWhich number is larger?,single,30,1000,Two,One,1\nChoose a theme,poll,30,0,Light,Dark,\n') })
+    await host.getByRole('dialog').getByRole('button', { name: 'Import questions' }).click()
+    await host.getByRole('button', { name: 'Publish quiz' }).click()
+    await confirmPublish(host)
+    const csvPublication = await read<import('../shared/model').Quiz>(staff.request, '/quizzes/' + csv.id)
+    expect(csvPublication.questions.map((q) => q.type)).toEqual(['single','poll'])
+    expect(csvPublication.publication).toMatchObject({ guest:false, official:true })
+
+    const original: Question = { id: 'publish-choice', text: 'Original version prompt', type: 'single',
+      seconds: 40, points: 1000, mode: 'accuracy', shuffle: false, code: '', explanation: '',
+      answers: [{ id: 'one', correct: true, text: 'One' }, { id: 'two', correct: false, text: 'Two' }] }
+    const title = 'Publication access fixture'
+    const record = await makeQuiz(title,[original])
+    const route = '/quizzes/' + record.id
+    const settings = { official:true, guest:true, registeredSolo:false, groups:[{ group:group.id, solo:true, private:true }] }
+    const readQuiz = () => read<import('../shared/model').Quiz>(staff.request, route)
+    await write(guest.request,'/guest/session',{})
+    expect((await read<GuestCatalog>(guest.request,'/guest/library')).quizzes.some((q) => q.id === record.id)).toBe(false)
+    await host.goto(route + '/edit')
+    await host.getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await readQuiz()).status).toBe('draft')
+    expect(await status(outsider, route+'/publish', { published:true, access:settings },'PATCH')).toBe(401)
+    expect(await status(otherStaff, route+'/publish', { published:true, access:settings },'PATCH')).toBe(404)
+    expect(await status(staff, route+'/publish', { published:true, access:{...settings, groups:[{ group:other.id, solo:true, private:true }]} },'PATCH')).toBe(422)
+    const bad = { ...original, answers:original.answers.map((answer) => ({ ...answer, correct:false })) }
+    const invalid = await staff.request.patch(origin + '/api' + route + '/publish', { headers, data:{
+      published:true, quiz:{ ...await readQuiz(), questions:[bad] }, access:settings,
+    } })
+    expect(invalid.status()).toBe(422)
+    expect(await invalid.json()).toMatchObject({ error:'Question 1 needs one correct answer.' })
+    const foreignMedia = structuredClone(original)
+    foreignMedia.image = '/media/5dc0a79a-8730-48c0-aaa7-4ab20fd2de2b'
+    expect(await status(staff, route+'/publish', { published:true, quiz:{ ...await readQuiz(), questions:[foreignMedia] }, access:settings },'PATCH')).toBe(422)
+    expect((await readQuiz()).status).toBe('draft')
+    await write(staff.request,route,{ ...await readQuiz(), questions:[bad] },'PUT')
+    await host.reload()
+    await host.getByRole('button', { name:'Publish quiz' }).click()
+    const invalidDialog = host.getByRole('dialog', { name:'Publish quiz' })
+    await expect(invalidDialog.getByRole('alert')).toHaveText(/Question 1 needs one correct answer/)
+    await expect(invalidDialog.getByRole('button',{ name:'Publish quiz', exact:true })).toBeDisabled()
+    await screenshot('publication-validation')
+    await invalidDialog.getByRole('button',{ name:'Go to question 1' }).click()
+    await expect(invalidDialog).toHaveCount(0)
+    await write(staff.request,route,{ ...await readQuiz(), questions:[original] },'PUT')
+    await host.reload()
+
+    await host.getByRole('combobox', { name:'Appearance' }).selectOption('dark')
+    await host.getByRole('button', {name:'Publish quiz'}).click()
+    const dialog = host.getByRole('dialog', { name:'Publish quiz' })
+    await expect(dialog.getByRole('switch',{ name:'Public Guest Access'})).not.toBeChecked()
+    await dialog.getByRole('switch',{ name:'Student Solo Practice'}).check()
+    await dialog.getByRole('switch',{ name:'Student Private Rooms'}).check()
+    for (const field of await dialog.getByRole('checkbox',{name:'Publication Group',exact:true}).all()) await field.check()
+    await dialog.getByRole('switch',{ name:'Public Guest Access'}).check()
+    await expect(dialog.getByText('Anyone will be able to access and practice this quiz without creating an account.')).toBeVisible()
+    await screenshot('publication-aurora-dialog')
+    await host.route('**/api' + route + '/publish', (request) => request.fulfill({ status:503, json:{ error:'Publication temporarily unavailable.' } }), { times:1 })
+    await dialog.getByRole('button',{name:'Publish quiz',exact:true}).click()
+    await expect(dialog.getByRole('alert')).toHaveText('Publication temporarily unavailable.')
+    await expect(dialog.getByRole('switch',{ name:'Public Guest Access'})).toBeChecked()
+    expect((await readQuiz()).status).toBe('draft')
+    let calls = 0
+    const capture = (request: import('@playwright/test').Request) => {
+      if (request.method() === 'PATCH' && request.url().endsWith('/api' + route + '/publish')) calls++
+    }
+    host.on('request', capture)
+    await dialog.getByRole('button', { name:'Publish quiz', exact:true }).click()
+    await expect(dialog.getByRole('status')).toContainText('Quiz published successfully!')
+    await screenshot('publication-success')
+    await dialog.getByRole('button', { name:'Done', exact:true }).click()
+    await expect(dialog).toHaveCount(0)
+    host.off('request', capture)
+    expect(calls).toBe(1)
+    const published = await readQuiz()
+    expect(published.status).toBe('published')
+    expect(published.publication).toMatchObject(settings)
+    const version = published.publication!.version
+    const repeat = await Promise.all([1,2].map(() => write<import('../shared/publication').PublicationResult>(
+      staff.request,route+'/publish',{ published:true,access:settings },'PATCH')))
+    expect(repeat.map((result) => result.publication.version)).toEqual([version,version])
+    await host.reload()
+    await expect(host.getByText('Published · 1 questions')).toBeVisible()
+    expect((await readQuiz()).publication?.version).toBe(version)
+    await host.goto('/quizzes')
+    const card = host.locator('.quiz-card').filter({ hasText:title })
+    await expect(card.getByText('Public Guest Access')).toBeVisible()
+    await card.getByRole('link',{ name:'Publication settings' }).click()
+    await expect(dialog.getByRole('switch',{name:'Public Guest Access'})).toBeChecked()
+    await host.setViewportSize({width:390,height:844})
+    await expectNoOverflow(host)
+    await dialog.screenshot({path:testInfo.outputPath('publication-mobile-dialog.png')})
+    await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
+    await expect(dialog).toBeHidden()
+    await host.getByRole('combobox',{name:'Appearance'}).selectOption('light')
+    await host.getByRole('combobox',{name:'Language'}).selectOption('hy')
+    await host.getByRole('button',{name:'Հրապարակել վիկտորինան',exact:true}).click()
+    await expect(host.getByRole('dialog').getByRole('switch',{name:'Հանրային հասանելիություն հյուրերին'})).toBeChecked()
+    await expectNoOverflow(host)
+    await host.getByRole('dialog').screenshot({path:testInfo.outputPath('publication-mobile-armenian-light.png'), animations:'disabled'})
+    await expect(host.getByRole('dialog').getByRole('button',{name:'Չեղարկել',exact:true})).toBeVisible()
+    const mobilePublic = host.getByRole('dialog').getByRole('switch',{name:'Հանրային հասանելիություն հյուրերին'})
+    await mobilePublic.scrollIntoViewIfNeeded()
+    await host.getByRole('dialog').screenshot({path:testInfo.outputPath('publication-mobile-armenian-controls.png'), animations:'disabled'})
+    await host.keyboard.press('Escape')
+
+    await visitor.goto('/guest/library')
+    await visitor.getByRole('link',{ name:new RegExp(title) }).click()
+    await visitor.getByRole('button',{name:'Start solo quiz'}).click()
+    await visitor.getByRole('button',{name:'One',exact:true}).click()
+    await visitor.getByRole('button',{name:'See results'}).click()
+    await expect(visitor.getByRole('heading',{name:'Practice complete'})).toBeVisible()
+    await visitor.screenshot({path:testInfo.outputPath('publication-guest-result.png')})
+    const list = await read<import('../shared/practice').PracticeQuiz[]>(student.request,'/student/library')
+    expect(list.find((q) => q.id === record.id)).toMatchObject({ solo:true,multiplayer:true })
+    expect((await read<import('../shared/practice').PracticeQuiz[]>(outsider.request,'/student/library')).some((q) => q.id === record.id)).toBe(false)
+    await practice.goto('/student/practice')
+    await expect(practice.getByRole('heading',{name:title})).toBeVisible()
+    await practice.screenshot({path:testInfo.outputPath('publication-student-library.png')})
+    expect(await status(outsider,'/student/practice',{ quiz:record.id,group:group.id,mode:'classic',kind:'private' })).toBe(404)
+    const privateRoom = await write<{id:string}>(student.request,'/student/practice',{ quiz:record.id,group:group.id,mode:'classic',kind:'private' })
+    expect(privateRoom.id).toBeTruthy()
+    const studentRoom = await write<{id:string}>(student.request,'/student/practice',{ quiz:record.id,group:group.id,mode:'classic',kind:'solo' })
+    const studentPath = '/student/practice/' + studentRoom.id
+    expect(await status(student,studentPath+'/action',{ action:'start',index:-1 })).toBe(204)
+    expect(await status(student,studentPath+'/answer',{ question:original.id,selected:['one'] })).toBe(204)
+    expect(await status(student,studentPath+'/action',{ action:'next',index:0 })).toBe(204)
+    expect((await read<import('../shared/practice').PracticeState>(student.request,studentPath)).phase).toBe('completed')
+    expect(await read(staff.request,'/groups/'+group.id+'/leaderboard')).toEqual([])
+
+    const changed = { ...published, questions:[{ ...original,text:'Updated draft prompt' }] }
+    await write(staff.request,route,changed,'PUT')
+    expect((await readQuiz()).publication).toMatchObject({ version,pending:true,guest:true })
+    const frozen = await write<GuestState>(guest.request,'/guest/solo',{ quiz:record.id,mode:'classic' })
+    expect(frozen.question?.text).toBe(original.text)
+    const assignment = await write<{id:string}>(staff.request,route+'/assign',{group_id:group.id})
+    const classroom = await write<{id:string;pin:string}>(staff.request,'/games',{ assignment_id:assignment.id,ranked:true })
+    const authorized = await write<{id:string}>(student.request,'/join',{ pin:classroom.pin,useAccount:true })
+    expect(authorized.id).toBe(classroom.id)
+    const player = await observeSocket(student,classroom.id)
+    try {
+      const connected = new Promise<void>((resolve,reject) => { player.once('connect',resolve); player.once('connect_error',reject) })
+      player.connect()
+      await connected
+      await practice.goto('/play/'+classroom.id)
+      await expect(practice.getByRole('heading',{name:'Waiting for the lecturer'})).toBeVisible()
+      await write(staff.request,'/games/'+classroom.id+'/action',{ action:'start' })
+      await expect(practice.getByRole('heading',{name:original.text})).toBeVisible()
+      expect(await player.timeout(4500).emitWithAck('room:answer',{question:original.id,selected:['one']})).toEqual({ok:true})
+      await write(staff.request,'/games/'+classroom.id+'/action',{ action:'finish' })
+    } finally { player.close() }
+    const board = await read<Leader[]>(staff.request,'/groups/'+group.id+'/leaderboard')
+    expect(board[0]).toMatchObject({score:1000,played:1})
+
+    const revoked = { official:false, guest:false, registeredSolo:false, groups:[] }
+    await write(staff.request,route+'/publish',{published:true,access:revoked},'PATCH')
+    const next = await readQuiz()
+    expect(next.publication?.version).not.toBe(version)
+    expect(next.publication).toMatchObject({ ...revoked,pending:false })
+    expect((await read<GuestCatalog>(guest.request,'/guest/library')).quizzes.some((q) => q.id === record.id)).toBe(false)
+    expect(await status(guest,'/guest/solo',{quiz:record.id,mode:'classic'})).toBe(404)
+    expect(await status(student,'/student/practice',{quiz:record.id,group:group.id,kind:'solo',mode:'classic'})).toBe(404)
+    expect(await status(staff,'/games',{assignment_id:assignment.id,ranked:true})).toBe(403)
+    await write(staff.request,route+'/publish',{published:false},'PATCH')
+    expect((await readQuiz()).status).toBe('draft')
+    expect(await status(staff,'/games',{assignment_id:assignment.id,ranked:true})).toBe(409)
+    await write(staff.request,route+'/archive',{ archived:true },'PATCH')
+    expect(await status(staff,route+'/publish',{published:true,access:settings},'PATCH')).toBe(409)
+    expect(await read(staff.request,'/groups/'+group.id+'/leaderboard')).toEqual(board)
+  } finally { await Promise.all([staff.close(),student.close(),guest.close(),outsider.close(),otherStaff.close()]) }
 })

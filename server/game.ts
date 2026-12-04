@@ -15,6 +15,7 @@ import { roomBatch, type Outcome } from './room-batch'
 import { type ArenaTheme } from '../shared/arena-style'
 import { lightningTimes, type PracticeMode } from '../shared/practice'
 import { selectPracticeQuestions } from './practice'
+import { freezeQuizVersion, publicationJoins, publishedCourse, publishedQuestions, publishedRanking, publishedTitle } from './quiz-publication'
 import { publicQuestion, playerQuestion } from './answer-order'
 import { buildAchievements } from './achievements'
 import { questionForRanking, rankSession } from './ranking'
@@ -125,10 +126,11 @@ export class GameEngine {
     options: { mode?: PracticeMode; lightningSeconds?: number; accountOnly?: boolean; rankingMode?: RankingMode } = {}) {
     return (await this.db.transaction(async () => {
       const quiz = required(
-        (await this.db.one<{ id: string; title: string; questions: string; status: string; ranking_mode: RankingMode }>(
-          `SELECT q.id,q.title,q.questions,q.status,q.ranking_mode
-        FROM assignments a JOIN quizzes q ON q.id=a.quiz_id JOIN groups g ON g.id=a.group_id
-        JOIN courses c ON c.id=g.course_id JOIN courses qc ON qc.id=q.course_id
+        (await this.db.one<{ id: string; title: string; questions: string; status: string; ranking_mode: RankingMode; official: number }>(
+          `SELECT q.id,${publishedTitle} AS title,${publishedQuestions} AS questions,q.status,
+          ${publishedRanking} AS ranking_mode,COALESCE(pub.official,1) AS official
+        FROM assignments a JOIN quizzes q ON q.id=a.quiz_id ${publicationJoins} JOIN groups g ON g.id=a.group_id
+        JOIN courses c ON c.id=g.course_id JOIN courses qc ON qc.id=${publishedCourse}
         WHERE a.id=? AND q.owner=? AND c.owner=? AND g.archived=0 AND c.archived=0 AND qc.archived=0`,
           assignment,
           owner,
@@ -136,6 +138,7 @@ export class GameEngine {
         )),
       )
       if (quiz.status !== 'published') throw new Problem(409, 'Publish the quiz before hosting.')
+      if (ranked && !quiz.official) throw new Problem(403, 'Official Classroom access is disabled for this quiz.')
       const mode = options.mode ?? 'classic'
       if (mode !== 'classic' && options.rankingMode === 'accuracy')
         throw new Problem(422, 'Ranking mode is configurable in Classic games.')
@@ -152,22 +155,7 @@ export class GameEngine {
       if (options.accountOnly && guests) throw new Problem(422, 'Verified-account rooms cannot admit guests.')
       if (ranked && guests) throw new Problem(422, 'Guest access is available in practice rooms.')
       const now = this.clock()
-      const version = (await this.db.one<{ id: string }>(
-        'SELECT id FROM quiz_versions WHERE quiz_id=? AND title=? AND questions=?',
-        quiz.id,
-        quiz.title,
-        frozen,
-      ))
-      const versionId = version?.id ?? id()
-      if (!version)
-        await this.db.run(
-          'INSERT INTO quiz_versions VALUES (?,?,?,?,?)',
-          versionId,
-          quiz.id,
-          quiz.title,
-          frozen,
-          now,
-        )
+      const versionId = await freezeQuizVersion(this.db, { id: quiz.id, title: quiz.title, questions: frozen }, now)
       await this.db.run(
         `UPDATE games SET phase='CANCELLED',deadline=NULL,updated=? WHERE completed IS NULL
         AND phase!='CANCELLED' AND updated<=?`,

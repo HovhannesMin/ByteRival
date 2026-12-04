@@ -170,6 +170,7 @@ export type Assignment = {
   status: QuizStatus
 }
 export type Quiz = QuizInput & {
+  publication?: import('./publication').PublicationInfo
   rankingMode: RankingMode
   id: string
   status: QuizStatus

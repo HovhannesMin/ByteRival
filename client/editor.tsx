@@ -35,9 +35,10 @@ import {
   type Question,
   type Quiz,
   type QuizInput,
-  type QuizStatus,
 } from '../shared/model'
 import { api, date, saveFile, uid } from './api'
+import type { PublicationAccess, PublicationResult } from '../shared/publication'
+import { PublicationBadges, PublishDialog } from './quiz-publication'
 import { useResource, useWorkspace } from './state'
 import { Alert, Badge, CourseArt, Empty, Header, Modal, QuestionCode, QuizMedia, UploadInput } from './ui'
 
@@ -216,6 +217,8 @@ export function QuizLibrary() {
                   <p>
                     {t('Edited')} {date(q.updated)} · {q.completed} {t('completed')}
                   </p>
+                  {q.status === 'published' && <PublicationBadges access={q.publication} />}
+                  {q.status === 'published' && q.publication?.pending && <p>{t('Draft changes await publication.')}</p>}
                   <div className="quiz-actions">
                     <Link
                       className="button secondary"
@@ -229,6 +232,10 @@ export function QuizLibrary() {
                     >
                       {t('Preview')}
                     </button>
+                    {q.status !== 'archived' && <Link className="button secondary"
+                      to={`/quizzes/${q.id}/edit?publish=1${group ? '&group=' + encodeURIComponent(group) : ''}`}>
+                      {t('Publication settings')}
+                    </Link>}
                     {q.status === 'published' && (
                       <button
                         className="button primary"
@@ -315,7 +322,7 @@ export function AssignQuiz({
   defaultGroup,
   close,
 }: {
-  quiz: Pick<Quiz, 'id' | 'title' | 'course_id'> & { rankingMode?: RankingMode }
+  quiz: Pick<Quiz, 'id' | 'title' | 'course_id' | 'publication'> & { rankingMode?: RankingMode }
   mode: 'assign' | 'host'
   defaultGroup?: string | null
   close: () => void
@@ -334,7 +341,9 @@ export function AssignQuiz({
       '',
   )
   const [selection, setSelection] = useState('default')
-  const [practice, setPractice] = useState(false)
+  const official = (assignments.data?.publication ?? quiz.publication)?.official ?? true
+  const [practice, setPractice] = useState(!official)
+  const unranked = practice || !official
   const [allowGuests, setAllowGuests] = useState(false)
   const [gameMode, setGameMode] = useState<PracticeMode>('classic')
   const [rankingOverride, setRankingOverride] = useState<RankingMode>()
@@ -364,8 +373,8 @@ export function AssignQuiz({
       if (mode === 'host') {
         const result = await api<{ id: string }>('/games', 'POST', {
           assignment_id: assignment.id,
-          ranked: !practice,
-          guests: practice && allowGuests && !accountOnly,
+          ranked: !unranked,
+          guests: unranked && allowGuests && !accountOnly,
           arenaTheme: selectedTheme,
           monitoring, fullscreenMonitoring, gameMode, lightningSeconds, accountOnly,
           rankingMode: gameMode === 'classic' ? rankingOverride : undefined,
@@ -397,7 +406,7 @@ export function AssignQuiz({
               {practiceModes.map((value) => <option value={value} key={value}>{t(modeName[value])}</option>)}
             </select></label>
             {gameMode === 'classic' ? <RankingModeSelector
-              value={rankingOverride ?? assignments.data?.rankingMode ?? quiz.rankingMode ?? 'speed'}
+              value={rankingOverride ?? assignments.data?.publication?.rankingMode ?? quiz.rankingMode ?? 'speed'}
               onChange={setRankingOverride} />
               : <p className="subtle">{t('This format keeps its existing ranking rules.')}</p>}
             {gameMode === 'lightning' && <label>{t('Seconds per question')}<select value={lightningSeconds} onChange={(event) => setLightningSeconds(Number(event.target.value))}>
@@ -466,20 +475,20 @@ export function AssignQuiz({
               <label>
                 {t('Room mode')}
                 <select
-                  value={practice ? 'practice' : 'ranked'}
+                  value={unranked ? 'practice' : 'ranked'}
                   onChange={(e) => { setPractice(e.target.value === 'practice'); setAllowGuests(false) }}
                 >
-                  <option value="ranked">{t('Ranked · counts toward group standings')}</option>
+                  <option value="ranked" disabled={!official}>{t('Ranked · counts toward group standings')}</option>
                   <option value="practice">{t('Practice · standings stay unchanged')}</option>
                 </select>
               </label>
-              {practice && !accountOnly && <label className="checkbox-label">
+              {unranked && !accountOnly && <label className="checkbox-label">
                 <input type="checkbox" checked={allowGuests} onChange={(event) => setAllowGuests(event.target.checked)} />
                 {t('Allow guests with the PIN or QR link')}
               </label>}
               <p className="subtle">
                 {t(
-                  practice
+                  unranked
                     ? 'Nickname players appear in the results for this game.'
                     : 'Verified student results count toward group standings.',
                 )}
@@ -678,10 +687,14 @@ function Editor({ quiz }: { quiz: Quiz }) {
   }))
   const [selected, setSelected] = useState(0)
   const [status, setStatus] = useState(quiz.status)
+  const [publication, setPublication] = useState(quiz.publication)
   const [sync, setSync] = useState('Saved')
   const [error, setError] = useState('')
-  const [panel, setPanel] = useState<'preview' | 'assign' | 'host' | 'import' | 'details' | null>(null)
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  const [panel, setPanel] = useState<'preview' | 'assign' | 'host' | 'import' | 'details' | 'publish' | null>(
+    params.get('publish') === '1' && quiz.status !== 'archived' ? 'publish' : null,
+  )
+  const [hostAfter, setHostAfter] = useState(false)
   const { data, refresh } = useWorkspace()
   const saved = useRef(JSON.stringify(form))
   const queue = useRef<Promise<unknown>>(Promise.resolve())
@@ -695,9 +708,10 @@ function Editor({ quiz }: { quiz: Quiz }) {
       .then(async () => {
         if (payload === saved.current) return
         setSync('Saving…')
-        const result = await api<{ status: QuizStatus }>(`/quizzes/${quiz.id}`, 'PUT', input)
+        const result = await api<PublicationResult>(`/quizzes/${quiz.id}`, 'PUT', input)
         saved.current = payload
         setStatus(result.status)
+        setPublication(result.publication)
         setSync('Saved')
       })
     queue.current = pending
@@ -706,7 +720,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
   const saveRef = useRef(write)
   saveRef.current = write
   useEffect(() => {
-    if (!editable || JSON.stringify(form) === saved.current || !form.title.trim()) return
+    if (!editable || panel === 'publish' || JSON.stringify(form) === saved.current || !form.title.trim()) return
     const timer = setTimeout(() => {
       void saveRef.current(form).catch((error) => {
         setSync('Unsaved')
@@ -714,7 +728,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
       })
     }, 650)
     return () => clearTimeout(timer)
-  }, [editable, form])
+  }, [editable, form, panel])
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (JSON.stringify(form) !== saved.current) {
@@ -745,22 +759,43 @@ function Editor({ quiz }: { quiz: Quiz }) {
     setForm({ ...form, questions: next })
     setSelected(to)
   }
-  async function manual(action: 'save' | 'publish' | 'host' | 'assign') {
+  function openPublish(host = false) {
     setError('')
+    setHostAfter(host)
+    setPanel('publish')
+  }
+  function closePublication(host = false) {
+    setPanel(host ? 'host' : null)
+    if (params.has('publish')) {
+      const next = new URLSearchParams(params)
+      next.delete('publish')
+      setParams(next, { replace: true })
+    }
+  }
+  async function confirmPublication(access: PublicationAccess | null) {
+    await queue.current.catch(() => {})
+    const result = await api<PublicationResult>(`/quizzes/${quiz.id}/publish`, 'PATCH',
+      access ? { published: true, quiz: form, access } : { published: false })
+    setStatus(result.status)
+    setPublication(result.publication)
+    if (access) {
+      saved.current = JSON.stringify(form)
+      setSync('Saved')
+    }
+    refresh()
+    return result
+  }
+  async function manual(action: 'save' | 'host' | 'assign') {
+    setError('')
+    if (action === 'host') {
+      if (status === 'published') setPanel('host')
+      else openPublish(true)
+      return
+    }
     try {
-      if (!form.title.trim()) throw new Error(t('Give the quiz a title.'))
-      if (action === 'publish' || action === 'host') {
-        const invalid = quizIssue(form)
-        if (invalid) throw new Error(invalid)
-      }
+      if (!form.title.trim()) throw new Error('Give the quiz a title.')
       await write(form)
-      if (action === 'publish' || action === 'host') {
-        const result = await api<{ status: QuizStatus }>(`/quizzes/${quiz.id}/publish`, 'PATCH', {
-          published: true,
-        })
-        setStatus(result.status)
-      }
-      if (action === 'host' || action === 'assign') setPanel(action)
+      if (action === 'assign') setPanel(action)
       refresh()
     } catch (error) {
       setError((error as Error).message)
@@ -796,7 +831,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
               {t('Preview')}
             </button>
             {editable && (
-              <button className="button secondary" onClick={() => void manual('publish')}>
+              <button className="button secondary" onClick={() => openPublish()}>
                 {t('Publish quiz')}
               </button>
             )}
@@ -809,6 +844,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
         }
       />
       <Alert>{error}</Alert>
+      {status === 'published' && publication?.pending && <p className="subtle" role="status">{t('Draft changes await publication.')}</p>}
       <div className="editor-toolbar">
         <button className="button secondary" disabled={!editable} onClick={() => setPanel('details')}>
           {t('Quiz details')}
@@ -1154,11 +1190,19 @@ function Editor({ quiz }: { quiz: Quiz }) {
           </div>
         )}
       </div>
+      {panel === 'publish' && <PublishDialog quiz={form} status={status} publication={publication} groups={data.groups}
+        write={confirmPublication} close={closePublication} hostAfter={hostAfter} goToQuestion={(index) => {
+          setSelected(index)
+          closePublication()
+          requestAnimationFrame(() => document.querySelector<HTMLElement>(`.question-rail li:nth-child(${index + 1}) button`)?.focus())
+        }} />}
       {panel === 'preview' && <Preview quiz={form} close={() => setPanel(null)} />}
       {(panel === 'assign' || panel === 'host') && (
         <AssignQuiz
           mode={panel}
-          quiz={{ ...form, id: quiz.id }}
+          quiz={{ ...form, id: quiz.id, publication, ...(panel === 'host' && publication ? {
+            title: publication.title, course_id: publication.course, rankingMode: publication.rankingMode,
+          } : {}) }}
           defaultGroup={params.get('group')}
           close={() => setPanel(null)}
         />

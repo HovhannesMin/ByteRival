@@ -4,6 +4,7 @@ import { gameIdSchema, identifiers } from '../shared/model'
 import { type DB, Problem, required } from './db'
 import type { GameEngine } from './game'
 import { body } from './http'
+import { publicationJoins, publishedQuestions, publishedTitle } from './quiz-publication'
 import { guestPermissionList, setGuestPermission } from './guest-practice'
 import { setPracticePermission, setPublicPracticePermission } from './practice'
 import { linkLearner, unlinkLearner } from './learner-registration'
@@ -43,8 +44,8 @@ export function studentStaffRoutes(staff: Router, db: DB, games: GameEngine, own
     res.sendStatus(204)
   })
   staff.get('/public-practice', async (_req, res) => {
-    res.json(await db.all(`SELECT p.quiz_id,CASE WHEN q.title=v.title AND q.questions=v.questions THEN 0 ELSE 1 END AS changed
-      FROM public_practice_permissions p JOIN quizzes q ON q.id=p.quiz_id JOIN quiz_versions v ON v.id=p.version_id WHERE q.owner=?`, owner(res)))
+    res.json(await db.all(`SELECT p.quiz_id,CASE WHEN ${publishedTitle}=v.title AND ${publishedQuestions}=v.questions THEN 0 ELSE 1 END AS changed
+      FROM public_practice_permissions p JOIN quizzes q ON q.id=p.quiz_id ${publicationJoins} JOIN quiz_versions v ON v.id=p.version_id WHERE q.owner=?`, owner(res)))
   })
   staff.put('/public-practice/:quiz', async (req, res) => {
     const { enabled } = body(z.object({ enabled: z.boolean() }), req.body)
@@ -53,8 +54,8 @@ export function studentStaffRoutes(staff: Router, db: DB, games: GameEngine, own
   })
   staff.get('/practice-permissions', async (_req, res) => {
     res.json(await db.all(`SELECT p.quiz_id,p.group_id,p.solo,p.multiplayer,
-      CASE WHEN q.title=v.title AND q.questions=v.questions THEN 0 ELSE 1 END AS changed
-      FROM practice_permissions p JOIN quizzes q ON q.id=p.quiz_id JOIN quiz_versions v ON v.id=p.version_id WHERE q.owner=?`, owner(res)))
+      CASE WHEN ${publishedTitle}=v.title AND ${publishedQuestions}=v.questions THEN 0 ELSE 1 END AS changed
+      FROM practice_permissions p JOIN quizzes q ON q.id=p.quiz_id ${publicationJoins} JOIN quiz_versions v ON v.id=p.version_id WHERE q.owner=?`, owner(res)))
   })
   staff.put('/practice-permissions/:quiz/:group', async (req, res) => {
     const input = body(z.object({ solo: z.boolean(), multiplayer: z.boolean() }), req.body)

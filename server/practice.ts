@@ -5,6 +5,7 @@ import { scoreAnswer, quizIssue, quizSchema, questionAssets, type Question } fro
 import { lightningTimes, type PracticeKind, type PracticeMode, type PracticeQuiz, type PracticeStanding, type PracticeState } from '../shared/practice'
 import { provisionPublicPractice, publicPracticeGroup } from './learner-registration'
 import type { StudentAccount } from './student-auth'
+import { freezeQuizVersion, publicationJoins, publishedCourse, publishedQuestions, publishedTitle } from './quiz-publication'
 
 const lifetime = 2 * 60 * 60_000
 const levels = ['easy', 'medium', 'hard']
@@ -24,25 +25,25 @@ type Player = { student_id: string; name: string; avatar: number }
 type Answer = { student_id: string; round_index: number; selected: string; correct: number; points: number; elapsed: number }
 type NewRoom = { quiz: string; group: string; kind: PracticeKind; mode: PracticeMode; seconds?: number; topic?: string; retry?: string }
 const grantQuery = `SELECT p.*,v.title,v.questions,g.name AS group_name,c.title AS course FROM practice_permissions p
- JOIN quiz_versions v ON v.id=p.version_id AND v.quiz_id=p.quiz_id JOIN quizzes q ON q.id=p.quiz_id
- JOIN groups g ON g.id=p.group_id AND q.course_id=g.course_id JOIN courses c ON c.id=g.course_id
+ JOIN quiz_versions v ON v.id=p.version_id AND v.quiz_id=p.quiz_id JOIN quizzes q ON q.id=p.quiz_id ${publicationJoins}
+ JOIN groups g ON g.id=p.group_id AND ${publishedCourse}=g.course_id JOIN courses c ON c.id=g.course_id
  JOIN memberships m ON m.group_id=g.id JOIN students s ON s.id=m.student_id AND s.owner=c.owner
  WHERE (m.student_id=? OR EXISTS (SELECT 1 FROM student_account_links l WHERE l.student_id=m.student_id AND l.account_id=? AND l.owner=c.owner))
  AND s.archived=0 AND m.archived=0 AND g.archived=0 AND c.archived=0 AND q.status='published'
- AND q.owner=c.owner AND q.title=v.title AND q.questions=v.questions`
+ AND q.owner=c.owner AND ${publishedTitle}=v.title AND ${publishedQuestions}=v.questions`
 const publicGrant = `SELECT q.id AS quiz_id,CAST(? AS TEXT) AS group_id,v.id AS version_id,v.title,v.questions,
  'Independent practice' AS group_name,c.title AS course,1 AS solo,0 AS multiplayer
- FROM public_practice_permissions pp JOIN quizzes q ON q.id=pp.quiz_id JOIN courses c ON c.id=q.course_id
+ FROM public_practice_permissions pp JOIN quizzes q ON q.id=pp.quiz_id ${publicationJoins} JOIN courses c ON c.id=${publishedCourse}
  JOIN quiz_versions v ON v.id=pp.version_id AND v.quiz_id=q.id
- WHERE q.status='published' AND c.archived=0 AND q.owner=c.owner AND q.title=v.title AND q.questions=v.questions`
+ WHERE q.status='published' AND c.archived=0 AND q.owner=c.owner AND ${publishedTitle}=v.title AND ${publishedQuestions}=v.questions`
 const roomQuery = `SELECT r.*,v.quiz_id,v.title,v.questions,g.name AS group_name,q.owner,coalesce(p.version_id,pp.version_id) AS granted_version
- FROM practice_rooms r JOIN quiz_versions v ON v.id=r.version_id JOIN quizzes q ON q.id=v.quiz_id
- JOIN groups g ON g.id=r.group_id JOIN courses c ON c.id=q.course_id
+ FROM practice_rooms r JOIN quiz_versions v ON v.id=r.version_id JOIN quizzes q ON q.id=v.quiz_id ${publicationJoins}
+ JOIN groups g ON g.id=r.group_id JOIN courses c ON c.id=${publishedCourse}
  LEFT JOIN practice_permissions p ON p.group_id=g.id AND p.quiz_id=q.id
  LEFT JOIN public_practice_permissions pp ON pp.quiz_id=q.id AND g.id=?
  WHERE q.owner=c.owner AND g.archived=0 AND c.archived=0 AND q.status='published'
  AND ((pp.version_id IS NOT NULL AND r.kind='solo' AND r.host_id=?) OR
-  (g.course_id=q.course_id AND ((r.kind='solo' AND p.solo=1) OR (r.kind='private' AND p.multiplayer=1)) AND
+  (g.course_id=${publishedCourse} AND ((r.kind='solo' AND p.solo=1) OR (r.kind='private' AND p.multiplayer=1)) AND
    EXISTS (SELECT 1 FROM memberships m JOIN students s ON s.id=m.student_id AND s.owner=c.owner
       WHERE m.group_id=g.id AND m.archived=0 AND s.archived=0 AND (m.student_id=? OR EXISTS (
         SELECT 1 FROM student_account_links l WHERE l.student_id=m.student_id AND l.account_id=? AND l.owner=c.owner)))))`
@@ -105,8 +106,8 @@ export function practiceProgress(questions: Question[], index: number, phase: Pr
 export async function setPracticePermission(db: DB, owner: string, quiz: string, group: string, solo: boolean, multiplayer: boolean) {
   await db.transaction(async () => {
     const row = required(await db.one<{ title: string; questions: string; status: string; archived: number; closed: number }>(
-      `SELECT q.title,q.questions,q.status,g.archived,c.archived AS closed FROM quizzes q
-      JOIN courses c ON c.id=q.course_id JOIN groups g ON g.course_id=c.id WHERE q.owner=? AND c.owner=? AND q.id=? AND g.id=?`,
+      `SELECT ${publishedTitle} AS title,${publishedQuestions} AS questions,q.status,g.archived,c.archived AS closed FROM quizzes q ${publicationJoins}
+      JOIN courses c ON c.id=${publishedCourse} JOIN groups g ON g.course_id=c.id WHERE q.owner=? AND c.owner=? AND q.id=? AND g.id=?`,
       owner, owner, quiz, group))
     if (!solo && !multiplayer) {
       await db.run('DELETE FROM practice_permissions WHERE quiz_id=? AND group_id=?', quiz, group)
@@ -115,10 +116,7 @@ export async function setPracticePermission(db: DB, owner: string, quiz: string,
     if (row.status !== 'published' || row.archived || row.closed) throw new Problem(409, 'Choose a published quiz and an active group.')
     const issue = quizIssue({ questions: questionsOf(row.questions) })
     if (issue) throw new Problem(422, issue)
-    const previous = await db.one<{ id: string }>('SELECT id FROM quiz_versions WHERE quiz_id=? AND title=? AND questions=?',
-      quiz, row.title, row.questions)
-    const version = previous?.id ?? id()
-    if (!previous) await db.run('INSERT INTO quiz_versions VALUES (?,?,?,?,?)', version, quiz, row.title, row.questions, Date.now())
+    const version = await freezeQuizVersion(db, { id: quiz, title: row.title, questions: row.questions })
     await db.run(`INSERT INTO practice_permissions VALUES (?,?,?,?,?) ON CONFLICT(quiz_id,group_id)
       DO UPDATE SET version_id=excluded.version_id,solo=excluded.solo,multiplayer=excluded.multiplayer`,
       quiz, group, version, Number(solo), Number(multiplayer))
@@ -127,7 +125,7 @@ export async function setPracticePermission(db: DB, owner: string, quiz: string,
 export async function setPublicPracticePermission(db: DB, owner: string, quiz: string, enabled: boolean) {
   await db.transaction(async () => {
     const row = required(await db.one<{ title: string; questions: string; status: string; archived: number }>(
-      `SELECT q.title,q.questions,q.status,c.archived FROM quizzes q JOIN courses c ON c.id=q.course_id
+      `SELECT ${publishedTitle} AS title,${publishedQuestions} AS questions,q.status,c.archived FROM quizzes q ${publicationJoins} JOIN courses c ON c.id=${publishedCourse}
         WHERE q.id=? AND q.owner=? AND c.owner=?`, quiz, owner, owner))
     if (!enabled) {
       await db.run('DELETE FROM public_practice_permissions WHERE quiz_id=?', quiz)
@@ -137,10 +135,7 @@ export async function setPublicPracticePermission(db: DB, owner: string, quiz: s
     const issue = quizIssue({ questions: questionsOf(row.questions) })
     if (issue) throw new Problem(422, issue)
     await provisionPublicPractice(db)
-    const previous = await db.one<{ id: string }>('SELECT id FROM quiz_versions WHERE quiz_id=? AND title=? AND questions=?',
-      quiz, row.title, row.questions)
-    const version = previous?.id ?? id()
-    if (!previous) await db.run('INSERT INTO quiz_versions VALUES (?,?,?,?,?)', version, quiz, row.title, row.questions, Date.now())
+    const version = await freezeQuizVersion(db, { id: quiz, title: row.title, questions: row.questions })
     await db.run(`INSERT INTO public_practice_permissions VALUES (?,?)
       ON CONFLICT(quiz_id) DO UPDATE SET version_id=excluded.version_id`, quiz, version)
   })

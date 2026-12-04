@@ -16,6 +16,7 @@ import { compareRank } from '../shared/model'
 import type { LeaderboardMetric } from '../shared/ranking'
 import { rankAccuracyBoard } from './ranking'
 import { type DB, required } from './db'
+import { publicationColumns, publicationGroups, publicationInfo, publicationJoins, type PublicationGroup, type PublicationRow } from './quiz-publication'
 
 export const officialCourses = [
   [
@@ -102,22 +103,27 @@ export async function roster(db: DB, owner: string, group?: string) {
     owner,
   ))
 }
-export async function quizzes(db: DB, owner: string): Promise<Quiz[]> {
+export async function quizzes(db: DB, owner: string, quizId?: string): Promise<Quiz[]> {
+  const filter = quizId ? ' AND q.id=?' : ''
+  const params = quizId ? [owner, quizId] : [owner]
+  const grants = await db.all<PublicationGroup>(publicationGroups + filter, ...params)
   const assignments = (await db.all<Assignment>(
     `SELECT a.*,q.title,q.status,g.name AS "group",c.title AS course
     FROM assignments a JOIN quizzes q ON q.id=a.quiz_id JOIN groups g ON g.id=a.group_id
-    JOIN courses c ON c.id=g.course_id WHERE q.owner=? ORDER BY a.created`,
-    owner,
+    JOIN courses c ON c.id=g.course_id WHERE q.owner=?${filter} ORDER BY a.created`,
+    ...params,
   ))
   return (await db
-    .all<Omit<Quiz, 'questions' | 'assignments'> & { questions: string }>(
+    .all<Omit<Quiz, 'questions' | 'assignments'> & PublicationRow & { questions: string }>(
       `SELECT q.id,q.course_id,q.title,q.description,q.cover,q.questions,q.status,q.updated,q.ranking_mode AS "rankingMode",
-    (SELECT count(*) FROM games x JOIN assignments a ON a.id=x.assignment_id WHERE a.quiz_id=q.id AND x.completed IS NOT NULL) AS completed
-    FROM quizzes q WHERE q.owner=? ORDER BY q.updated DESC`,
-      owner,
+    (SELECT count(*) FROM games x JOIN assignments a ON a.id=x.assignment_id WHERE a.quiz_id=q.id AND x.completed IS NOT NULL) AS completed,
+    ${publicationColumns} FROM quizzes q ${publicationJoins} WHERE q.owner=?${filter} ORDER BY q.updated DESC`,
+      ...params,
     ))
     .map((q) => ({
-      ...q,
+      id: q.id, course_id: q.course_id, title: q.title, description: q.description, cover: q.cover,
+      completed: q.completed, status: q.status, updated: q.updated, rankingMode: q.rankingMode,
+      publication: publicationInfo(q, grants.filter((grant) => grant.quiz_id === q.id)),
       questions: JSON.parse(q.questions) as Question[],
       assignments: assignments.filter((a) => a.quiz_id === q.id),
     }))

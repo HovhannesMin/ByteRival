@@ -227,8 +227,12 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     const sockets = connections.get(room)
     sockets?.delete(socket.id)
-    if (rawPlayerToken && !onlinePlayers(room).has(socket.data.player))
-      void observe(room, rawPlayerToken, 'disconnected').catch(() => {})
+    if (rawPlayerToken && !onlinePlayers(room).has(socket.data.player)) {
+      const record = () => observe(room, rawPlayerToken, 'disconnected')
+      // A broadcast can disconnect a revoked player while it owns the database lane.
+      // The detached write needs its own place in the queue.
+      void (db.inLane() ? db.enqueue(record) : record()).catch(() => {})
+    }
     if (!sockets?.size) { connections.delete(room); integrityBudget.delete(room) }
     else queueMicrotask(() => broadcast(room))
   })

@@ -35,19 +35,21 @@ import {
   questionAssets,
   shortColor,
   textField,
-  type Lecturer,
+  type Lecturer, type QuizInput, type QuizStatus,
 } from '../shared/model'
 import { learnerOwner } from './learner-registration'
 import { accuracyRatio, defaultRankingMode, leaderboardMetrics, rankingModes, type LeaderboardMetric } from '../shared/ranking'
 import { practiceModes } from '../shared/practice'
 import type { GameEngine } from './game'
-import { Practice } from './practice'
+import { Practice, setPublicPracticePermission } from './practice'
 import { studentRouter } from './student-routes'
 import { studentSession, studentToken } from './student-auth'
 import { currentMonth, monthPeriod } from './student-portal'
 import { planImport } from './student-management'
 import { studentStaffRoutes } from './student-staff-routes'
-import { guestCookie, GuestPractice, guestSessionMs } from './guest-practice'
+import { guestCookie, GuestPractice, guestSessionMs, setGuestPermission } from './guest-practice'
+import { publicationRequest } from '../shared/publication'
+import { writePublication, type QuizSnapshot } from './quiz-publication'
 import { guestDifficulties } from '../shared/guest'
 export const guestToken = (cookie: string | undefined) => appCookie(cookie, guestCookie)
 
@@ -174,7 +176,6 @@ const studentInput = z.object({
   display_name: z.string().trim().max(100).optional(),
   group_id: identifiers.optional(),
 })
-const publishedOrDraft = z.object({ published: z.boolean() })
 const archive = z.object({ archived: z.boolean() })
 const groupCode = /^[A-Z2-9]{12}$/
 const codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -214,15 +215,37 @@ async function getStudent(db: DB, owner: string, record: string) {
   )
 }
 async function getQuiz(db: DB, owner: string, record: string) {
-  return required((await quizzes(db, owner)).find((q) => q.id === record))
+  return required((await quizzes(db, owner, record))[0])
 }
-async function validAssets(db: DB, owner: string, assets: (string | null | undefined)[]) {
+async function publicationDraft(db: DB, owner: string, quiz: string) {
+  return required(await db.one<QuizSnapshot & { status: QuizStatus; official: number | null }>(
+    `SELECT q.id,q.title,q.description,q.course_id,q.cover,q.questions,q.ranking_mode,q.status,pub.official
+      FROM quizzes q LEFT JOIN quiz_publications pub ON pub.quiz_id=q.id WHERE q.id=? AND q.owner=?`, quiz, owner))
+}
+function draftSnapshot(previous: QuizSnapshot, input: QuizInput): QuizSnapshot {
+  return { id: previous.id, title: input.title, course_id: input.course_id, description: input.description,
+    cover: input.cover ?? null, questions: JSON.stringify(input.questions), ranking_mode: input.rankingMode ?? previous.ranking_mode }
+}
+async function persistDraft(db: DB, snapshot: QuizSnapshot, status: QuizStatus, now: number) {
+  await db.run('UPDATE quizzes SET course_id=?,title=?,description=?,cover=?,questions=?,status=?,updated=?,ranking_mode=? WHERE id=?',
+    snapshot.course_id,snapshot.title,snapshot.description,snapshot.cover,snapshot.questions,status,now,snapshot.ranking_mode,snapshot.id)
+}
+async function validateUploadOwnership(db: DB, owner: string, quiz: QuizInput) {
+  const assets = new Map<string, number>()
+  quiz.questions.forEach((question,index) => {
+    for (const asset of questionAssets(question)) if (asset && !assets.has(asset)) assets.set(asset,index + 1)
+  })
+  await validAssets(db, owner, [quiz.cover, ...assets.keys()], assets)
+}
+async function validAssets(db: DB, owner: string, assets: (string | null | undefined)[], questions?: ReadonlyMap<string, number>) {
   for (const asset of new Set(assets)) {
     if (
       asset &&
       !(await db.one('SELECT id FROM uploads WHERE id=? AND owner=?', asset.slice('/media/'.length), owner))
     )
-      throw new Problem(422, 'Choose an image uploaded to this workspace.')
+      throw new Problem(422, questions?.has(asset)
+        ? `Question ${questions.get(asset)} must use an image uploaded to this workspace.`
+        : 'Choose an image uploaded to this workspace.')
   }
 }
 async function audit(db: DB, owner: string, action: string, entity: string, detail: string) {
@@ -929,38 +952,61 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     res.json((await getQuiz(db, owner(res), req.params.id)))
   })
   staff.put('/quizzes/:id', async (req, res) => {
-    const quiz = (await getQuiz(db, owner(res), req.params.id))
     const input = body(quizSchema, req.body)
-    if (quiz.status === 'archived' || (await getCourse(db, owner(res), input.course_id)).archived)
-      throw new Problem(409, 'Restore this quiz and choose an active course.')
-    await validAssets(db, owner(res), [
-      input.cover,
-      ...input.questions.flatMap(questionAssets),
-    ])
-    const status = quiz.status === 'published' && !quizIssue(input) ? 'published' : 'draft'
-    await db.run(
-      'UPDATE quizzes SET course_id=?,title=?,description=?,cover=?,questions=?,status=?,updated=?,ranking_mode=coalesce(?,ranking_mode) WHERE id=?',
-      input.course_id,
-      input.title,
-      input.description,
-      input.cover ?? null,
-      JSON.stringify(input.questions),
-      status,
-      Date.now(),
-      input.rankingMode ?? null,
-      quiz.id,
-    )
-    res.json({ id: quiz.id, status })
+    const staffId = owner(res)
+    const quizId = body(identifiers, req.params.id)
+    const result = await db.transaction(async () => {
+      const previous = await publicationDraft(db, staffId, quizId)
+      if (previous.status === 'archived' || (await getCourse(db, staffId, input.course_id)).archived)
+        throw new Problem(409, 'Restore this quiz and choose an active course.')
+      await validateUploadOwnership(db, staffId, input)
+      const now = Date.now()
+      // Freeze the old live content before saving edits to a legacy published quiz.
+      if (previous.status === 'published' && previous.official === null) await writePublication(db, previous, true, now)
+      await persistDraft(db, draftSnapshot(previous, input), previous.status, now)
+      const quiz = await getQuiz(db, staffId, quizId)
+      return { id: quizId, status: quiz.status, publication: quiz.publication }
+    })
+    res.json(result)
   })
-  staff.patch('/quizzes/:id/publish', async (req, res) => {
-    const quiz = (await getQuiz(db, owner(res), req.params.id))
-    const { published } = body(publishedOrDraft, req.body)
-    if (quiz.status === 'archived') throw new Problem(409, 'Restore the quiz first.')
-    const issue = published && quizIssue(quiz)
-    if (issue) throw new Problem(422, issue)
-    const status = published ? 'published' : 'draft'
-    await db.run('UPDATE quizzes SET status=?,updated=? WHERE id=?', status, Date.now(), quiz.id)
-    res.json({ status })
+  staff.patch('/quizzes/:id/publish', access, async (req, res) => {
+    const request = body(publicationRequest, req.body)
+    const staffId = owner(res)
+    const quizId = body(identifiers, req.params.id)
+    const result = await db.transaction(async () => {
+      const previous = await publicationDraft(db, staffId, quizId)
+      if (previous.status === 'archived') throw new Problem(409, 'Restore the quiz first.')
+      const now = Date.now()
+      if (!request.published) {
+        await db.run("UPDATE quizzes SET status='draft',updated=? WHERE id=?", now, quizId)
+      } else {
+        const input = request.quiz ?? body(quizSchema, { ...previous, questions: JSON.parse(previous.questions) })
+        const issue = quizIssue(input)
+        if (issue) throw new Problem(422, issue)
+        if ((await getCourse(db, staffId, input.course_id)).archived)
+          throw new Problem(409, 'Choose an active course before publishing.')
+        await validateUploadOwnership(db, staffId, input)
+        const access = request.access
+        const groups = access?.groups.filter((group) => group.solo || group.private)
+        if (groups?.length) {
+          const available = new Set((await db.all<{ id: string }>('SELECT id FROM groups WHERE course_id=? AND archived=0', input.course_id)).map((group) => group.id))
+          if (groups.some((group) => !available.has(group.group))) throw new Problem(422, 'Choose active groups from this quiz’s course.')
+        }
+        const snapshot = request.quiz ? draftSnapshot(previous, input) : previous
+        const version = await writePublication(db, snapshot, access?.official ?? (previous.official !== 0), now)
+        await persistDraft(db, snapshot, 'published', now)
+        if (access && groups) {
+          await db.run('DELETE FROM practice_permissions WHERE quiz_id=?', quizId)
+          for (const group of groups) await db.run('INSERT INTO practice_permissions VALUES (?,?,?,?,?)',
+            quizId, group.group, version, Number(group.solo), Number(group.private))
+          await setPublicPracticePermission(db, staffId, quizId, access.registeredSolo)
+          await setGuestPermission(db, staffId, quizId, access.guest)
+        }
+      }
+      const quiz = await getQuiz(db, staffId, quizId)
+      return { status: quiz.status, publication: quiz.publication }
+    })
+    res.json(result)
   })
   staff.patch('/quizzes/:id/archive', async (req, res) => {
     const quiz = (await getQuiz(db, owner(res), req.params.id))

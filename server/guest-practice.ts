@@ -4,6 +4,7 @@ import { questionAssets, quizIssue, quizSchema, scoreAnswer, type Question } fro
 import { guestDifficulties, type GuestCatalog, type GuestDifficulty, type GuestQuiz, type GuestReview, type GuestState } from '../shared/guest'
 import { lightningTimes, type PracticeMode } from '../shared/practice'
 import { practiceCompatibility, practiceProgress, practicePerformance, selectPracticeQuestions } from './practice'
+import { freezeQuizVersion, publicationJoins, publishedCourse, publishedDescription, publishedQuestions, publishedTitle } from './quiz-publication'
 
 const minute = 60_000
 const pageSize = 12
@@ -13,10 +14,10 @@ const idleMs = 20 * minute
 const resultMs = 15 * minute
 const maxQuestions = 60
 const maxQuizBytes = 192 * 1024
-const snapshot = `FROM guest_quiz_permissions gp JOIN quizzes q ON q.id=gp.quiz_id
-  JOIN courses c ON c.id=q.course_id JOIN quiz_versions v ON v.id=gp.version_id AND v.quiz_id=q.id
+const snapshot = `FROM guest_quiz_permissions gp JOIN quizzes q ON q.id=gp.quiz_id ${publicationJoins}
+  JOIN courses c ON c.id=${publishedCourse} JOIN quiz_versions v ON v.id=gp.version_id AND v.quiz_id=q.id
   WHERE q.status='published' AND q.owner=c.owner AND c.archived=0
-  AND q.title=v.title AND q.questions=v.questions AND q.description=gp.description`
+  AND ${publishedTitle}=v.title AND ${publishedQuestions}=v.questions AND ${publishedDescription}=gp.description`
 const questionSet = (raw: string) => quizSchema.shape.questions.parse(JSON.parse(raw))
 const escaped = (value: string) => value.replace(/[!%_]/g, '!$&')
 type Row = {
@@ -32,7 +33,8 @@ const catalogCard = (row: Row): GuestQuiz => ({
 export async function setGuestPermission(db: DB, owner: string, quiz: string, enabled: boolean) {
   await db.transaction(async () => {
     const row = required(await db.one<{ title: string; description: string; questions: string; status: string; archived: number }>(
-      `SELECT q.title,q.description,q.questions,q.status,c.archived FROM quizzes q JOIN courses c ON c.id=q.course_id
+      `SELECT ${publishedTitle} AS title,${publishedDescription} AS description,${publishedQuestions} AS questions,q.status,c.archived
+        FROM quizzes q ${publicationJoins} JOIN courses c ON c.id=${publishedCourse}
         WHERE q.id=? AND q.owner=? AND c.owner=?`, quiz, owner, owner))
     if (!enabled) {
       await db.run('DELETE FROM guest_quiz_permissions WHERE quiz_id=?', quiz)
@@ -44,10 +46,7 @@ export async function setGuestPermission(db: DB, owner: string, quiz: string, en
     if (issue) throw new Problem(422, issue)
     if (questions.length > maxQuestions || Buffer.byteLength(row.questions) > maxQuizBytes)
       throw new Problem(422, 'Guest quizzes can have up to 60 questions and 192 KB of quiz content.')
-    const previous = await db.one<{ id: string }>('SELECT id FROM quiz_versions WHERE quiz_id=? AND title=? AND questions=?',
-      quiz, row.title, row.questions)
-    const version = previous?.id ?? id()
-    if (!previous) await db.run('INSERT INTO quiz_versions VALUES (?,?,?,?,?)', version, quiz, row.title, row.questions, Date.now())
+    const version = await freezeQuizVersion(db, { id: quiz, title: row.title, questions: row.questions })
     const topics = [...new Set(questions.flatMap((q) => q.topic ? [q.topic] : []))].sort()
     const difficulties = guestDifficulties.filter((level) => questions.some((q) => (q.difficulty ?? 'unspecified') === level))
     await db.run(`INSERT INTO guest_quiz_permissions VALUES (?,?,?,?,?,?,?,?)

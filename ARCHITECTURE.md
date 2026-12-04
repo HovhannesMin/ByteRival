@@ -42,6 +42,10 @@ The solo engine reuses practice mode selection, progress, score calculation, ans
 
 Lecturers can explicitly share an unranked live room with guests. The game validates the admission policy in the join transaction, and only the anonymous session holds the player token. Guest Workspace participants carry a database marker that prevents later linkage to a student's record. Their live results stay in the practice session. Existing classroom PIN entry, verified student access, and student-hosted private rooms retain their original authorization. See the [guest launch, release and rollback guide](docs/GUEST_EXPERIENCE.md).
 
+## Quiz publication and approved versions
+
+The quiz draft remains in the quiz row. Publishing uses a single transaction to validate the draft, reuse or create an immutable quiz version, store approved metadata and apply the four access settings. An ordinary Save retains the current publication. Existing published quizzes use their legacy content until their next Save or Publish. A separate publication record then keeps the approved version, course, description, cover and ranking mode stable. Classroom, practice and guest authorization uses the approved content and audience. Historical game versions continue to be selected by the game record. See the [publication guide](docs/QUIZ_PUBLICATION.md).
+
 ## Storage and recovery
 
 The schema uses relational tables for the roster, quiz metadata, assignments, sessions, participants, answers, results, files and audit logs. Each quiz draft holds a structured collection of questions and answer options. Its immutable session version preserves the full playable content with stable question and option IDs. Course and group labels are live metadata. Participant display names and characters are copied into the session when joining.
