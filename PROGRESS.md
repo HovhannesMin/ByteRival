@@ -2,6 +2,12 @@
 
 Updated 2026-12-06.
 
+## Production integrity release on 2026-12-06
+
+- GitHub `main` and Render Free serve `d1c968de15d459d98ecd3b4d128c69b4eee167a0` at [ByteRival](https://byterival.onrender.com/). Render deployment `dep-dcamrllg1s2s73bltugg` is live. No classroom or practice room was active at the deployment check.
+- Production applied migration 020 on startup. All 45 pre-existing tables, excluding the migration ledger, matched the verified backup on their original columns. Guest entry, the PIN route, secure cookies, security headers, database health, and denial of anonymous integrity-report access passed.
+- Signed-in lecturer/student workflows and official grading passed in isolated environments. See the [Armenian verification report](docs/INTEGRITY_RELEASE_HY.md) for browser and production test limits.
+
 ## Advanced Fair Play and private integrity monitoring
 
 - New monitored rooms acknowledge and persist sequenced browser observations. The lecturer sees independently counted departures and returns, estimated or unknown durations, copy and cut attempts, fullscreen status, and connection health.
