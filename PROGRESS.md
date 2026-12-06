@@ -2,6 +2,12 @@
 
 Updated 2026-12-06.
 
+## Production release on 2026-12-06
+
+- Render Free and GitHub `main` serve `3213f5a0117c10df5421b81fa97c2847f8c984d2` at [ByteRival](https://byterival.onrender.com/). The previous live commit was `04a2bc1146baac9cfaa061ffa6c30367c67e6a21`. The release includes the authentication, editable answer, and guest admission changes.
+- Restored all 38 backup tables into isolated PostgreSQL and matched their contents, 378 constraints, and 82 indexes. Rehearsed migrations 018 and 019, then confirmed both ran in production. All 37 pre-existing tables outside the migration ledger matched the backup after deployment.
+- Verified live HTTPS health, protected routes, Guest Workspace, public quiz library, and PIN entry in Chrome's Android device profile. The authentication and editable-answer browser checks also passed against isolated PostgreSQL. Production has no configured email sender. Independent student registration and lecturer applications are off.
+
 ## Editable answers and guest room admission
 
 - Migration 019 adds per-round revisions for live classroom and registered practice. New sessions save edits until the server closes a question and finalize one answer per player. Accuracy First continues to count only fully correct answers. Multiple Correct partial points also apply in practice.
@@ -12,7 +18,7 @@ Updated 2026-12-06.
 ## Authentication and multi-user audit
 
 - Added recipient-bound academy invitations, consent-based linking, feature-gated independent signup, lecturer email verification and administrator approval, account suspension, and password recovery for both roles. Existing passwords and roster identities retain compatibility.
-- Additive migration 018 also binds new account-based classroom seats to live login sessions. Recovery and suspension revoke sessions without modifying saved results. Production remains on the quiz-publication release pending separate owner approval.
+- Additive migration 018 also binds new account-based classroom seats to live login sessions. Recovery and suspension revoke sessions without modifying saved results. Production applied migration 018 in the 2026-12-06 release.
 - Isolated load trials completed 500 and 600 official answers on SQLite and 500 on PostgreSQL, with zero unexpected disconnects. The PostgreSQL ten-private-room burst revealed database queue contention. See the [system audit](docs/SYSTEM_AUDIT_2026-12.md) and [Armenian owner guide](docs/AUTHENTICATION_GUIDE_HY.md).
 
 ## Quiz publication and access

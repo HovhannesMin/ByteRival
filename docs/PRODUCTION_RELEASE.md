@@ -2,7 +2,7 @@
 
 Production uses the private [ByteRival repository](https://github.com/HovhannesMin/ByteRival) on `main`, the [ByteRival Render Free service](https://byterival.onrender.com) in Ohio, and the existing Neon production branch. Its database is `byterival` and schema `byterival_app`. Keep automatic deploys off.
 
-For the authentication platform release and migration 018, also follow the [Armenian setup and deployment instructions](AUTHENTICATION_GUIDE_HY.md).
+For the authentication platform and migration 018, see the [Armenian setup and deployment instructions](AUTHENTICATION_GUIDE_HY.md). For editable answers and migration 019, see the [editable answer release guide](EDITABLE_ANSWERS.md). The 2026-12-06 release deployed `3213f5a0117c10df5421b81fa97c2847f8c984d2`. The prior live build was `04a2bc1146baac9cfaa061ffa6c30367c67e6a21`.
 
 ## Before each release
 
@@ -47,7 +47,7 @@ Verify `/api/health`, join and QR links, HTTPS, lecturer sign-in, mobile layout,
 
 ## Roll back
 
-The previous production commit is `c46437f914f360e65f069ad4b986b1ac3c1f9207` (local tag `pre-byterival-production`). Migrations 011–014 are additive. After maintenance and confirmation that no classroom is active, use Render to redeploy that exact commit with `DATABASE_BACKEND=postgres`, the direct URL for the current database, and the current `PG_SCHEMA`. Verify the health endpoint and an authorized lecturer sign-in before reopening. Leave the added tables in place. If a naming change failed midway, stop new database connections and reverse only the completed identifier changes on the same database, then restore the matching private settings and redeploy the prior build. No data restore is needed for a naming rollback.
+For the 2026-12-06 release, the prior production build is `04a2bc1146baac9cfaa061ffa6c30367c67e6a21`. Migrations 018 and 019 are additive. Let any new editable-answer rooms finish before rolling back because the prior build cannot finalize their drafts. For the older ByteRival rebrand release, the prior commit is `c46437f914f360e65f069ad4b986b1ac3c1f9207` (tag `pre-byterival-production`). After maintenance and confirmation that no classroom is active, use Render to redeploy that exact commit with `DATABASE_BACKEND=postgres`, the direct URL for the current database, and the current `PG_SCHEMA`. Verify the health endpoint and an authorized lecturer sign-in before reopening. Leave the added tables in place. If a naming change failed midway, stop new database connections and reverse only the completed identifier changes on the same database, then restore the matching private settings and redeploy the prior build. No data restore is needed for a naming rollback.
 
 ## Compatibility identifiers
 
