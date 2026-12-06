@@ -46,6 +46,12 @@ Lecturers can explicitly share an unranked live room with guests. The game valid
 
 The quiz draft remains in the quiz row. Publishing uses a single transaction to validate the draft, reuse or create an immutable quiz version, store approved metadata and apply the four access settings. An ordinary Save retains the current publication. Existing published quizzes use their legacy content until their next Save or Publish. A separate publication record then keeps the approved version, course, description, cover and ranking mode stable. Classroom, practice and guest authorization uses the approved content and audience. Historical game versions continue to be selected by the game record. See the [publication guide](docs/QUIZ_PUBLICATION.md).
 
+## Account lifecycle and platform roles
+
+Lecturer and student logins share asynchronous scrypt verification and retain their own hashed session storage, cookies and authorization boundaries. Confirmed accounts preserve their existing IDs and historical records. Existing accounts without verification metadata retain their previous login. The independent learner bridge remains segregated from academic workspaces and requires a student's one-time consent to link into a lecturer's roster.
+
+Migration 018 adds recipient-bound invitations, purpose-scoped expiring tokens, pending lecturer applications, operator-provisioned administrator membership and account suspension. Lecturer approval creates a workspace transactionally. Resetting credentials or suspending an account revokes its sessions. New account-based classroom seats also check their bound session before accepting answers or sharing room state. Recovery delivery runs outside the transaction and the web response. Guest mode remains an anonymous, separate authorization context. See the [system audit](docs/SYSTEM_AUDIT_2026-12.md).
+
 ## Storage and recovery
 
 The schema uses relational tables for the roster, quiz metadata, assignments, sessions, participants, answers, results, files and audit logs. Each quiz draft holds a structured collection of questions and answer options. Its immutable session version preserves the full playable content with stable question and option IDs. Course and group labels are live metadata. Participant display names and characters are copied into the session when joining.

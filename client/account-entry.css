@@ -1,0 +1,10 @@
+.account-entry { align-items: start; }
+.account-entry .universe-auth { min-width: 0; overflow-wrap: anywhere; }
+.account-entry .universe-auth > h2 { margin: .4rem 0; font-size: clamp(1.7rem, 4vw, 2.45rem); }
+.account-return { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; }
+.account-admin .universe-list li, .account-admin .universe-tools { flex-wrap: wrap; min-width: 0; }
+.account-admin .universe-list li > div { min-width: 0; overflow-wrap: anywhere; }
+.account-search { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+.account-search label { min-width: 0; width: min(100%, 26rem); }
+.account-invite { display: grid; gap: .65rem; }
+.account-invite input, .account-invite textarea { min-width: 0; }

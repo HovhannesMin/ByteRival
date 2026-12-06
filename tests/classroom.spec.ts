@@ -42,6 +42,15 @@ function databaseEnv() {
   return { DATABASE_BACKEND: postgresTest ? 'postgres' : 'sqlite', PG_SCHEMA: testSchema, DATABASE_PATH: join(dir, 'browser.sqlite') }
 }
 
+function emailLink(email: string, kind: string) {
+  const entries = readFileSync(join(dir,'emails.jsonl'),'utf8').trim().split('\n')
+    .map((line) => JSON.parse(line) as {email:string;kind?:string;link?:string})
+  const link = entries.findLast((entry) => entry.email===email && entry.kind===kind)?.link
+  if (!link) throw new Error('Expected an account message in the isolated outbox.')
+  return link
+}
+function emailToken(link: string) { return new URLSearchParams(new URL(link).hash.slice(1)).get('token')! }
+
 function verificationCode(email: string) {
   const sent = readFileSync(join(dir, 'emails.jsonl'), 'utf8').trim().split('\n')
     .map((line) => JSON.parse(line) as { email: string; code: string })
@@ -59,6 +68,8 @@ async function startBackend() {
       ...databaseEnv(),
       NODE_ENV: 'test',
       QA_EMAIL_OUTBOX: join(dir, 'emails.jsonl'),
+      BYTERIVAL_INDEPENDENT_REGISTRATION:'1',
+      BYTERIVAL_LECTURER_APPLICATIONS:'1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -1009,6 +1020,8 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
     expect((await read<{ groups: unknown[] }>(mobile.request, '/student/home')).groups).toEqual([])
     await lecturer.locator('li').filter({ hasText: 'Amina Fictional' }).getByRole('button', { name: 'Link student ID' }).click()
     await lecturer.getByLabel('Student account ID').fill(publicId)
+    const consent = await write<{code:string}>(mobile.request,'/student/link-code',{})
+    await lecturer.getByLabel('Student linking code').fill(consent.code)
     await lecturer.getByRole('button', { name: 'Verify student account' }).click()
     await expect(lecturer.locator('li').filter({ hasText: 'Amina Fictional' })).toContainText('Verified account')
     await shot(lecturer, 'lecturer-verified-student-id')
@@ -1016,8 +1029,10 @@ test('Student Universe connects lecturer permissions, mobile practice and monthl
       email: 'boreal@fictional.invalid', password, confirmPassword: password })).toBe(202)
     expect(await status(guest, '/student/register/verify', { code: verificationCode('boreal@fictional.invalid') })).toBe(204)
     const guestId = (await read<{ user: { id: string } }>(guest.request, '/student/auth')).user.id
-    expect(await status(staff, '/student-accounts/' + boreal.id + '/verification', { accountId: guestId }, 'PUT')).toBe(204)
-    expect(await status(staff, '/student-accounts/' + boreal.id + '/verification', { accountId: publicId }, 'PUT')).toBe(409)
+    const borealConsent = await write<{code:string}>(guest.request,'/student/link-code',{})
+    expect(await status(staff, '/student-accounts/' + boreal.id + '/verification', { accountId: guestId,linkCode:borealConsent.code }, 'PUT')).toBe(204)
+    const replacement = await write<{code:string}>(mobile.request,'/student/link-code',{})
+    expect(await status(staff, '/student-accounts/' + boreal.id + '/verification', { accountId: publicId,linkCode:replacement.code }, 'PUT')).toBe(409)
     expect(await status(staff, '/student/register', {
       first_name: 'Cedar', last_name: 'Ungrouped', email: 'cedar@fictional.invalid', password, confirmPassword: password,
     })).toBe(202)
@@ -1420,7 +1435,7 @@ test('Guest Workspace animates accessibly and isolates anonymous quiz and room a
     await mobile.getByRole('button', { name: 'Hide password' }).click()
     await expect(password).toHaveAttribute('type', 'password')
     await screenshot(mobile, 'guest-student-entry-mobile')
-    await mobile.getByRole('link', { name: /^Create Account/ }).click()
+    await mobile.getByRole('link', { name: /^Activate student account/ }).click()
     await expect(mobile.getByLabel('Invitation code')).toBeVisible()
     await screenshot(mobile, 'guest-student-activation-mobile')
     await mobile.goto('/student')
@@ -1802,8 +1817,13 @@ test('publishes a frozen quiz and manages classroom, student and guest access at
     const other = await write<{ id: string }>(staff.request, '/groups', { course_id: otherCourse.id, name: 'Other Publication Group', color: '#6356b7' })
     for (const [i, context] of [student, outsider].entries()) {
       const learner = await write<{ id: string }>(staff.request, '/students', { group_id: i ? other.id : group.id, first_name: 'Fictional', last_name: 'Publisher ' + i })
-      const invite = await write<{ code: string }>(staff.request, '/student-accounts/' + learner.id + '/invitation', {})
-      expect(await status(context, '/student/activate', { code: invite.code, email: 'publication-' + i + '@fixture.invalid', password: 'Fictional-Student-Password-42' })).toBe(204)
+      const email = 'publication-' + i + '@fixture.invalid'
+      const password = 'Fictional-Student-Password-42'
+      const invite = await write<{ code: string }>(staff.request, '/student-accounts/' + learner.id + '/invitation', {email})
+      expect(await status(context, '/student/activate', {code:invite.code,email})).toBe(202)
+      expect(await status(context, '/account/verify/student', {
+        token:emailToken(emailLink(email,'student-activation')),password,confirmPassword:password,
+      })).toBe(204)
     }
     const makeQuiz = (title: string, questions: Question[]) => write<{ id: string }>(staff.request, '/quizzes',
       { title, description: 'Fictional publication fixture', course_id: course.id, questions })
@@ -1980,4 +2000,137 @@ test('publishes a frozen quiz and manages classroom, student and guest access at
     expect(await status(staff,route+'/publish',{published:true,access:settings},'PATCH')).toBe(409)
     expect(await read(staff.request,'/groups/'+group.id+'/leaderboard')).toEqual(board)
   } finally { await Promise.all([staff.close(),student.close(),guest.close(),outsider.close(),otherStaff.close()]) }
+})
+
+test('approves a lecturer, activates a roster student and revokes old sessions', async ({ browser }, testInfo) => {
+  const operator = await browser.newContext()
+  const applicant = await browser.newContext({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true })
+  const student = await browser.newContext()
+  const other = await browser.newContext()
+  const web = await applicant.newPage()
+  const studentPage = await student.newPage()
+  const admin = await operator.newPage()
+  const request = (context:BrowserContext,path:string,data?:unknown,method=data===undefined?'GET':'POST') =>
+    context.request.fetch(origin+'/api'+path,{method,headers,data})
+  const status = async (context:BrowserContext,path:string,data?:unknown,method?:string) => (await request(context,path,data,method)).status()
+  const email = 'new-lecturer@auth-fixture.invalid'
+  const studentEmail = 'academy-student@auth-fixture.invalid'
+  const password = 'Fictional authentication passphrase 42'
+  const replacement = 'Fictional replacement passphrase 57'
+  try {
+    const operatorEmail = 'platform-owner@auth-fixture.invalid'
+    const provisioned = execFileSync(process.execPath,['--import','tsx','server/create-lecturer.ts',operatorEmail,'Platform Owner Fixture'],{
+      env:{...process.env,...databaseEnv()},encoding:'utf8',
+    })
+    const operatorPassword = /^Password +([^\s]+)$/m.exec(provisioned)?.[1]
+    expect(operatorPassword).toHaveLength(24)
+    await write(operator.request,'/login',{email:operatorEmail,password:operatorPassword})
+    execFileSync(process.execPath,['--import','tsx','server/provision-admin.ts',operatorEmail,'--confirm'],{
+      env:{...process.env,...databaseEnv(),BYTERIVAL_CONFIRM_PRODUCTION_ADMIN:'yes'},encoding:'utf8',
+    })
+    expect(await status(operator,'/platform/applications')).toBe(401)
+    await write(operator.request,'/login',{email:operatorEmail,password:operatorPassword})
+    expect(await status(other,'/platform/applications')).toBe(401)
+    await web.goto('/account/lecturer/apply')
+    await expect(web.getByRole('heading',{level:1})).toHaveText('Your ByteRival account')
+    await expect(web.getByText('Guest Mode',{exact:true})).toHaveCount(0)
+    await web.getByLabel('First name').fill('Mariam')
+    await web.getByLabel('Last name').fill('Fixture')
+    await web.getByLabel('Email address').fill(email)
+    await web.getByLabel('Organization (optional)').fill('Fictional Institute')
+    await web.getByLabel('Password',{exact:true}).fill(password)
+    await web.getByLabel('Repeat password').fill(password)
+    await web.getByRole('button',{name:'Submit application'}).click()
+    await expect(web.getByRole('status')).toContainText('Check your email')
+    expect(await status(applicant,'/login',{email,password})).toBe(401)
+    expect(await status(applicant,'/account/apply',{first_name:'Mariam',last_name:'Fixture',email,password,
+      confirmPassword:password,role:'administrator'})).toBe(422)
+    const verification = emailLink(email,'lecturer-verification')
+    const token = emailToken(verification)
+    expect(await status(applicant,'/account/verify/student',{token,password,confirmPassword:password})).toBe(400)
+    await web.goto(verification)
+    await expect(web.getByRole('heading',{name:'Verify your email'})).toBeVisible()
+    expect(await status(applicant,'/login',{email,password})).toBe(401)
+    expect(await status(other,'/account/verify/lecturer',{token,password:'Incorrect application password'})).toBe(400)
+    await web.getByLabel('Application password').fill(password)
+    await web.getByRole('button',{name:'Verify email',exact:true}).click()
+    await expect(web.getByRole('status')).toContainText('awaiting administrator approval')
+    expect(await status(applicant,'/account/verify/lecturer',{token,password})).toBe(400)
+    expect(await status(applicant,'/login',{email,password})).toBe(401)
+    await admin.goto('/platform-admin')
+    const application = admin.getByRole('listitem').filter({hasText:'Mariam Fixture'})
+    await application.getByRole('button',{name:'Approve',exact:true}).click()
+    await expect(application).toContainText('approved')
+    await write(applicant.request,'/login',{email,password})
+    const signedIn = await read<{user:{id:string;platformAdmin:boolean}}>(applicant.request,'/auth')
+    expect(signedIn.user.platformAdmin).toBe(false)
+    expect(await status(applicant,'/platform/applications')).toBe(403)
+    const [course] = (await read<Dashboard>(applicant.request,'/dashboard')).courses
+    const [foreignCourse] = (await read<Dashboard>(operator.request,'/dashboard')).courses
+    expect(await status(applicant,'/courses/'+foreignCourse.id)).toBe(404)
+    const group = await write<{id:string}>(applicant.request,'/groups',{course_id:course.id,name:'Auth fixture group',color:'#6356b7'})
+    const roster = await write<{id:string}>(applicant.request,'/students',{
+      group_id:group.id,first_name:'Academy',last_name:'Fixture',
+    })
+    expect(await status(operator,'/student-accounts/'+roster.id+'/invitation',{email:studentEmail})).toBe(404)
+    const invitation = await write<{code:string;link:string}>(applicant.request,'/student-accounts/'+roster.id+'/invitation',{email:studentEmail,send:true})
+    expect(await status(student,'/student/activate',{code:invitation.code,email:'wrong@auth-fixture.invalid'})).toBe(409)
+    await studentPage.goto(invitation.link)
+    await studentPage.getByLabel('Email address').fill(studentEmail)
+    await studentPage.getByRole('button',{name:'Send activation email'}).click()
+    await expect(studentPage.getByRole('status')).toContainText('Check your email')
+    expect(await status(student,'/student/login',{email:studentEmail,password})).toBe(401)
+    const activation = emailLink(studentEmail,'student-activation')
+    await studentPage.goto(activation)
+    await studentPage.getByLabel('Password',{exact:true}).fill(password)
+    await studentPage.getByLabel('Repeat password').fill(password)
+    await studentPage.getByRole('button',{name:'Verify email',exact:true}).click()
+    await expect(studentPage.getByRole('status')).toContainText('account is ready')
+    expect((await read<{user:{id:string}}>(student.request,'/student/auth')).user.id).toBe(roster.id)
+    expect((await read<{groups:{id:string}[]}>(student.request,'/student/home')).groups.map((g) => g.id)).toEqual([group.id])
+    expect(await status(applicant,'/student-accounts/'+roster.id+'/invitation',{email:studentEmail})).toBe(409)
+
+    const question:Question = {id:'auth-game-question',text:'Which word describes a secure classroom?',type:'single',seconds:30,
+      mode:'accuracy',points:1000,shuffle:false,code:'',explanation:'',answers:[{id:'first',text:'Verified',correct:true},{id:'second',text:'Shared',correct:false}]}
+    const quiz = await write<{id:string}>(applicant.request,'/quizzes',{title:'Authorization classroom fixture',course_id:course.id,questions:[question]})
+    expect(await status(operator,'/quizzes/'+quiz.id)).toBe(404)
+    await write(applicant.request,'/quizzes/'+quiz.id+'/publish',{published:true},'PATCH')
+    const assignment = await write<{id:string}>(applicant.request,'/quizzes/'+quiz.id+'/assign',{group_id:group.id})
+    const game = await write<{id:string;pin:string}>(applicant.request,'/games',{assignment_id:assignment.id,ranked:true,accountOnly:true})
+    expect(await status(student,'/join',{pin:game.pin,useAccount:true})).toBe(200)
+    expect(await status(student,'/player/'+game.id+'/leaderboard')).toBe(200)
+
+    await studentPage.goto('/account/forgot/student')
+    await studentPage.getByLabel('Email address').fill(studentEmail)
+    await studentPage.getByRole('button',{name:'Send reset link'}).click()
+    await expect(studentPage.getByRole('status')).toContainText('If an eligible account')
+    await expect.poll(() => {
+      try { emailLink(studentEmail,'student-reset'); return true }
+      catch { return false }
+    }).toBe(true)
+    const reset = emailLink(studentEmail,'student-reset')
+    expect(await status(other,'/account/forgot/student',{email:'absent@auth-fixture.invalid'})).toBe(202)
+    await studentPage.goto(reset)
+    await studentPage.getByLabel('Password',{exact:true}).fill(replacement)
+    await studentPage.getByLabel('Repeat password').fill(replacement)
+    await studentPage.getByRole('button',{name:'Save password'}).click()
+    await expect(studentPage.getByRole('status')).toContainText('Password updated')
+    expect(await status(student,'/student/home')).toBe(401)
+    expect(await status(student,'/player/'+game.id+'/leaderboard')).toBe(403)
+    await expectSocketError(await observeSocket(student,game.id),/unauthorized/i)
+    expect(await status(student,'/student/login',{email:studentEmail,password})).toBe(401)
+    expect(await status(student,'/student/login',{email:studentEmail,password:replacement})).toBe(204)
+    expect(await status(student,'/join',{pin:game.pin,useAccount:true})).toBe(200)
+    expect(await status(student,'/player/'+game.id+'/leaderboard')).toBe(200)
+    expect(await status(student,'/account/reset/student',{token:emailToken(reset),password,confirmPassword:password})).toBe(400)
+    expect(await status(student,'/student/logout',{})).toBe(204)
+    expect(await status(student,'/student/home')).toBe(401)
+
+    expect(await status(operator,'/platform/accounts/lecturer/'+signedIn.user.id,{blocked:true},'PATCH')).toBe(204)
+    expect(await status(applicant,'/dashboard')).toBe(401)
+    expect(await status(applicant,'/login',{email,password})).toBe(401)
+    expect(await status(operator,'/platform/accounts/lecturer/'+signedIn.user.id,{blocked:false},'PATCH')).toBe(204)
+    expect(await status(applicant,'/login',{email,password})).toBe(200)
+    await web.screenshot({path:testInfo.outputPath('lecturer-authentication.png')})
+  } finally { await Promise.all([operator.close(),applicant.close(),student.close(),other.close()]) }
 })

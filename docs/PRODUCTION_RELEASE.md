@@ -2,6 +2,8 @@
 
 Production uses the private [ByteRival repository](https://github.com/HovhannesMin/ByteRival) on `main`, the [ByteRival Render Free service](https://byterival.onrender.com) in Ohio, and the existing Neon production branch. Its database is `byterival` and schema `byterival_app`. Keep automatic deploys off.
 
+For the authentication platform release and migration 018, also follow the [Armenian setup and deployment instructions](AUTHENTICATION_GUIDE_HY.md).
+
 ## Before each release
 
 1. Record the live Render commit, branch, service settings and environment variable names. Record the Neon database, schema and migration ledger. Verify that no quiz is active before maintenance.

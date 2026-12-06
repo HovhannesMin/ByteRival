@@ -10,6 +10,7 @@ export type StudentIdentity = {
   avatar: number
   email: string
   reduceMotion: boolean
+  independent?: boolean
 }
 export type StudentGroup = { id: string; name: string; course: string; timezone: string }
 export type PracticeQuiz = {

@@ -113,7 +113,7 @@ function broadcast(room: string) {
       const game = (await games.game(room))
       if (!game) return
       const snapshot = await games.snapshot(game)
-      const playersByToken = new Map(snapshot.players.map((player) => [player.token_hash, player.id]))
+      const playersByToken = new Map(snapshot.players.filter((player) => player.login_allowed).map((player) => [player.token_hash, player.id]))
       const hostLogins = new Map<string | undefined, Awaited<ReturnType<typeof signedIn>>>()
       const active = []
       for (const id of [...(connections.get(room) ?? [])]) {

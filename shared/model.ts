@@ -241,6 +241,7 @@ export type Dashboard = {
   leaderGroup?: { id: string; name: string; course: string }
 }
 export type Lecturer = {
+  platformAdmin?: boolean
   id: string
   email: string
   name: string

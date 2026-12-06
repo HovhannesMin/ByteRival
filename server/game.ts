@@ -80,6 +80,12 @@ const normalizeName = (name: string) => name.normalize('NFKC').toLowerCase()
 const gameQuery = `SELECT x.*,v.title,v.questions,c.title AS course,c.owner,g.id AS group_id,g.name AS group_name,g.archived AS group_archived,c.archived AS course_archived
   FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
   JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id`
+export const activeGamePlayer = `NOT EXISTS (
+  SELECT 1 FROM participant_account_sessions bound
+  WHERE bound.game_id=p.game_id AND bound.participant_id=p.id
+    AND NOT EXISTS (SELECT 1 FROM student_sessions ss JOIN students s ON s.id=ss.student_id
+      WHERE ss.digest=bound.digest AND ss.expires>? AND s.archived=0)
+)`
 const idleExpiry = 12 * 60 * 60 * 1000
 
 export class GameEngine {
@@ -95,8 +101,8 @@ export class GameEngine {
     this.answerBatch = roomBatch(db, (game, requests) => this.answerMany(game, requests))
     this.socketBatch = roomBatch(db, async (game, digests) => {
       const players = await db.all<{ id: string; token_hash: string }>(
-        `SELECT id,token_hash FROM participants WHERE game_id=? AND removed=0
-        AND token_hash IN (${digests.map(() => '?').join(',')})`, game, ...digests,
+        `SELECT p.id,p.token_hash FROM participants p WHERE p.game_id=? AND p.removed=0
+        AND p.token_hash IN (${digests.map(() => '?').join(',')}) AND ${activeGamePlayer}`, game, ...digests, Date.now(),
       )
       const byToken = new Map(players.map((p) => [p.token_hash, p.id]))
       return digests.map((digest) => ({ value: byToken.get(digest) }))
@@ -116,9 +122,10 @@ export class GameEngine {
   }
   async player(gameId: string, raw: string) {
     return (await this.db.one<Participant>(
-      'SELECT * FROM participants WHERE game_id=? AND token_hash=? AND removed=0',
+      `SELECT p.* FROM participants p WHERE p.game_id=? AND p.token_hash=? AND p.removed=0 AND ${activeGamePlayer}`,
       gameId,
       hash(raw),
+      Date.now(),
     ))
   }
 
@@ -230,6 +237,7 @@ export class GameEngine {
           JOIN courses c ON c.id=g.course_id AND c.archived=0
           JOIN students s ON s.id=m.student_id AND s.owner=c.owner AND s.archived=0
           WHERE c.owner=? AND ss.expires>? AND ss.digest IN (${digests.map(() => '?').join(',')})
+          AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='student' AND b.account_id=ss.student_id)
           AND (s.id=ss.student_id OR EXISTS (SELECT 1 FROM student_account_links l
             WHERE l.student_id=s.id AND l.account_id=ss.student_id AND l.owner=c.owner))`,
         game.group_id, game.owner, Date.now(), ...digests) : []
@@ -240,6 +248,11 @@ export class GameEngine {
       const nicknames = new Set(participants.filter((p) => !p.removed).map((p) => normalizeName(p.display_name)))
       const added = new Map<string, Participant>()
       const rotated = new Map<string, string>()
+      const bindings = new Map((await this.db.all<{participant_id:string;digest:string}>(
+        'SELECT participant_id,digest FROM participant_account_sessions WHERE game_id=?',game.id,
+      )).map((binding) => [binding.participant_id,binding.digest]))
+      const changedBindings = new Map<string,string>()
+      const bind = (player:string, digest:string) => { bindings.set(player,digest);changedBindings.set(player,digest) }
       const outcomes: Outcome<JoinResult>[] = []
       for (const { input, existingToken, accountDigest, guestOnly } of requests) {
         try {
@@ -260,7 +273,9 @@ export class GameEngine {
           const priorHash = priorToken ? hash(priorToken) : undefined
           const prior = student ? byStudent.get(student.id) : priorHash ? byToken.get(priorHash) : undefined
           if (prior?.removed) throw new Problem(403, 'The lecturer removed this participant.')
-          if (priorToken && prior && prior.token_hash === priorHash) {
+          const binding = prior && bindings.get(prior.id)
+          if (binding && !accountDigest) throw new Problem(403, 'Sign in with a student account verified for this group.')
+          if (priorToken && prior && prior.token_hash === priorHash && binding === accountDigest) {
             outcomes.push({ value: { gameId: game.id, raw: priorToken } })
             continue
           }
@@ -275,6 +290,7 @@ export class GameEngine {
             prior.token_hash = tokenHash
             byToken.set(tokenHash, prior)
             if (!added.has(prior.id)) rotated.set(prior.id, tokenHash)
+            if (accountDigest) bind(prior.id,accountDigest)
           } else {
             const player: Participant = {
               id: id(), student_id: student?.id ?? null, display_name: student?.display_name ?? nickname!,
@@ -284,6 +300,7 @@ export class GameEngine {
             byToken.set(tokenHash, player)
             nicknames.add(normalizeName(player.display_name))
             added.set(player.id, player)
+            if (accountDigest) bind(player.id,accountDigest)
           }
           outcomes.push({ value: { gameId: game.id, raw } })
         } catch (error) {
@@ -302,6 +319,12 @@ export class GameEngine {
       }
       for (const [player, digest] of rotated)
         await this.db.run('UPDATE participants SET token_hash=? WHERE id=?', digest, player)
+      if (changedBindings.size) await this.db.run(
+        'INSERT INTO participant_account_sessions(game_id,participant_id,digest) VALUES ' +
+        [...changedBindings].map(() => '(?,?,?)').join(',') +
+        ' ON CONFLICT(game_id,participant_id) DO UPDATE SET digest=excluded.digest',
+        ...[...changedBindings].flatMap(([player,digest]) => [game.id,player,digest]),
+      )
       return outcomes
     })
   }
@@ -431,7 +454,8 @@ export class GameEngine {
   private async answerMany(gameId: string, requests: AnswerRequest[]) {
     return this.db.transaction(async () => {
       const game = required(await this.game(gameId))
-      const players = await this.participants(gameId)
+      const players = await this.db.all<{id:string;token_hash:string}>(
+        `SELECT p.id,p.token_hash FROM participants p WHERE p.game_id=? AND p.removed=0 AND ${activeGamePlayer}`,gameId,Date.now())
       const byToken = new Map(players.map((p) => [p.token_hash, p.id]))
       const recorded = game.phase === 'QUESTION_ACTIVE' || requests.some((request) => request.retry)
         ? await this.db.all<{ participant_id: string; selected: string }>(
@@ -574,7 +598,9 @@ export class GameEngine {
       game.phase,
     )
     const showRank = ['ROUND_LEADERBOARD', 'FINAL_PODIUM', 'COMPLETED'].includes(game.phase)
-    const players = await this.participants(game.id)
+    const players = await this.db.all<Participant & { login_allowed:number }>(
+      `SELECT p.*,CASE WHEN ${activeGamePlayer} THEN 1 ELSE 0 END AS login_allowed
+        FROM participants p WHERE p.game_id=? AND p.removed=0 ORDER BY p.joined,p.id`, Date.now(),game.id)
     const rounds = q
       ? await this.db.all<Round>('SELECT question_index,skipped,is_poll FROM rounds WHERE game_id=?', game.id)
       : []

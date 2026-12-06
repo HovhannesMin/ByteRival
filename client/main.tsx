@@ -51,6 +51,8 @@ const StudentJoin = lazy(() => import('./student').then((m) => ({ default: m.Stu
 const StudentLeaderboard = lazy(() => import('./student').then((m) => ({ default: m.StudentLeaderboard })))
 const StudentSettings = lazy(() => import('./student').then((m) => ({ default: m.StudentSettings })))
 const StudentRoom = lazy(() => import('./practice-room').then((m) => ({ default: m.StudentPracticeRoom })))
+const AccountEntry = lazy(() => import('./account-entry').then((m) => ({ default:m.AccountEntry })))
+const PlatformAdmin = lazy(() => import('./account-entry').then((m) => ({ default:m.PlatformAdmin })))
 const StudentAccounts = lazy(() => import('./student-staff').then((m) => ({ default: m.StudentAccounts })))
 const PracticePermissions = lazy(() => import('./student-staff').then((m) => ({ default: m.PracticePermissions })))
 const PracticeRooms = lazy(() => import('./student-staff').then((m) => ({ default: m.PracticeRooms })))
@@ -77,6 +79,15 @@ function App() {
         <Routes>
           <Route path="/leaderboard/share/:token" element={<SharedLeaderboard />} />
           <Route path="/join" element={<Join />} />
+          <Route path="/account/lecturer/apply" element={<AccountEntry />} />
+          <Route path="/account/verify/lecturer" element={<AccountEntry />} />
+          <Route path="/account/verify/student" element={<AccountEntry />} />
+          <Route path="/account/forgot/lecturer" element={<AccountEntry />} />
+          <Route path="/account/forgot/student" element={<AccountEntry />} />
+          <Route path="/account/reset/lecturer" element={<AccountEntry />} />
+          <Route path="/account/reset/student" element={<AccountEntry />} />
+          <Route path="/account/change/lecturer" element={<AccountEntry />} />
+          <Route path="/platform-admin" element={<PlatformAdmin />} />
           <Route path="/guest/join" element={<GuestJoinRedirect />} />
           <Route path="/play/:id" element={<Arena role="student" />} />
           <Route path="/host/:id" element={<Arena role="host" />} />

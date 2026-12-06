@@ -1,6 +1,12 @@
 # ByteRival progress
 
-Updated 2026-12-04.
+Updated 2026-12-06.
+
+## Authentication and multi-user audit
+
+- Added recipient-bound academy invitations, consent-based linking, feature-gated independent signup, lecturer email verification and administrator approval, account suspension, and password recovery for both roles. Existing passwords and roster identities retain compatibility.
+- Additive migration 018 also binds new account-based classroom seats to live login sessions. Recovery and suspension revoke sessions without modifying saved results. Production remains on the quiz-publication release pending separate owner approval.
+- Isolated load trials completed 500 and 600 official answers on SQLite and 500 on PostgreSQL, with zero unexpected disconnects. The PostgreSQL ten-private-room burst revealed database queue contention. See the [system audit](docs/SYSTEM_AUDIT_2026-12.md) and [Armenian owner guide](docs/AUTHENTICATION_GUIDE_HY.md).
 
 ## Quiz publication and access
 

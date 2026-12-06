@@ -8,7 +8,10 @@ import pg from 'pg'
 import { leaderboard } from '../server/academy'
 import { openDatabase, type DB } from '../server/db'
 import { Practice, setPracticePermission, setPublicPracticePermission } from '../server/practice'
-import { activateStudent, issueActivation, studentLogin, studentSession, type StudentAccount } from '../server/student-auth'
+import { issueActivation, studentLogin, studentSession, type StudentAccount } from '../server/student-auth'
+import { completeAcademyActivation, resetAccountPassword } from '../server/account-lifecycle'
+import { issueToken } from '../server/account-tokens'
+import { hash } from '../server/db'
 import { duplicateReport, deleteConfirmedEmptyDuplicate, permanentlyDelete, planImport } from '../server/student-management'
 import { monthPeriod, privateBoard } from '../server/student-portal'
 import { postgresMigration } from '../server/postgres-sql'
@@ -117,7 +120,7 @@ afterEach(async () => {
 describe('Student Universe', () => {
   it('keeps the previous schema rows intact, gates account claiming, and invalidates old sessions on assisted reset', async () => {
     expect(await db.one('SELECT first_name,last_name,created FROM students WHERE id=?','old')).toEqual({ first_name: 'Ani', last_name: 'Example', created: 123456 })
-    expect(await db.all('SELECT name FROM migrations')).toHaveLength(17)
+    expect(await db.all('SELECT name FROM migrations')).toHaveLength(18)
     expect(await db.all('SELECT quiz_id FROM quiz_publications')).toEqual([])
     expect(await db.one("SELECT guest_workspace FROM participants WHERE id='legacy-player'")).toEqual({ guest_workspace: 0 })
     expect(await db.all('SELECT quiz_id FROM guest_quiz_permissions')).toEqual([])
@@ -129,18 +132,33 @@ describe('Student Universe', () => {
       .toEqual([{ id: 'old', score: 1000, rank: 1 }])
     expect(await db.one("SELECT selected,points FROM answers WHERE game_id='legacy-room'")).toEqual({selected:'[]',points:1000})
     expect(await db.one("SELECT title,questions FROM quiz_versions WHERE id='legacy-version'")).toEqual({title:'Old quiz',questions:'[]'})
-    await expect(issueActivation(db, 'other', 'outside')).rejects.toMatchObject({ status: 404 })
-    const first = await issueActivation(db, 'teacher', 'outside')
-    const second = await issueActivation(db, 'teacher', 'outside')
-    await expect(activateStudent(db, first.code, 'outside@local.example', 'fictional-passphrase')).rejects.toMatchObject({ status: 409 })
-    const sessions = await Promise.allSettled([1,2].map(() => activateStudent(db, second.code, 'outside@local.example', 'fictional-passphrase')))
+    const email = 'outside@local.example'
+    await expect(issueActivation(db, 'other', 'outside',email)).rejects.toMatchObject({ status: 404 })
+    const first = await issueActivation(db, 'teacher', 'outside',email)
+    const obsolete = (await db.transaction(() => issueToken(db,'student-activation','outside',email,hash(first.code),60_000)))!
+    const second = await issueActivation(db, 'teacher', 'outside',email)
+    await expect(completeAcademyActivation(db, obsolete.raw,'fictional-passphrase')).rejects.toMatchObject({ status: 400 })
+    const expired = (await db.transaction(() => issueToken(db,'student-activation','outside',email,hash(second.code),-10)))!
+    await expect(completeAcademyActivation(db,expired.raw,'fictional-passphrase')).rejects.toMatchObject({status:400})
+    const current = (await db.transaction(() => issueToken(db,'student-activation','outside',email,hash(second.code),60_000)))!
+    const sessions = await Promise.allSettled([1,2].map(() => completeAcademyActivation(db,current.raw,'fictional-passphrase')))
     const activated = sessions.find((result) => result.status === 'fulfilled')
     expect(sessions.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
     expect(activated?.status === 'fulfilled' && (await studentSession(db, activated.value))?.id).toBe('outside')
     const old = await studentLogin(db, 'outside@local.example', 'fictional-passphrase')
-    const reset = await issueActivation(db, 'teacher', 'outside')
-    await activateStudent(db, reset.code, 'outside@local.example', 'different-passphrase')
+    await expect(issueActivation(db,'teacher','outside',email)).rejects.toMatchObject({status:409})
+    const account = (await db.one<{password:string}>('SELECT password FROM student_accounts WHERE student_id=?','outside'))!
+    const reset = (await db.transaction(() => issueToken(db,'student-reset','outside',email,hash(account.password),60_000)))!
+    await expect(resetAccountPassword(db,'lecturer',reset.raw,'different-passphrase')).rejects.toMatchObject({status:400})
+    await db.run("UPDATE student_accounts SET email='address-change@local.example' WHERE student_id='outside'")
+    await expect(resetAccountPassword(db,'student',reset.raw,'different-passphrase')).rejects.toMatchObject({status:400})
+    await db.run("UPDATE student_accounts SET email=? WHERE student_id='outside'",email)
+    await resetAccountPassword(db,'student',reset.raw,'different-passphrase')
+    await expect(resetAccountPassword(db,'student',reset.raw,'another-passphrase')).rejects.toMatchObject({status:400})
     expect(await studentSession(db, old)).toBeUndefined()
+    const expiring = await studentLogin(db,email,'different-passphrase')
+    await db.run('UPDATE student_sessions SET expires=? WHERE digest=?',Date.now()-1,hash(expiring))
+    expect(await studentSession(db,expiring)).toBeUndefined()
     await expect(studentLogin(db, 'outside@local.example', 'fictional-passphrase')).rejects.toMatchObject({ status: 401 })
     expect((await db.all('SELECT id FROM students')).length).toBe(4)
   })

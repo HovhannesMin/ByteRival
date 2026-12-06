@@ -18,7 +18,7 @@ export function AnimatedGuestAuroraHero({ title, description, children, label = 
     <NeuralConstellation className="guest-constellation" />
     <div className="guest-hero-shade" aria-hidden="true" />
     <div className="guest-hero-copy">
-      <span className="guest-kicker"><Sparkles size={15} aria-hidden="true" />{t(label)}</span>
+      {label && <span className="guest-kicker"><Sparkles size={15} aria-hidden="true" />{t(label)}</span>}
       <h1 id={id + '-title'}>{t(title)}</h1>
       <p>{t(description)}</p>
       {children}

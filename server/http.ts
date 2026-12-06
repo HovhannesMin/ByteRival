@@ -22,7 +22,10 @@ import {
   sessions,
   studentProfile,
 } from './academy'
-import { hash, id, passwordHash, Problem, required, token, verifyPassword, type DB } from './db'
+import { hash, id, Problem, required, token, type DB } from './db'
+import { accountEmail, currentPassword, matchesPassword, passwordFields, samePassword } from './credentials'
+import { changeAccountPassword, eligibleAccount } from './account-lifecycle'
+import { accountRoutes, platformRoutes } from './platform-routes'
 import {
   artStyles,
   coverField,
@@ -40,7 +43,7 @@ import {
 import { learnerOwner } from './learner-registration'
 import { accuracyRatio, defaultRankingMode, leaderboardMetrics, rankingModes, type LeaderboardMetric } from '../shared/ranking'
 import { practiceModes } from '../shared/practice'
-import type { GameEngine } from './game'
+import { activeGamePlayer, type GameEngine } from './game'
 import { Practice, setPublicPracticePermission } from './practice'
 import { studentRouter } from './student-routes'
 import { studentSession, studentToken } from './student-auth'
@@ -57,7 +60,6 @@ const authCookie = 'qa_staff'
 const playerCookie = (room: string) => `qa_p_${room}`
 const signInDuration = 86_400_000 * 7
 const playerDuration = 86_400_000 * 30
-const dummyPassword = passwordHash('unused login digest')
 const production = () => process.env.NODE_ENV === 'production'
 const configOrigin = () => process.env.PUBLIC_ORIGIN
 export const body = <T>(schema: z.ZodType<T>, input: unknown): T => {
@@ -98,6 +100,7 @@ type LecturerRow = Omit<Lecturer, 'preferences' | 'demo'> & {
   preferences: string
   demo: number
   password: string
+  platform_admin: number
 }
 function lecturer(row: LecturerRow): Lecturer {
   return {
@@ -105,6 +108,7 @@ function lecturer(row: LecturerRow): Lecturer {
     email: row.email,
     name: row.name,
     demo: Boolean(row.demo),
+    platformAdmin: Boolean(row.platform_admin),
     preferences: preferencesSchema.parse(JSON.parse(row.preferences)),
   }
 }
@@ -112,8 +116,10 @@ export async function signedIn(db: DB, header?: string) {
   const raw = appCookie(header, authCookie)
   return raw
     ? (await db.one<LecturerRow>(
-        `SELECT l.* FROM lecturers l JOIN auth_sessions a ON a.lecturer_id=l.id
-    WHERE a.token=? AND a.expires>? AND l.id<>? AND (?=0 OR l.demo=0)`,
+        `SELECT l.*, CASE WHEN p.lecturer_id IS NULL THEN 0 ELSE 1 END AS platform_admin
+        FROM lecturers l JOIN auth_sessions a ON a.lecturer_id=l.id LEFT JOIN platform_admins p ON p.lecturer_id=l.id
+        WHERE a.token=? AND a.expires>? AND l.id<>? AND (?=0 OR l.demo=0)
+        AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='lecturer' AND b.account_id=l.id)`,
         hash(raw),
         Date.now(),
         learnerOwner,
@@ -121,8 +127,9 @@ export async function signedIn(db: DB, header?: string) {
       ))
     : undefined
 }
-async function makeAuth(db: DB, res: Response, owner: string) {
+async function makeAuth(db: DB, res: Response, owner: string, previous?: string) {
   const raw = token()
+  if (previous) await db.run('DELETE FROM auth_sessions WHERE token=?', hash(previous))
   await db.run('DELETE FROM auth_sessions WHERE expires<=?', Date.now())
   await db.run('INSERT INTO auth_sessions VALUES (?,?,?)', hash(raw), owner, Date.now() + signInDuration)
   setCookie(res, authCookie, raw, signInDuration)
@@ -387,6 +394,8 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   })
   api.use(express.json({ limit: '4mb' }))
   api.use('/student', studentRouter(db, practice, practiceNotify))
+  api.use('/account', accountRoutes(db))
+  api.use('/platform', platformRoutes(db, (header) => signedIn(db, header)))
   api.get('/health', async (_req, res) => {
     try { await db.one('SELECT 1 AS ok'); res.json({ ok: true }) }
     catch { res.status(503).json({ ok: false }) }
@@ -395,22 +404,24 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const user = (await signedIn(db, req.headers.cookie))
     res.json({ user: user ? lecturer(user) : null })
   })
-  const access = limit(20, 60_000, 'Too many attempts. Try again in a minute.')
-  api.post('/login', access, async (req, res) => {
-    const input = body(
-      z.object({ email: z.email().max(200), password: z.string().min(1).max(128) }),
-      req.body,
-    )
-    const user = (await db.one<LecturerRow>(
-      'SELECT * FROM lecturers WHERE email=? AND id<>? AND (?=0 OR demo=0)',
-      input.email.toLowerCase(),
-      learnerOwner,
-      Number(production()),
-    ))
-    const authorized = verifyPassword(input.password, user?.password ?? dummyPassword)
-    if (!user || !authorized) throw new Problem(401, 'Email or password is incorrect.')
-    await makeAuth(db, res, user.id)
-    res.json({ user: lecturer(user) })
+  const loginAttempts = limit(20, 60_000, 'Too many attempts. Try again in a minute.')
+  api.post('/login', loginAttempts, rateLimit({
+    windowMs:60_000, limit:12, standardHeaders:'draft-8', legacyHeaders:false,
+    keyGenerator:(req) => hash(String(req.body?.email ?? '').slice(0,200).toLowerCase()),
+    message:{ error:'Too many attempts. Try again in a minute.' },
+  }), async (req, res) => {
+    const { email,password } = body(z.object({ email:accountEmail,password:currentPassword }),req.body)
+    const user = await eligibleAccount(db,'lecturer',email,true)
+    if (!await matchesPassword(password,user?.password) || !user) throw new Problem(401, 'Email or password is incorrect.')
+    const profile = await db.transaction(async () => {
+      const active = await eligibleAccount(db,'lecturer',user.id)
+      if (active?.password !== user.password) throw new Problem(401, 'Email or password is incorrect.')
+      const row = required(await db.one<LecturerRow>(`SELECT l.*,CASE WHEN p.lecturer_id IS NULL THEN 0 ELSE 1 END AS platform_admin
+        FROM lecturers l LEFT JOIN platform_admins p ON p.lecturer_id=l.id WHERE l.id=?`,user.id))
+      await makeAuth(db,res,user.id,appCookie(req.headers.cookie,authCookie))
+      return lecturer(row)
+    })
+    res.json({user:profile})
   })
   const guestAccess = express.Router()
   const guestPin = z.string().regex(/^\d{6}$/)
@@ -540,7 +551,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         FROM participants p JOIN results r ON r.game_id=p.game_id AND r.participant_id=p.id
         JOIN games g ON g.id=p.game_id
         LEFT JOIN session_achievements a ON a.game_id=r.game_id AND a.participant_id=r.participant_id
-        WHERE p.game_id=? AND p.token_hash=? AND p.removed=0 AND g.completed IS NOT NULL`, room, hash(raw)),
+        WHERE p.game_id=? AND p.token_hash=? AND p.removed=0 AND g.completed IS NOT NULL AND ${activeGamePlayer}`, room, hash(raw),Date.now()),
       'Your final result is unavailable.')
     const { snapshot, ...safe } = result
     res.json({ ...safe, performance: snapshot ? JSON.parse(snapshot) as unknown : undefined })
@@ -576,12 +587,23 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     next()
   })
   const owner = (res: Response) => (res.locals.user as LecturerRow).id
+  const access = rateLimit({
+    windowMs:60_000, limit:20, standardHeaders:'draft-8', legacyHeaders:false,
+    keyGenerator:(_req,res) => owner(res),
+    message:{ error:'Too many attempts. Try again in a minute.' },
+  })
   studentStaffRoutes(staff, db, games, owner, access)
   staff.post('/logout', async (req, res) => {
     const raw = appCookie(req.headers.cookie, authCookie)
     if (raw) await db.run('DELETE FROM auth_sessions WHERE token=?', hash(raw))
     setCookie(res, authCookie, '', 0)
     res.json({ ok: true })
+  })
+  staff.put('/password', access, async (req, res) => {
+    const data = body(z.strictObject({ current:currentPassword,...passwordFields }).refine(samePassword, 'Passwords do not match.'), req.body)
+    await changeAccountPassword(db,'lecturer',owner(res),data.current,data.password)
+    setCookie(res,authCookie,'',0)
+    res.sendStatus(204)
   })
   staff.put('/preferences', async (req, res) => {
     const preferences = body(preferencesSchema, req.body)

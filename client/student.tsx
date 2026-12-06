@@ -30,13 +30,14 @@ const modeIcons = { classic: BookOpen, lightning: Zap, level: Layers, neural: Br
 
 export function StudentShell() {
   const { t } = useTranslation()
-  const auth = useResource<{ user: StudentIdentity | null; preview?: boolean }>('/student/auth')
+  const auth = useResource<{ user: StudentIdentity | null; preview?: boolean; independent?: boolean }>('/student/auth')
   const location = useLocation()
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [visiblePassword, setVisiblePassword] = useState(false)
   const [verification, setVerification] = useState<{ previewCode?: string } | null>(null)
+  const [activationSent, setActivationSent] = useState(false)
   const user = auth.data?.user
   const [navOpen, setNavOpen] = useState(false)
   const activating = location.pathname === '/student/activate'
@@ -48,6 +49,7 @@ export function StudentShell() {
   const verifying = registering && verification !== null
   useEffect(() => {
     setVerification(null)
+    setActivationSent(false)
     setVisiblePassword(false)
     setError('')
   }, [location.pathname])
@@ -65,7 +67,12 @@ export function StudentShell() {
         setVerification(await api<{ previewCode?: string }>('/student/register', 'POST', data))
         return
       }
-      await api('/student/' + (activating ? 'activate' : verifying ? 'register/verify' : 'login'), 'POST', data)
+      if (activating) {
+        await api('/student/activate', 'POST', { code:data.code,email:data.email })
+        setActivationSent(true)
+        return
+      }
+      await api('/student/' + (verifying ? 'register/verify' : 'login'), 'POST', data)
       if (demo && location.pathname === '/student') navigate('/student/practice')
       if (livePin) navigate('/join?pin=' + livePin, { replace: true })
       else if (activating || registering) navigate('/student', { replace: true })
@@ -77,6 +84,7 @@ export function StudentShell() {
     <button className="button secondary" onClick={auth.refresh}>{t('Retry')}</button>
   </Empty>
   if (!auth.data) return <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
+  const registrationClosed = registering && !verifying && !auth.data.independent
   return <div className="universe">
     <a className="skip-link" href="#student-main">{t('Skip to content')}</a>
     <header className="universe-bar">
@@ -99,7 +107,9 @@ export function StudentShell() {
           disabled={busy} onClick={() => void signIn({ email: demoStudent.email, password: demoStudent.password }, true)}>
           <Zap size={18} /> {t('Try as a demo student')}
         </button>}
-        <form className="form-stack" key={verifying ? 'verify' : location.pathname} onSubmit={(event) => {
+        {registrationClosed && <Alert>{t('Independent student registration is currently closed.')}</Alert>}
+        {activationSent && <p role="status">{t('Check your email for a link to activate your student account.')}</p>}
+        {!registrationClosed && !activationSent && <form className="form-stack" key={verifying ? 'verify' : location.pathname} onSubmit={(event) => {
           event.preventDefault()
           void signIn(Object.fromEntries(new FormData(event.currentTarget)))
         }}>
@@ -115,29 +125,31 @@ export function StudentShell() {
             <label>{t('Last name')}<input name="last_name" autoComplete="family-name" maxLength={60} required /></label>
           </>}
           <label>{t('Email address')}<input type="email" name="email" required autoComplete="username" /></label>
-          <div className="access-password">
+          {!activating && <div className="access-password">
             <label htmlFor="student-password">{t('Password')}</label>
             <div><input id="student-password" type={visiblePassword ? 'text' : 'password'} name="password" required maxLength={128}
               minLength={activating || registering ? 12 : undefined} autoComplete={activating || registering ? 'new-password' : 'current-password'} />
               <button type="button" className="icon-button" aria-controls="student-password" aria-label={t(visiblePassword ? 'Hide password' : 'Show password')}
                 onClick={() => setVisiblePassword(!visiblePassword)}>{visiblePassword ? <EyeOff size={19} /> : <Eye size={19} />}</button></div>
-          </div>
+          </div>}
           {registering && <label>{t('Repeat password')}<input type="password" name="confirmPassword" required
             autoComplete="new-password" minLength={12} maxLength={128} /></label>}
           </>}
           <Alert>{t(error)}</Alert>
-          <button className="button primary" disabled={busy}>{t(activating ? 'Activate account' : verifying ? 'Verify email' : registering ? 'Create account' : 'Sign in')}</button>
+          <button className="button primary" disabled={busy}>{t(activating ? 'Send activation email' : verifying ? 'Verify email' : registering ? 'Create account' : 'Sign in')}</button>
           {verifying && <button className="button secondary" type="button" disabled={busy}
             onClick={() => { setVerification(null); setError('') }}>{t('Start again or request a new code')}</button>}
-        </form>
+        </form>}
+        {activationSent && <button className="button secondary" onClick={() => setActivationSent(false)}>{t('Start again or request a new link')}</button>}
         <div className="access-actions student-access-actions">
           {activating || registering ? <Link to={'/student' + liveQuery}>{t('Student sign in')}</Link> : <>
             <GuestEntryButton to={livePin ? '/join?pin=' + livePin + '&guest=1' : '/guest'} description="No account needed. Explore and play." />
             <div className="access-grid">
-              <AccessLink to={'/student/activate' + liveQuery} title="Create Account" description="Activate your student access." icon={GraduationCap} />
+              <AccessLink to={'/student/activate' + liveQuery} title="Activate student account" description="Use a lecturer invitation." icon={GraduationCap} />
               <AccessLink to={livePin ? '/join?pin=' + livePin : '/join'} title="Join a Quiz" description="Enter a game PIN." icon={Radio} />
             </div>
-            <Link className="access-staff-link" to={'/student/register' + liveQuery}>{t('Create a student account')}</Link>
+            {auth.data.independent && <Link className="access-staff-link" to={'/student/register' + liveQuery}>{t('Create a student account')}</Link>}
+            <Link className="access-staff-link" to="/account/forgot/student">{t('Forgot password')}</Link>
           </>}
           <AccessLink to="/#lecturer-login" title="Lecturer workspace" description="Manage your classroom." icon={Presentation} />
         </div>
@@ -435,6 +447,7 @@ export function StudentSettings() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [reduced, setReduced] = useState(user.reduceMotion)
+  const [linkCode, setLinkCode] = useState('')
   const [busy, setBusy] = useState(false)
   return <div className="universe-stack">
     <Header title={t('Settings')} />
@@ -449,6 +462,17 @@ export function StudentSettings() {
         } catch (error) { setError((error as Error).message) }
       }} />{t('Reduce motion')}</label>
     </section>
+    {user.independent && <section className="panel universe-card universe-stack">
+      <h2>{t('Link to your academic roster')}</h2>
+      <p>{t('Give this one-time linking code only to the lecturer who should connect your account to their roster.')}</p>
+      <button className="button secondary" disabled={busy} onClick={async () => {
+        setBusy(true);setError('')
+        try { setLinkCode((await api<{code:string}>('/student/link-code','POST')).code) }
+        catch (failure) { setError(t((failure as Error).message)) }
+        finally { setBusy(false) }
+      }}>{t('Create linking code')}</button>
+      {linkCode && <div><code>{linkCode}</code> <Copy value={linkCode} label={t('Copy linking code')} /></div>}
+    </section>}
     <section className="panel universe-card"><h2>{t('Change password')}</h2>
       <form className="form-stack" onSubmit={async (event) => {
         event.preventDefault()
@@ -456,12 +480,17 @@ export function StudentSettings() {
         setBusy(true)
         setError('')
         setMessage('')
-        try { await api('/student/password', 'PUT', Object.fromEntries(new FormData(form))); form.reset(); setMessage(t('Password changed.')) }
+        try {
+          const data = Object.fromEntries(new FormData(form))
+          if (data.password !== data.confirmPassword) throw new Error('Passwords do not match.')
+          await api('/student/password', 'PUT', data); form.reset(); setMessage(t('Password changed.'))
+        }
         catch (error) { setError((error as Error).message) }
         finally { setBusy(false) }
       }}>
         <label>{t('Current password')}<input type="password" name="current" required autoComplete="current-password" maxLength={128} /></label>
         <label>{t('New password')}<input type="password" name="password" required autoComplete="new-password" minLength={12} maxLength={128} /></label>
+        <label>{t('Repeat password')}<input type="password" name="confirmPassword" required autoComplete="new-password" minLength={12} maxLength={128} /></label>
         <button className="button primary" disabled={busy}>{t('Change password')}</button>
       </form>
       <p role="status">{message}</p><Alert>{error}</Alert>

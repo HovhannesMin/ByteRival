@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "concurrently -k -n api,web 'node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/index.ts' 'vite --host 0.0.0.0'",
     "preview:student-universe": "bash scripts/preview-student-universe.sh",
+    "preview:authentication": "bash scripts/preview-authentication.sh",
     "preview:guest": "bash scripts/preview-guest.sh",
     "preview:ranking": "bash scripts/preview-ranking.sh",
     "test:load:student-universe": "bash scripts/load-student-universe.sh",
@@ -18,6 +19,7 @@
     "db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/migrate.ts",
     "db:transfer-neon": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/transfer-to-postgres.ts",
     "lecturer:create": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/create-lecturer.ts",
+    "platform:admin": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/provision-admin.ts",
     "db:seed": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/seed.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

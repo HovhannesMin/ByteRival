@@ -28,13 +28,18 @@ export async function beginLearnerRegistration(db: DB, input: Registration) {
   const challenge = hash(raw)
   const code = String(randomInt(100_000_000)).padStart(8, '0')
   const password = await digestStudentPassword(input.password)
-  const expires = Date.now() + registrationAge
-  await db.run('DELETE FROM student_pending_registrations WHERE expires<=?', Date.now())
-  await db.run(`INSERT INTO student_pending_registrations(email,first_name,last_name,password,challenge,code,expires)
-    VALUES (?,?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET
-      first_name=excluded.first_name,last_name=excluded.last_name,password=excluded.password,
-      challenge=excluded.challenge,code=excluded.code,expires=excluded.expires,attempts=5`,
-    input.email, input.first_name, input.last_name, password, challenge, hash(raw + ':' + code), expires)
+  await db.transaction(async () => {
+    const now = Date.now()
+    if (await db.one('SELECT 1 FROM student_accounts WHERE email=?',input.email)) throw new Problem(409,existingAccount)
+    if (await db.one('SELECT 1 FROM student_pending_registrations WHERE email=? AND expires>?',input.email,now+registrationAge-60_000))
+      throw new Problem(429,'Wait one minute before requesting another verification code.')
+    await db.run('DELETE FROM student_pending_registrations WHERE expires<=?', now)
+    await db.run(`INSERT INTO student_pending_registrations(email,first_name,last_name,password,challenge,code,expires)
+      VALUES (?,?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET
+        first_name=excluded.first_name,last_name=excluded.last_name,password=excluded.password,
+        challenge=excluded.challenge,code=excluded.code,expires=excluded.expires,attempts=5`,
+      input.email, input.first_name, input.last_name, password, challenge, hash(raw + ':' + code), now+registrationAge)
+  })
   try {
     return { raw, previewCode: await sendVerificationEmail(input.email, code) }
   } catch (error) {
@@ -61,8 +66,9 @@ export async function verifyLearnerRegistration(db: DB, raw: string | undefined,
     const name = input.first_name + ' ' + input.last_name
     await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)',
       account, learnerOwner, input.first_name, input.last_name, name, randomInt(20), hash(token()), 0, Date.now())
-    await db.run('INSERT INTO student_accounts(student_id,email,password,created) VALUES (?,?,?,?)',
-      account, input.email, input.password, Date.now())
+    const now = Date.now()
+    await db.run('INSERT INTO student_accounts(student_id,email,password,created,verified_at) VALUES (?,?,?,?,?)',
+      account, input.email, input.password, now, now)
     return newStudentSession(db, account)
   })
   if (result === null) throw new Problem(409, existingAccount)

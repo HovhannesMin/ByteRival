@@ -14,6 +14,7 @@ import {
   FilePlus2,
   FileUp,
   GraduationCap,
+  Presentation,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -32,6 +33,7 @@ import { Brand, BrandLoading, BrandLogo } from './brand'
 import { AuroraArtwork, AuroraCount } from './aurora'
 import { ThemeControl } from './theme'
 import { AccessLink, GuestEntryButton } from './guest-entry'
+import { useAccountCapabilities } from './account-entry'
 import { useResource, useWorkspace, WorkspaceContext } from './state'
 import {
   type Course,
@@ -72,6 +74,7 @@ const navigationGroups = [
 
 function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
   const { t } = useTranslation()
+  const capabilities = useAccountCapabilities()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -109,9 +112,10 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
               <GuestEntryButton description="No account needed. Explore and play." />
               <div className="access-grid">
                 <AccessLink title="Student Portal" description="Practice with your student account." to="/student/practice" icon={GraduationCap} />
-                <AccessLink title="Join a Quiz" description="Enter a game PIN." to="/join" icon={Radio} />
+                <a className="access-link" href="#lecturer-login"><Presentation size={20} aria-hidden="true" />
+                  <span><strong>{t('Lecturer Sign In')}</strong><small>{t('Manage your classroom.')}</small></span>
+                  <ArrowUpRight size={15} aria-hidden="true" /></a>
               </div>
-              <a className="access-staff-link" href="#lecturer-login">{t('Lecturer Sign In')} <ArrowUpRight size={15} aria-hidden="true" /></a>
             </div>
           </div>
           <div className="aurora-visual">
@@ -150,6 +154,10 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
               {busy ? t('Please wait…') : t('Sign in')}
             </button>
           </form>
+          <div className="access-actions">
+            <Link to="/account/forgot/lecturer">{t('Forgot password')}</Link>
+            {capabilities.data?.lecturerApplications && <Link to="/account/lecturer/apply">{t('Apply as a lecturer')}</Link>}
+          </div>
         </section>
       </div>
       <footer className="aurora-footer">{t('Learn. Play. Code. Grow.')}</footer>
@@ -591,6 +599,10 @@ export function Settings() {
     useResource<{ action: string; entity: string; detail: string; created: number }[]>('/audit')
   return (
     <>
+      <div className="universe-tools">
+        <Link className="button secondary" to="/account/change/lecturer">{t('Change password')}</Link>
+        {user.platformAdmin && <Link className="button secondary" to="/platform-admin">{t('Platform administration')}</Link>}
+      </div>
       <Header
         title={t('Settings')}
         description={t('Manage your workspace appearance and arena audio.')}

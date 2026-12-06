@@ -8,18 +8,36 @@ import { publicationJoins, publishedQuestions, publishedTitle } from './quiz-pub
 import { guestPermissionList, setGuestPermission } from './guest-practice'
 import { setPracticePermission, setPublicPracticePermission } from './practice'
 import { linkLearner, unlinkLearner } from './learner-registration'
-import { issueActivation } from './student-auth'
+import { issueActivation, revokeActivation } from './student-auth'
+import { invitationUrl } from './account-lifecycle'
+import { requireAccountEmail, sendAccountEmail } from './account-email'
+import { consumeAccountToken } from './account-tokens'
+import { accountEmail, capability } from './credentials'
 import { archivedRecords, checkDeletion, permanentlyDelete, recordTypes } from './student-management'
 
 export function studentStaffRoutes(staff: Router, db: DB, games: GameEngine, owner: (res: Response) => string, access: RequestHandler) {
   staff.get('/student-accounts', async (_req, res) => {
     res.json(await db.all(`SELECT s.id,s.display_name AS name,s.archived,a.email,
-      l.account_id AS verified_account FROM students s LEFT JOIN student_accounts a ON a.student_id=s.id
-      LEFT JOIN student_account_links l ON l.student_id=s.id AND l.owner=s.owner WHERE s.owner=? ORDER BY s.display_name`, owner(res)))
+      l.account_id AS verified_account,
+      CASE WHEN a.student_id IS NOT NULL OR l.account_id IS NOT NULL THEN 'active'
+        WHEN i.revoked IS NOT NULL THEN 'revoked' WHEN i.expires<=? THEN 'expired'
+        WHEN t.expires>? THEN 'verifying' WHEN i.recipient IS NOT NULL THEN 'pending' ELSE 'none' END AS invitation_status,
+      i.recipient AS recipient
+      FROM students s LEFT JOIN student_accounts a ON a.student_id=s.id
+      LEFT JOIN student_account_links l ON l.student_id=s.id AND l.owner=s.owner
+      LEFT JOIN student_activations i ON i.student_id=s.id
+      LEFT JOIN account_tokens t ON t.subject=s.id AND t.purpose='student-activation'
+      WHERE s.owner=? ORDER BY s.display_name`, Date.now(), Date.now(), owner(res)))
   })
   staff.put('/student-accounts/:id/verification', access, async (req, res) => {
-    const { accountId } = body(z.object({ accountId: gameIdSchema }), req.body)
-    await linkLearner(db, owner(res), body(identifiers, req.params.id), accountId)
+    const { accountId, linkCode } = body(z.strictObject({ accountId: gameIdSchema, linkCode:capability }), req.body)
+    await db.transaction(async () => {
+      const consent = await consumeAccountToken(db,'student-link',linkCode)
+      if (consent.subject !== accountId || !await db.one(`SELECT 1 FROM student_accounts a WHERE student_id=? AND email=?
+        AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='student' AND b.account_id=a.student_id)`,accountId,consent.recipient))
+        throw new Problem(403,'This linking code does not belong to that account.')
+      await linkLearner(db, owner(res), body(identifiers, req.params.id), accountId)
+    })
     res.sendStatus(204)
   })
   staff.delete('/student-accounts/:id/verification', access, async (req, res) => {
@@ -27,12 +45,28 @@ export function studentStaffRoutes(staff: Router, db: DB, games: GameEngine, own
     res.sendStatus(204)
   })
   staff.post('/student-accounts/:id/invitation', access, async (req, res) => {
-    res.status(201).json(await issueActivation(db, owner(res), body(identifiers, req.params.id)))
+    const { email, send } = body(z.strictObject({email:accountEmail,send:z.boolean().default(false)}),req.body)
+    if (send) requireAccountEmail()
+    const invite = await issueActivation(db, owner(res), body(identifiers, req.params.id), email)
+    const link = invitationUrl(invite.code)
+    if (send) await sendAccountEmail(email,'student-invitation',link,invite.expires)
+    res.status(201).json({ ...invite,link,sent:send })
+  })
+  staff.post('/student-accounts/invitations', access, async (req,res) => {
+    const invitations = body(z.strictObject({ invitations:z.array(z.strictObject({student:identifiers,email:accountEmail})).min(1).max(20)
+      .refine((rows) => new Set(rows.map(row => row.student)).size===rows.length,'Use each student once.') }),req.body).invitations
+    const links = await db.transaction(async () => {
+      const result = []
+      for (const row of invitations) {
+        const invite = await issueActivation(db,owner(res),row.student,row.email)
+        result.push({student:row.student,link:invitationUrl(invite.code),expires:invite.expires})
+      }
+      return result
+    })
+    res.status(201).json(links)
   })
   staff.delete('/student-accounts/:id/invitation', access, async (req, res) => {
-    const student = body(identifiers, req.params.id)
-    await db.run('DELETE FROM student_activations WHERE student_id=? AND student_id IN (SELECT id FROM students WHERE owner=?)',
-      student, owner(res))
+    await revokeActivation(db, owner(res), body(identifiers, req.params.id))
     res.sendStatus(204)
   })
   staff.get('/guest-permissions', async (_req, res) => {

@@ -5,11 +5,13 @@ import { z } from 'zod'
 import { gameIdSchema, identifiers, textField } from '../shared/model'
 import { practiceModes } from '../shared/practice'
 import { studentPreviewDatabase } from '../shared/student-preview'
-import { hash, type DB } from './db'
+import { hash, Problem, type DB } from './db'
+import { beginAcademyActivation, changeAccountPassword, independentRegistration, publicCapabilities } from './account-lifecycle'
+import { issueToken } from './account-tokens'
 import { body, limit } from './http'
 import type { Practice } from './practice'
 import {
-  activateStudent, changeStudentPassword, publicStudent, requireStudentSession,
+  publicStudent, requireStudentSession,
   studentCookie, studentLogin, studentSession, studentToken, type StudentAccount,
 } from './student-auth'
 import { beginLearnerRegistration, registrationAge, verifyLearnerRegistration } from './learner-registration'
@@ -36,10 +38,13 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
   const joinLimit = limit(125, 60_000, 'Too many practice room attempts.')
   api.get('/auth', async (req, res) => {
     const user = await studentSession(db, studentToken(req.headers.cookie))
+    const preview = process.env.NODE_ENV === 'development' && process.env.DATABASE_BACKEND === 'sqlite'
+      && process.env.DATABASE_PATH === studentPreviewDatabase
+    const availability = publicCapabilities()
     res.json({
       user: user ? publicStudent(user) : null,
-      preview: process.env.NODE_ENV === 'development' && process.env.DATABASE_BACKEND === 'sqlite'
-        && process.env.DATABASE_PATH === studentPreviewDatabase,
+      ...availability,preview,
+      independent: availability.independent || (preview && independentRegistration() && process.env.BYTERIVAL_LOCAL_EMAIL_PREVIEW==='1'),
     })
   })
   api.post('/register', limit(120, 60 * 60_000, 'Too many registration attempts.'), rateLimit({
@@ -47,6 +52,7 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     keyGenerator: (req) => hash(String(req.body?.email ?? '').slice(0, 200).toLowerCase()),
     message: { error: 'Too many registration attempts.' },
   }), async (req, res) => {
+    if (!independentRegistration()) throw new Problem(404, 'Independent student registration is currently closed.')
     const input = body(z.object({
       first_name: textField(60), last_name: textField(60), email, password, confirmPassword: password,
     }).strict().refine((data) => data.password === data.confirmPassword, 'Passwords do not match.'), req.body)
@@ -55,6 +61,7 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     res.set('Cache-Control', 'no-store').status(202).json({ previewCode })
   })
   api.post('/register/verify', limit(180, 60_000, 'Too many verification attempts.'), async (req, res) => {
+    if (!independentRegistration()) throw new Problem(404, 'Independent student registration is currently closed.')
     const { code } = body(z.object({ code: z.string().regex(/^\d{8}$/) }).strict(), req.body)
     const raw = parseCookie(req.headers.cookie ?? '')[registrationCookieName]
     studentCookie(res, await verifyLearnerRegistration(db, raw, code), true)
@@ -62,9 +69,9 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     res.sendStatus(204)
   })
   api.post('/activate', access, attempt('code'), async (req, res) => {
-    const input = body(z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{43}$/), email, password }), req.body)
-    studentCookie(res, await activateStudent(db, input.code, input.email, input.password), true)
-    res.sendStatus(204)
+    const input = body(z.strictObject({ code: z.string().regex(/^[A-Za-z0-9_-]{43}$/), email }), req.body)
+    await beginAcademyActivation(db, input.code, input.email)
+    res.sendStatus(202)
   })
   api.post('/login', access, attempt('email'), async (req, res) => {
     const input = body(z.object({ email, password: z.string().min(1).max(128) }), req.body)
@@ -83,14 +90,29 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     studentCookie(res, '', false)
     res.sendStatus(204)
   })
+  api.post('/link-code', access, async (_req, res) => {
+    const account = user(res)
+    const issued = await db.transaction(async () => {
+      if (!await db.one(`SELECT 1 FROM student_accounts a JOIN students s ON s.id=a.student_id
+        WHERE s.id=? AND s.owner='auriqade-independent-learners'`,account.id))
+        throw new Problem(409, 'Only an independent student can create a linking code.')
+      return issueToken(db,'student-link',account.id,account.email,'',10*60_000)
+    })
+    if (!issued) throw new Problem(429,'Wait one minute before requesting another linking code.')
+    res.json({ code:issued.raw, expires:issued.expires })
+  })
   api.put('/preferences', async (req, res) => {
     const preferences = body(z.object({ reduceMotion: z.boolean() }).strict(), req.body)
     await db.run('UPDATE student_accounts SET preferences=? WHERE student_id=?', JSON.stringify(preferences), user(res).id)
     res.json(preferences)
   })
   api.put('/password', access, rateLimit({ windowMs: 60_000, limit: 12, keyGenerator: (_req, res) => user(res).id, message: { error: 'Too many attempts.' } }), async (req, res) => {
-    const input = body(z.object({ current: z.string().min(1).max(128), password }), req.body)
-    studentCookie(res, await changeStudentPassword(db, user(res), input.current, input.password), true)
+    const input = body(z.strictObject({ current: z.string().min(1).max(128), password, confirmPassword:password })
+      .refine((data) => data.password===data.confirmPassword,'Passwords do not match.'), req.body)
+    await changeAccountPassword(db,'student',user(res).id,input.current,input.password)
+    // The password change revokes all previous devices before this fresh session.
+    const live = await studentLogin(db,user(res).email,input.password)
+    studentCookie(res, live, true)
     res.sendStatus(204)
   })
   api.get('/home', async (_req, res) => res.json(await studentHome(db, user(res))))
