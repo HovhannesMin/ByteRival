@@ -4,6 +4,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { io, type Socket } from 'socket.io-client'
 import { openDatabase, id, hash, passwordHash } from '../server/db'
 import { setGuestPermission } from '../server/guest-practice'
+import { setPublicPracticePermission } from '../server/practice'
+import { publicPracticeGroup } from '../server/learner-registration'
+import type { IntegrityAck, IntegrityObservation, IntegrityReport } from '../shared/integrity'
+import type { GuestState } from '../shared/guest'
+import type { PracticeState } from '../shared/practice'
 import { loadDatabaseIdentity } from '../server/load-metrics'
 import type { AnswerReceipt } from '../shared/answer-policy'
 import { compareRank, type GameState, type Question, type SessionReport } from '../shared/model'
@@ -15,6 +20,7 @@ assert(key && key.length >= 32, 'Missing isolated load key.')
 if (process.env.DATABASE_BACKEND === 'postgres')
   assert(new URL(process.env.DATABASE_URL_UNPOOLED!).hostname === '127.0.0.1', 'Use a local PostgreSQL test database.')
 const schema = loadDatabaseIdentity()
+const integrity = process.env.QA_INTEGRITY_LOAD === '1'
 const headers = { Origin: target.origin, 'X-Quiz-Load-Key': key, 'Content-Type': 'application/json' }
 async function api<T>(path: string, input?: object, cookie?: string) {
   const response = await fetch(new URL('/api' + path, target), {
@@ -42,9 +48,9 @@ async function waitFor(condition: () => boolean, description: string) {
 }
 
 type Client = { socket: Socket; state?: GameState; unexpected: number; intentional: boolean }
-function connect(room: string, cookie: string, role: 'host' | 'student'): Client {
+function connect(room: string, cookie: string, role: 'host' | 'student', integrityView = false): Client {
   const client: Client = { socket: io(target.origin, {
-    autoConnect: false, reconnection: false, transports: ['websocket'], auth: { room, role },
+    autoConnect: false, reconnection: false, transports: ['websocket'], auth: { room, role, integrityView },
     extraHeaders: { ...headers, Cookie: cookie }, timeout: 10_000,
   }), intentional: false, unexpected: 0 }
   client.socket.on('room:state', (state: GameState) => { client.state = state })
@@ -62,6 +68,7 @@ const owner = id(), course = id(), group = id(), quiz = id(), assignment = id()
 const email = 'editable-' + id() + '@fictional.invalid'
 const password = randomBytes(24).toString('hex')
 const recordedStudents = new Map<string, string>()
+const practiceToken = randomBytes(32).toString('base64url')
 let staff = ''
 const allClients = new Set<Client>()
 const joinWaves: { time: number; count: number }[] = []
@@ -83,15 +90,20 @@ async function prepare() {
       quiz, owner, course, 'Editable load quiz', '', null, JSON.stringify(questions), Date.now())
     await db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', assignment, group, quiz, 'Editable trial', Date.now())
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < (integrity ? 60 : 50); i++) {
       const student = id()
       const code = 'LOADTESTAA' + alphabet[Math.floor(i / alphabet.length)] + alphabet[i % alphabet.length]
       await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)', student, owner, 'Synthetic', 'Student ' + i,
         'Synthetic Student ' + i, i % 20, hash(code), 0, Date.now())
       await db.run('INSERT INTO memberships VALUES (?,?,?,0)', group, student, Date.now())
       recordedStudents.set(student, code)
+      if (integrity && i === 0) {
+        await db.run('INSERT INTO student_accounts(student_id,email,password,created) VALUES (?,?,?,?)', student, 'practice@fictional.invalid', passwordHash(password), Date.now())
+        await db.run('INSERT INTO student_sessions VALUES (?,?,?)', hash(practiceToken), student, Date.now()+600_000)
+      }
     }
     await setGuestPermission(db, owner, quiz, true)
+    if (integrity) await setPublicPracticePermission(db, owner, quiz, true)
   })
   const login = await api('/login', { email, password })
   assert(login.cookie)
@@ -100,12 +112,17 @@ async function prepare() {
 
 async function run(count: number, rounds: number, official = false) {
   const acks: number[] = [], joins: number[] = [], ingressSpread: number[] = []
+  const integrityAcks: number[] = [], dashboardTimes: number[] = []
   const participants: Client[] = []
   const { body: room } = await api<{ id: string; pin: string }>('/games',
-    { assignment_id: assignment, ranked: official, guests: !official, monitoring: 'off', rankingMode: 'speed' }, staff)
+    { assignment_id: assignment, ranked: official, guests: !official, monitoring: integrity ? 'strict' : 'off', fullscreenMonitoring:integrity, rankingMode: 'speed' }, staff)
   const action = (action: string) => api('/games/' + room.id + '/action', { action }, staff)
   const presenter = connect(room.id, staff, 'host')
   allClients.add(presenter)
+  const monitor = integrity ? connect(room.id, staff, 'host', true) : undefined
+  if (monitor) allClients.add(monitor)
+  let lastChange = 0
+  monitor?.socket.on('room:integrity:changed', () => { lastChange = performance.now() })
   try {
     const codes = [...recordedStudents.values()]
     participants.push(...await Promise.all(Array.from({ length: count }, async (_, i) => {
@@ -123,9 +140,13 @@ async function run(count: number, rounds: number, official = false) {
     await waitFor(() => participants.every((p) => p.state?.me) &&
       presenter.state?.players.filter((p) => p.connected).length === count, 'all participants')
     const ids = participants.map((p) => p.state!.me!.id)
+    if (monitor) await waitFor(() => monitor.socket.connected, 'authorized integrity monitor')
+    const streams = ids.map(() => id())
     const finals = ids.map((_, i) => i % 3 === 0 ? ['a'] : i % 3 === 1 ? ['a','b'] : ['a','b','c'])
     await action('start')
+    let rateLimitChecked = false
     for (let round = 0; round < rounds; round++) {
+      let savedEvent: IntegrityObservation | undefined
       await waitFor(() => participants.every((p) => p.state?.phase === 'QUESTION_ACTIVE' && p.state.index === round), 'active question')
       const edit = async (client: Client, revision: number, selected: string[], stale = false) => {
         const begin = performance.now()
@@ -138,7 +159,32 @@ async function run(count: number, rounds: number, official = false) {
         if (!stale) assert.deepEqual(ack.receipt.selected, selected)
         acks.push(performance.now() - begin)
       }
-      await Promise.all(participants.map((client) => edit(client, 1, ['d'])))
+      if (integrity) {
+        const kinds = ['blur','hidden','visible','copy','fullscreen-enter','fullscreen-exit'] as const
+        const makeEvents = (): IntegrityObservation[] => kinds.map((kind, i) => ({
+          id:id(), kind, sequence:round*kinds.length+i+1, question:round, ...(kind==='copy' ? {blocked:true} : {}),
+        }))
+        const events = participants.map(makeEvents)
+        const start = performance.now()
+        async function record(client: Client, index: number, selected: IntegrityObservation[]) {
+          const before = performance.now()
+          const reply = await client.socket.timeout(5000).emitWithAck('room:integrity:batch', { stream:streams[index],events:selected }) as IntegrityAck[]
+          assert.deepEqual(reply,selected.map(()=> 'recorded'))
+          integrityAcks.push(performance.now()-before)
+        }
+        await Promise.all([
+          ...participants.map((client, index)=>record(client,index,events[index])),
+          ...participants.map((client)=>edit(client,1,['d'])),
+        ])
+        savedEvent = events[0][1]
+        await record(participants[0],0,[savedEvent])
+        await waitFor(()=>lastChange>=start,'private dashboard invalidation')
+        const {body:report}=await api<IntegrityReport>('/integrity/'+room.id,undefined,staff)
+        assert.equal(report.rows.length,count)
+        assert(report.rows.every((row)=>row.exits===round+1 && row.returns===round+1 && row.copies===round+1 &&
+          row.fullscreenExits===round+1 && row.blockedAttempts===round+1))
+        dashboardTimes.push(performance.now()-start)
+      } else await Promise.all(participants.map((client) => edit(client, 1, ['d'])))
       await Promise.all(participants.map((client) => edit(client, 2, ['a','d'])))
       await Promise.all(participants.map((client, i) => edit(client, 3, finals[i])))
       assert(participants.every((p) => p.state?.phase === 'QUESTION_ACTIVE' && !p.state.reveal))
@@ -158,6 +204,15 @@ async function run(count: number, rounds: number, official = false) {
         question: questions[round].id, round, revision: 4, selected: ['d'],
       }) as { ok: boolean }
       assert.equal(late.ok, false)
+      if (savedEvent && official && count === 5 && round === rounds - 1) {
+        // The reconnect starts a fresh socket budget. Replay known IDs so this
+        // check adds no events or score changes to the classroom fixture.
+        const events = Array.from({ length: 8 }, () => savedEvent)
+        const replay = () => reconnect.socket.timeout(5000).emitWithAck('room:integrity:batch', { stream: streams[0], events })
+        for (let batch = 0; batch < 6; batch++) assert.deepEqual(await replay(), events.map(() => 'recorded'))
+        assert.deepEqual(await replay(), events.map(() => 'retry'))
+        rateLimitChecked = true
+      }
       if (round < rounds - 1) { await action('next'); await action('next') }
     }
     await Promise.all([action('finish'), action('finish')])
@@ -189,12 +244,42 @@ async function run(count: number, rounds: number, official = false) {
     assert.equal((await db.one<{ count: number }>('SELECT count(*) AS count FROM answer_drafts WHERE game_id=?', room.id))?.count, 0)
     assert.equal(participants.reduce((n, p) => n + p.unexpected, 0), 0)
     assert(statistics(acks).p95 <= 1000 && statistics(acks).p99 <= 2000)
-    return { count, rounds, official, finalized: answers.length, guestParticipants: official ? 0 : count, reconnects: rounds,
+    const monitorRecords = integrity ? await db.one<{ count:number }>('SELECT count(*) AS count FROM fair_play_events WHERE game_id=? AND stream IS NOT NULL',room.id) : undefined
+    if(integrity) assert.equal(monitorRecords?.count,count*rounds*6)
+    return { count, rounds, official, finalized: answers.length,
+      integrityEvents:monitorRecords?.count, rateLimitChecked: integrity ? rateLimitChecked : undefined, integrityAckMs:integrity ? statistics(integrityAcks) : undefined,
+      dashboardUpdateMs:integrity ? statistics(dashboardTimes) : undefined, guestParticipants: official ? 0 : count, reconnects: rounds,
       lateUpdatesRejected: rounds, duplicatesChecked: rounds * 2, unexpectedDisconnects: 0, joinMs: statistics(joins),
       ackMs: statistics(acks), serverIngressSpreadMs: statistics(ingressSpread) }
   } finally {
+    if (monitor) close(monitor)
     for (const client of [presenter, ...participants]) close(client)
   }
+}
+
+async function mixedPractice() {
+  const student='qa_student='+practiceToken
+  const {body:practice} = await api<{id:string}>('/student/practice',{quiz,group:publicPracticeGroup,kind:'solo',mode:'classic'},student)
+  await api('/student/practice/'+practice.id+'/action',{action:'start',index:-1},student)
+  const {cookie:guest} = await api('/guest/session',{})
+  assert(guest)
+  const {body:solo} = await api<GuestState>('/guest/solo',{quiz,mode:'classic'},guest)
+  for (let revision=1;revision<=3;revision++) {
+    const answer={question:questions[0].id,round:0,revision,selected:revision<3 ? ['d'] : ['a','b']}
+    await Promise.all([
+      api('/student/practice/'+practice.id+'/answer',answer,student),
+      api('/guest/solo/'+solo.id+'/answer',answer,guest),
+    ])
+  }
+  await sleep(5_100)
+  const {body:practiced}=await api<PracticeState>('/student/practice/'+practice.id,undefined,student)
+  const {body:guested}=await api<GuestState>('/guest/solo/'+solo.id,undefined,guest)
+  assert.equal(practiced.phase,'reveal')
+  assert.equal(guested.phase,'reveal')
+  assert.deepEqual(practiced.selected,['a','b'])
+  assert.deepEqual(guested.selected,['a','b'])
+  assert(practiced.reveal?.partial && guested.reveal?.partial)
+  return {registeredPractice:1,guestSolo:1}
 }
 
 try {
@@ -203,8 +288,9 @@ try {
     ['official-5', 5, () => run(5, 10, true)],
     ['guest-50', 50, () => run(50, 10)],
     ['guest-60', 60, () => run(60, 10)],
-    ['guest-25x2', 50, () => Promise.all([run(25, 3), run(25, 3)])],
+    ['guest-25x2', 50, () => integrity ? Promise.all([run(25,3,true),run(25,3),mixedPractice()]) : Promise.all([run(25,3),run(25,3)])],
     ['official-50', 50, () => run(50, 10, true)],
+    ...(integrity ? [['official-60',60,() => run(60,3,true)] as const] : []),
   ] as const) {
     await reserveJoins(count)
     await api('/load-test/reset', {})
@@ -214,7 +300,7 @@ try {
     console.log(JSON.stringify({ trial: label, ...(!Array.isArray(result) ? { result } : { rooms: result }), metrics: safe }))
   }
   const { body: board } = await api<{ id: string; played: number }[]>('/groups/' + group + '/leaderboard', undefined, staff)
-  assert.equal(board.length, 50)
+  assert.equal(board.length, integrity ? 60 : 50)
   assert(board.every((row) => row.played === 1 && recordedStudents.has(row.id)))
 } finally {
   for (const client of allClients) close(client)

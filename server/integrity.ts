@@ -1,34 +1,52 @@
 import { hash, id, Problem, required, type DB } from './db'
 import { roomBatch, type Outcome } from './room-batch'
-import type { IntegrityKind, IntegrityReport, IntegrityReview, MonitoringMode } from '../shared/integrity'
+import { integrityFreshMs, type IntegrityEpisode, type IntegrityHealth, type IntegrityKind, type IntegrityReport, type IntegrityReview, type MonitoringMode } from '../shared/integrity'
+import { activeGamePlayer } from './game'
+import { integrityRetentionDays } from './integrity-delivery'
 
-type Event = IntegrityReport['rows'][number]['events'][number] & { participant_id: string }
+type Event = Omit<IntegrityReport['rows'][number]['events'][number], 'blocked'> & { participant_id: string; blocked?: number | null }
+export type MonitorPulse = { at: number; pending: boolean; available: boolean }
 type Stored = Event & { id: string; ordinal: number }
 type Signal = { kind: IntegrityKind; digest: string; observed: number; id: string; question?: number; delayed: boolean }
-type Room = { monitoring: MonitoringMode; phase: string; question_index: number; completed: number | null; fullscreen_monitoring: number }
+type Room = { monitoring: MonitoringMode; phase: string; question_index: number; completed: number | null; fullscreen_monitoring: number;
+  integrity_policy: 1 | 2; updated: number }
 const terminal = ['FINAL_PODIUM', 'COMPLETED', 'CANCELLED']
 const connections = ['connected', 'disconnected']
 const questionScreens = ['QUESTION_ACTIVE', 'QUESTION_CLOSED', 'ANSWER_REVEAL']
 const maxEvents = 768
 
 function summarize(events: Event[]) {
-  let exits = 0, awayMs = 0, incomplete = 0, copies = 0, fullscreenExits = 0, interruptions = 0
-  let left: number | undefined, question: number | undefined, fullscreenSupported: boolean | undefined, visible: boolean | undefined
+  let exits = 0, returns = 0, awayMs = 0, maxAwayMs = 0, incomplete = 0, copies = 0, fullscreenExits = 0, interruptions = 0
+  let blockedAttempts = 0
+  let left: IntegrityEpisode | undefined, question: number | undefined, fullscreenSupported: boolean | undefined, visible: boolean | undefined
   let leftDelayed = false
+  const episodes: IntegrityEpisode[] = []
   let status: IntegrityReport['rows'][number]['status'] = 'Unknown'
   for (const event of events) {
     switch (event.kind) {
       case 'hidden':
       case 'hidden-delayed':
-        if (left === undefined) { left = event.observed; exits++; question = event.question_index; leftDelayed = event.kind === 'hidden-delayed' }
+        if (left === undefined) {
+          left = { left: event.observed, question: event.question_index }
+          episodes.push(left)
+          exits++
+          question = event.question_index
+          leftDelayed = event.kind === 'hidden-delayed'
+        }
         visible = false
         status = 'Away'
         break
       case 'visible':
       case 'visible-delayed':
         if (left !== undefined) {
+          returns++
+          left.returned = event.observed
           if (leftDelayed || event.kind === 'visible-delayed') incomplete++
-          else awayMs += Math.max(0, event.observed - left)
+          else {
+            left.duration = Math.max(0, event.observed - left.left)
+            awayMs += left.duration
+            maxAwayMs = Math.max(maxAwayMs, left.duration)
+          }
         }
         visible = true
         status = left === undefined ? 'Focused' : 'Returned'
@@ -38,31 +56,31 @@ function summarize(events: Event[]) {
       case 'focused': if (left === undefined && status !== 'Returned') status = 'Focused'; break
       case 'disconnected':
         interruptions++
-        if (left !== undefined) incomplete++
-        left = undefined
+        if (left !== undefined) leftDelayed = true
         status = 'Disconnected'
         visible = undefined
         break
       case 'connected': if (status === 'Disconnected') status = 'Unknown'; break
-      case 'copy': case 'cut': copies++; break
+      case 'coverage-gap': incomplete++; if (left) leftDelayed = true; break
+      case 'copy': case 'cut': copies++; blockedAttempts += Number(event.blocked === 1); break
       case 'fullscreen-exit': fullscreenExits++; break
       case 'fullscreen-supported': fullscreenSupported = true; break
       case 'fullscreen-unavailable': fullscreenSupported = false; break
     }
   }
-  return { exits, awayMs, incomplete: incomplete + Number(left !== undefined), question, status, copies, fullscreenExits,
+  return { exits, returns, awayMs, maxAwayMs, episodes, incomplete: incomplete + Number(left !== undefined), question, status, copies, blockedAttempts, fullscreenExits,
     interruptions, fullscreenSupported, visible, latest: events.at(-1)?.observed }
 }
 
 export function integrityRecorder(db: DB) {
   const record = roomBatch<Signal, boolean>(db, (roomId, signals) => db.transaction(async () => {
     const outcomes: Outcome<boolean>[] = signals.map(() => ({ value: false }))
-    const room = await db.one<Room>('SELECT monitoring,phase,question_index,completed,fullscreen_monitoring FROM games WHERE id=?', roomId)
+    const room = await db.one<Room>('SELECT monitoring,phase,question_index,completed,fullscreen_monitoring,integrity_policy,updated FROM games WHERE id=?', roomId)
     if (!room || room.monitoring === 'off' || terminal.includes(room.phase)) return outcomes
     const keys = [...new Set(signals.map((event) => event.digest))]
     const people = await db.all<{ id: string; token_hash: string }>(
-      `SELECT id,token_hash FROM participants WHERE game_id=? AND removed=0
-      AND token_hash IN (${keys.map(() => '?').join(',')})`, roomId, ...keys,
+      `SELECT p.id,p.token_hash FROM participants p WHERE p.game_id=? AND p.removed=0
+      AND p.token_hash IN (${keys.map(() => '?').join(',')}) AND ${activeGamePlayer}`, roomId, ...keys, Date.now(),
     )
     if (!people.length) return outcomes
     const playerByToken = new Map(people.map((person) => [person.token_hash, person.id]))
@@ -78,6 +96,7 @@ export function integrityRecorder(db: DB) {
     }
     const inserts: Stored[] = []
     for (const [index, signal] of signals.entries()) {
+      if (room.integrity_policy === 2 && !connections.includes(signal.kind)) continue
       const player = playerByToken.get(signal.digest)
       if (!player) continue
       const events = grouped.get(player) ?? []
@@ -109,7 +128,7 @@ export function integrityRecorder(db: DB) {
       inserts.push(entry)
       outcomes[index] = { value: true }
     }
-    if (inserts.length) await db.run('INSERT INTO fair_play_events VALUES ' + inserts.map(() => '(?,?,?,?,?,?,?)').join(','),
+    if (inserts.length) await db.run('INSERT INTO fair_play_events(id,game_id,participant_id,kind,observed,question_index,ordinal) VALUES ' + inserts.map(() => '(?,?,?,?,?,?,?)').join(','),
       ...inserts.flatMap((e) => [e.id, roomId, e.participant_id, e.kind, e.observed, e.question_index, e.ordinal]),
     )
     return outcomes
@@ -120,24 +139,27 @@ export function integrityRecorder(db: DB) {
 
 async function ownedRoom(db: DB, room: string, owner: string) {
   return required(await db.one<Room & { title: string }>(
-    `SELECT x.monitoring,x.fullscreen_monitoring,x.phase,x.question_index,x.completed,v.title
+    `SELECT x.monitoring,x.fullscreen_monitoring,x.integrity_policy,x.phase,x.question_index,x.completed,x.updated,v.title
     FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
     JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id WHERE x.id=? AND c.owner=?`,
     room, owner,
   ), 'Room not found.')
 }
 
-export async function integrityReport(db: DB, room: string, owner: string, online: ReadonlySet<string>): Promise<IntegrityReport> {
+export async function integrityReport(db: DB, room: string, owner: string, online: ReadonlySet<string>,
+  pulses: ReadonlyMap<string, MonitorPulse> = new Map(), now = Date.now()): Promise<IntegrityReport> {
   const game = await ownedRoom(db, room, owner)
-  if (game.monitoring === 'off') return { mode: game.monitoring, phase: game.phase, title: game.title, rows: [] }
+  const policy = game.integrity_policy
+  const expired = policy === 2 && terminal.includes(game.phase) && (game.completed ?? game.updated) < now - integrityRetentionDays() * 86_400_000
+  if (game.monitoring === 'off' || expired) return { mode: game.monitoring, phase: game.phase, title: game.title, policy, expired, rows: [] }
   const players = await db.all<{ id: string; name: string; avatar: number }>(
     'SELECT id,display_name AS name,avatar FROM participants WHERE game_id=? AND removed=0 ORDER BY display_name',
     room,
   )
   const events = await db.all<Event>(
-    `SELECT participant_id,kind,observed,question_index FROM (
-      SELECT participant_id,kind,observed,question_index,0 AS ordinal FROM integrity_events WHERE game_id=?
-      UNION ALL SELECT participant_id,kind,observed,question_index,ordinal FROM fair_play_events WHERE game_id=?
+    `SELECT participant_id,kind,observed,question_index,blocked FROM (
+      SELECT participant_id,kind,observed,question_index,0 AS ordinal,NULL AS blocked FROM integrity_events WHERE game_id=?
+      UNION ALL SELECT participant_id,kind,observed,question_index,ordinal,blocked FROM fair_play_events WHERE game_id=?
     ) e ORDER BY observed,ordinal`, room, room,
   )
   const byPlayer = new Map<string, Event[]>()
@@ -151,14 +173,26 @@ export async function integrityReport(db: DB, room: string, owner: string, onlin
   )
   const byReview = new Map(reviews.map(({ participant_id, ...review }) => [participant_id, review]))
   return {
-    mode: game.monitoring, phase: game.phase, title: game.title,
+    mode: game.monitoring, phase: game.phase, title: game.title, policy,
     rows: players.map((player) => {
       const items = byPlayer.get(player.id) ?? []
       const summary = summarize(items)
+      const pulse = pulses.get(player.id)
+      const isConnected = online.has(player.id)
+      let health: IntegrityHealth | undefined
+      if (policy === 2) {
+        if (terminal.includes(game.phase)) health = summary.incomplete || !items.some((item) => ['visible','hidden','visible-delayed','hidden-delayed'].includes(item.kind))
+          ? 'Coverage incomplete' : undefined
+        else if (!isConnected) health = 'Disconnected'
+        else if (!pulse || !pulse.available || now - pulse.at >= integrityFreshMs) health = 'Monitoring unavailable'
+        else if (pulse.pending) health = 'Events pending'
+        else health = summary.incomplete > 0 && summary.status !== 'Away' ? 'Coverage incomplete' : 'Monitoring active'
+      }
       return {
-        ...player, ...summary, connected: online.has(player.id),
+        ...player, ...summary, connected: isConnected, health,
         review: byReview.get(player.id),
-        events: items.map(({ kind, observed, question_index }) => ({ kind, observed, question_index })),
+        events: items.map(({ kind, observed, question_index, blocked }) => ({ kind, observed, question_index,
+          ...(blocked == null ? {} : { blocked: Boolean(blocked) }) })),
       }
     }),
   }

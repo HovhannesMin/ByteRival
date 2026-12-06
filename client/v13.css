@@ -54,4 +54,11 @@
 .integrity-timeline { list-style: none; border-inline-start: 2px solid var(--stroke); margin-inline-start: .4rem; padding-inline-start: .9rem; }
 .integrity-timeline li { position: relative; padding-block: .25rem; }
 .integrity-timeline li::before { content: ''; position: absolute; inset-inline-start: -1.18rem; top: .65rem; width: .45rem; height: .45rem; border-radius: 50%; background: var(--purple); }
+.integrity-live { display: flex; align-items: center; gap: .5rem; }
+.integrity-live > span { inline-size: .6rem; block-size: .6rem; border-radius: 50%; background: var(--amber); }
+.integrity-live[data-live="true"] > span { background: var(--mint, #2ab78c); }
+.integrity-health { font-weight: 650; border: 1px solid var(--stroke); border-radius: .35rem; padding: .18rem .45rem; }
+.integrity-health[data-available="false"] { background: var(--amber-soft); }
+.integrity-participant { flex-wrap: wrap; }
+.integrity-episodes { padding-inline-start: 1.25rem; }
 @media (prefers-reduced-motion: reduce) { .fair-play-warning { animation: none; } }

@@ -2,6 +2,12 @@
 
 Updated 2026-12-06.
 
+## Advanced Fair Play and private integrity monitoring
+
+- New monitored rooms acknowledge and persist sequenced browser observations. The lecturer sees independently counted departures and returns, estimated or unknown durations, copy and cut attempts, fullscreen status, and connection health.
+- Strict Mode scopes browser protections to quiz content and keeps answer inputs and puzzle interaction available. Participant question snapshots use an explicit allowlist. Migration 020 preserves older rooms and existing academic and integrity data.
+- The [Armenian lecturer guide](docs/INTEGRITY_GUIDE_HY.md) and [technical verification report](docs/INTEGRITY_RELEASE_HY.md) cover deployment, recovery, browser limits and isolated classroom load tests.
+
 ## Production release on 2026-12-06
 
 - Render Free and GitHub `main` serve `3213f5a0117c10df5421b81fa97c2847f8c984d2` at [ByteRival](https://byterival.onrender.com/). The previous live commit was `04a2bc1146baac9cfaa061ffa6c30367c67e6a21`. The release includes the authentication, editable answer, and guest admission changes.

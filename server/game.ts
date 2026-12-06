@@ -53,6 +53,7 @@ type Game = {
   deadline: number | null
   updated: number
   answer_policy: 1 | 2
+  integrity_policy: 1 | 2
   paused_at: number | null
   paused_ms: number
   resumed_at: number | null
@@ -101,7 +102,8 @@ export const activeGamePlayer = `NOT EXISTS (
   SELECT 1 FROM participant_account_sessions bound
   WHERE bound.game_id=p.game_id AND bound.participant_id=p.id
     AND NOT EXISTS (SELECT 1 FROM student_sessions ss JOIN students s ON s.id=ss.student_id
-      WHERE ss.digest=bound.digest AND ss.expires>? AND s.archived=0)
+      WHERE ss.digest=bound.digest AND ss.expires>? AND s.archived=0
+      AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='student' AND b.account_id=ss.student_id))
 )`
 const idleExpiry = 12 * 60 * 60 * 1000
 
@@ -206,7 +208,7 @@ export class GameEngine {
       if (!pin) throw new Problem(503, 'No game PINs are available. Try again.')
       const gameId = id()
       await this.db.run(
-        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring,game_mode,lightning_seconds,account_only,ranking_mode,answer_policy) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring,game_mode,lightning_seconds,account_only,ranking_mode,answer_policy,integrity_policy) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         gameId,
         assignment,
         versionId,
@@ -218,7 +220,7 @@ export class GameEngine {
         theme,
         monitoring,
         Number(fullscreenMonitoring && monitoring !== 'off'),
-        mode, lightningSeconds, Number(Boolean(options.accountOnly)), rankingMode, this.editableAnswers ? 2 : 1,
+        mode, lightningSeconds, Number(Boolean(options.accountOnly)), rankingMode, this.editableAnswers ? 2 : 1, this.editableAnswers ? 2 : 1,
       )
       return { id: gameId, pin }
     }))
@@ -794,6 +796,7 @@ export class GameEngine {
       })),
       submitted: answers.length,
       answerPolicy: game.answer_policy,
+      integrityPolicy: game.integrity_policy,
       pausedAt: game.paused_at ?? undefined,
       reveal:
         showReveal && q

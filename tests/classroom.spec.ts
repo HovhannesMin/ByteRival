@@ -2313,3 +2313,160 @@ test('editable live answers and public room admission work with stale and active
     await Promise.all([host, anonymous, pending, signedIn, stale].map((context) => context.close()))
   }
 })
+
+test('private integrity streams report departures and preserve editing in every monitoring mode', async ({ browser, browserName }, info) => {
+  await stopBackend()
+  await startBackend(true)
+  const host = await browser.newContext()
+  const settings = browserName === 'webkit' ? devices['iPhone 15'] : browserName === 'firefox'
+    ? { viewport: { width: 390, height: 844 } } : devices['Pixel 7']
+  const student = await browser.newContext({ ...settings, reducedMotion:'reduce' })
+  const studentPage = await student.newPage()
+  const monitor = await host.newPage()
+  const hostPage = await host.newPage()
+  try {
+    await write(host.request, '/login', { email:'teacher@test.invalid', password:lecturerPassword })
+    const course = (await read<Dashboard>(host.request, '/dashboard')).courses[0]
+    const group = await write<{id:string}>(host.request, '/groups', { course_id:course.id, name:'Private monitoring class', color:'#6356b7' })
+    const roster = await write<{code:string}>(host.request,'/students',{ group_id:group.id, first_name:'Integrity', last_name:'Student' })
+    const template = { seconds:30, points:1000, mode:'accuracy' as const, shuffle:false, code:'', explanation:'' }
+    const questions: Question[] = [
+      { ...template, id:'integrity-typed', type:'typed', text:'Type a protected phrase', answers:[],
+        interaction:{kind:'typed',accepted:['Fictional answer 42'],caseSensitive:false,collapseSpaces:true} },
+      { ...template, id:'integrity-puzzle', type:'puzzle', text:'Reorder the protected puzzle', answers:[],
+        interaction:{kind:'puzzle',items:[{id:'first',text:'Step one'},{id:'second',text:'Step two'}], sequences:[['first','second']]} },
+      { ...template, id:'integrity-match', type:'match', text:'Update your matching pairs', answers:[],
+        interaction:{kind:'match',left:[{id:'one',text:'Term one'},{id:'two',text:'Term two'}],
+          right:[{id:'red',text:'Meaning red'},{id:'blue',text:'Meaning blue'}],pairs:[['one','red'],['two','blue']]} },
+    ]
+    const quiz = await write<{id:string}>(host.request,'/quizzes',{ course_id:course.id, title:'Monitoring test quiz', questions })
+    await write(host.request,'/quizzes/'+quiz.id+'/publish',{published:true},'PATCH')
+    const assignment = await write<{id:string}>(host.request,'/quizzes/'+quiz.id+'/assign',{ group_id:group.id,name:'Integrity quiz fixture' })
+    const makeRoom=(mode:string)=>write<{id:string;pin:string}>(host.request,'/games',{assignment_id:assignment.id, monitoring:mode})
+    const room=await makeRoom('strict')
+    const action=(action:string,id=room.id)=>write(host.request,'/games/'+id+'/action',{action})
+    const report=()=>read<IntegrityReport>(host.request,'/integrity/'+room.id)
+    const participant=monitor.locator('.award-ranking > li').filter({hasText:'Integrity Student'})
+    const copy=async (selector='[data-quiz-content] h1',kind='copy')=>studentPage.locator(selector).evaluate(
+      (el,type)=>el.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})),kind)
+    await joinVerifiedStudent(studentPage,room.pin,roster.code)
+    await expect(studentPage.getByText('Strict Mode requests browser protection for question content.')).toBeVisible()
+    expect((await student.request.get(origin+'/api/integrity/'+room.id)).status()).toBe(401)
+    await expectSocketError(await observeSocket(student,room.id,'host'),/unauthorized/)
+    await monitor.goto('/integrity/'+room.id)
+    await expect(monitor.getByText('Live updates connected')).toBeVisible()
+    await hostPage.goto('/host/'+room.id)
+    await action('start')
+    const input=studentPage.getByLabel('Your answer')
+    await expect(input).toBeVisible()
+    await input.fill('Wrong answer')
+    expect(await copy('input[autocomplete="off"]')).toBe(true)
+    await input.fill('Fictional answer 42')
+    await expect(studentPage.getByText('Answer saved automatically. You can still edit it.')).toBeVisible()
+    expect(await studentPage.locator('[data-quiz-content]').evaluate(el=>getComputedStyle(el).userSelect)).toBe('none')
+    await studentPage.locator('[data-quiz-content] h1').click()
+    const visibility=(state:'hidden'|'visible')=>studentPage.evaluate((state)=>{
+      Object.defineProperty(document,'visibilityState',{ configurable:true,value:state })
+      document.dispatchEvent(new Event('visibilitychange'))
+    },state)
+    await studentPage.evaluate(()=>window.dispatchEvent(new Event('blur')))
+    await expect.poll(async()=>(await report()).rows[0].events.some((event)=>event.kind==='blur')).toBe(true)
+    await studentPage.evaluate(()=>window.dispatchEvent(new Event('focus')))
+    await expect(studentPage.getByText(/The quiz window lost focus/)).toBeVisible()
+    expect((await report()).rows[0].exits).toBe(0)
+    await visibility('hidden')
+    await visibility('hidden')
+    await expect(participant.getByText(/Page departures.*1.*Page returns.*0/)).toBeVisible()
+    await visibility('visible')
+    await expect(studentPage.getByText(/Your quiz page was inactive/)).toBeVisible()
+    await expect(participant.getByText(/Page departures.*1.*Page returns.*1/)).toBeVisible()
+    await studentPage.screenshot({path:info.outputPath('integrity-return-mobile.png'),fullPage:true})
+    await studentPage.evaluate(()=>window.dispatchEvent(new Event('pagehide')))
+    await studentPage.evaluate(()=>window.dispatchEvent(new Event('pageshow')))
+    await expect(participant.getByText(/Page departures.*2.*Page returns.*2/)).toBeVisible()
+    expect(await copy()).toBe(false)
+    expect(await copy('[data-quiz-content] h1','cut')).toBe(false)
+    expect(await copy('[data-quiz-content] h1','contextmenu')).toBe(false)
+    await expect(participant.getByText(/Copy attempts.*2.*Fullscreen exits/)).toBeVisible()
+    expect((await report()).rows[0].blockedAttempts).toBe(2)
+
+    const canFullscreen = await studentPage.evaluate(()=>document.fullscreenEnabled)
+    if (canFullscreen) {
+      await studentPage.evaluate(()=>{
+        Object.defineProperty(document,'fullscreenElement',{configurable:true,value:document.documentElement})
+        document.dispatchEvent(new Event('fullscreenchange'))
+        Object.defineProperty(document,'fullscreenElement',{configurable:true,value:null})
+        document.dispatchEvent(new Event('fullscreenchange'))
+      })
+      await expect(studentPage.getByText(/Fullscreen mode was exited/)).toBeVisible()
+      await expect.poll(async()=>(await report()).rows[0].fullscreenExits).toBe(1)
+    }
+    await student.setOffline(true)
+    try {
+      await visibility('hidden')
+      await studentPage.waitForTimeout(1900)
+      await visibility('visible')
+      await expect(studentPage.getByText(/Your quiz page was inactive/)).toBeVisible()
+    } finally { await student.setOffline(false) }
+    await expect.poll(async() => {
+      const row = (await report()).rows[0]
+      return row.exits >= 3 && row.returns >= 3 && row.incomplete > 0
+    },{timeout:15_000}).toBe(true)
+    await studentPage.reload()
+    await expect(input).toHaveValue('Fictional answer 42')
+    await monitor.reload()
+    await expect.poll(async() => {
+      const row = (await report()).rows[0]
+      return row.exits === row.returns && row.exits >= 2
+    }).toBe(true)
+    await participant.getByText('Review activity',{exact:false}).click()
+    expect(await participant.locator('.integrity-episodes li').count()).toBeGreaterThanOrEqual(2)
+    await expect(participant.getByText('Copy attempt',{exact:false}).last()).toBeVisible()
+    await monitor.screenshot({path:info.outputPath('integrity-live-timeline.png'),fullPage:true})
+    await action('reveal')
+    await action('next')
+    await action('next')
+
+    const firstPuzzleItem = studentPage.locator('[data-puzzle-item]').first()
+    await expect(firstPuzzleItem).toBeVisible()
+    expect(await firstPuzzleItem.evaluate(el=>el.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:new DataTransfer()})))).toBe(true)
+    const startedInOrder=(await firstPuzzleItem.getAttribute('data-puzzle-item'))==='first'
+    await studentPage.getByRole('button',{name:'Move item 2 up'}).click()
+    if(startedInOrder) await studentPage.getByRole('button',{name:'Move item 2 up'}).click()
+    await expect(firstPuzzleItem).toHaveAttribute('data-puzzle-item','first')
+    await expect(studentPage.getByText('Answer saved automatically. You can still edit it.')).toBeVisible()
+    await action('reveal')
+    await action('next')
+    await action('next')
+    const left=studentPage.getByRole('button',{ name:/^Term one/ })
+    await left.click()
+    await studentPage.getByRole('button',{ name:/^Meaning blue/ }).click()
+    await left.click()
+    await studentPage.getByRole('button',{ name:/^Meaning red/ }).click()
+    await studentPage.getByRole('button',{ name:/^Term two/ }).click()
+    await studentPage.getByRole('button',{ name:/^Meaning blue/ }).click()
+    await expect(studentPage.getByText('Answer saved automatically. You can still edit it.')).toBeVisible()
+    await action('finish')
+    const results=await read<SessionReport>(host.request,'/reports/'+room.id)
+    expect(results.rankings[0]).toMatchObject({score:3000,correct:3})
+    await expect(monitor.getByRole('heading',{name:'Historical integrity report'})).toBeVisible()
+    expect((await report()).rows[0].returns).toBeGreaterThanOrEqual(2)
+    await monitor.screenshot({path:info.outputPath('integrity-historical.png'),fullPage:true})
+
+    for(const mode of ['monitoring','off']) {
+      const next=await makeRoom(mode)
+      await joinVerifiedStudent(studentPage,next.pin,roster.code)
+      await action('start',next.id)
+      await expect(input).toBeVisible()
+      expect(await copy()).toBe(true)
+      expect(await copy('[data-quiz-content] h1','contextmenu')).toBe(true)
+      if(mode==='monitoring') await expect.poll(async()=>{
+        const report=await read<IntegrityReport>(host.request,'/integrity/'+next.id)
+        return report.rows[0]?.copies
+      }).toBe(1)
+      else expect((await read<IntegrityReport>(host.request,'/integrity/'+next.id)).rows).toEqual([])
+      await expect(studentPage.getByText('Strict Mode requested browser protection for this content.')).toHaveCount(0)
+      await action('finish',next.id)
+    }
+  } finally { await Promise.all([host.close(),student.close()]) }
+})

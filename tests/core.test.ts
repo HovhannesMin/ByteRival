@@ -11,6 +11,9 @@ import { leaderboard, report } from '../server/academy'
 import { csv, validOrigin } from '../server/http'
 import { hash, openDatabase, passwordHash, verifyPassword, type DB } from '../server/db'
 import { integrityRecorder, integrityReport, reviewIntegrity } from '../server/integrity'
+import { integrityDelivery, pruneIntegrity } from '../server/integrity-delivery'
+import { publicQuestion } from '../server/answer-order'
+import type { IntegrityObservation } from '../shared/integrity'
 import { finalizeDraft, updateDraft } from '../server/answer-drafts'
 import { GameEngine } from '../server/game'
 import sharp from 'sharp'
@@ -327,6 +330,88 @@ describe('persistent multiplayer', () => {
     expect(await record(game.id, player.raw, 'context-menu')).toBe(false)
     const { rows } = await integrityReport(db, game.id, 'teacher', new Set())
     expect(rows[0]).toMatchObject({ exits: 1, awayMs: 0, incomplete: 1, copies: 1, visible: true })
+  })
+
+  it('persists acknowledged telemetry by sequence and shows returns, uncertainty and health privately', async () => {
+    const { db, clock } = await fixture()
+    const engine = new GameEngine(db, () => clock.now, 100)
+    const strict = await engine.create('teacher', 'assignment', true, false, 'space', 'strict', true)
+    const first = await engine.join({ pin: strict.pin, code: 'CODE-1' })
+    const second = await engine.join({ pin: strict.pin, code: 'CODE-2' })
+    const [person, other] = await Promise.all([engine.player(strict.id, first.raw), engine.player(strict.id, second.raw)])
+    const log = integrityDelivery(db)
+    const sequence = (n: number, kind: IntegrityObservation['kind'], extra: Partial<IntegrityObservation> = {}): IntegrityObservation =>
+      ({ id: randomUUID(), question: 0, sequence: n, kind, ...extra })
+    const stream = randomUUID()
+    const absent = randomUUID()
+    const base = Date.now()
+    await engine.action(strict.id, 'teacher', 'start')
+    clock.now += 101
+    await engine.advance()
+    const hidden = sequence(2, 'hidden')
+    const visible = sequence(1, 'visible')
+    expect(await log(strict.id, first.raw, stream, [hidden], base)).toEqual(['retry'])
+    expect(await log(strict.id, 'invalid', stream, [visible], base)).toEqual(['rejected'])
+    expect(await log(strict.id, first.raw, stream, [visible, hidden], base)).toEqual(['recorded','recorded'])
+    expect(await log(strict.id, first.raw, stream, [hidden], base + 50)).toEqual(['recorded'])
+    expect(await log(strict.id, first.raw, stream, [sequence(3,'blur'), sequence(4,'hidden')], base + 200)).toEqual(['recorded','recorded'])
+    expect(await log(strict.id, first.raw, stream, [sequence(5,'visible')], base + 2400)).toEqual(['recorded'])
+    expect(await log(strict.id, first.raw, stream, [sequence(6,'copy', { blocked: true }),
+      sequence(7,'fullscreen-exit'), sequence(8,'hidden', { delayed: true }), sequence(9,'visible')], base + 3000))
+      .toEqual(['recorded','recorded','recorded','recorded'])
+    expect(await log(strict.id, first.raw, stream, [sequence(10,'visible',{ question: 3 })], base + 3000)).toEqual(['rejected'])
+    expect(await log(strict.id, first.raw, stream, [sequence(12,'coverage-gap')], base + 3200)).toEqual(['recorded'])
+    expect(await log(strict.id, first.raw, stream, [sequence(13,'hidden')], base + 4000)).toEqual(['recorded'])
+    expect(await log(strict.id, second.raw, absent, [sequence(1,'visible')], base + 4000)).toEqual(['recorded'])
+    const online = new Set([person!.id, other!.id])
+    const report = await integrityReport(db, strict.id, 'teacher', online, new Map([
+      [person!.id,{ at:base + 5000, pending:true, available:true }],
+    ]), base + 5000)
+    const row = report.rows.find((item) => item.id === person!.id)!
+    expect(row).toMatchObject({ exits: 3, returns: 2, awayMs: 2400, maxAwayMs: 2400,
+      incomplete: 3, health: 'Events pending', copies: 1, blockedAttempts: 1, fullscreenExits: 1, status: 'Away' })
+    expect(row.episodes.map((item) => item.duration)).toEqual([2400, undefined, undefined])
+    expect(row.episodes[2].returned).toBeUndefined()
+    expect(row.events.filter((item) => item.kind === 'hidden')).toHaveLength(3)
+    expect(report.rows.find((item) => item.id === other!.id)).toMatchObject({ exits: 0, health: 'Monitoring unavailable' })
+    await expect(integrityReport(db, strict.id, 'other-teacher', online)).rejects.toThrow('Room not found')
+    const digest = 'fictional-student-session'
+    await db.run('INSERT INTO student_accounts (student_id,email,password,created) VALUES (?,?,?,?)',
+      'student-2', 'fictional@example.invalid', 'unused-fixture', base)
+    await db.run('INSERT INTO student_sessions VALUES (?,?,?)', digest, 'student-2', base + 600_000)
+    await db.run('INSERT INTO participant_account_sessions VALUES (?,?,?)', strict.id, other!.id, digest)
+    expect(await log(strict.id, second.raw, absent, [sequence(2,'blur')], base + 6000)).toEqual(['recorded'])
+    await db.run("INSERT INTO account_blocks VALUES ('student',?,?)", 'student-2', base + 6000)
+    expect(await log(strict.id, second.raw, absent, [sequence(3,'hidden')], base + 7000)).toEqual(['rejected'])
+    const recovered = await integrityReport(db, strict.id, 'teacher', new Set())
+    expect(recovered.rows.find((item) => item.id === person!.id)?.returns).toBe(2)
+
+    const off = await engine.create('teacher', 'assignment', true, false, 'space', 'off')
+    const unmonitored = await engine.join({ pin: off.pin, code: 'CODE-1' })
+    expect(await log(off.id, unmonitored.raw, randomUUID(), [sequence(1,'visible')])).toEqual(['rejected'])
+    expect(await db.all('SELECT id FROM fair_play_events WHERE game_id=?', off.id)).toHaveLength(0)
+  })
+
+  it('retains historical integrity while expiring data for a completed newer room', async () => {
+    const { db, clock, engine: legacy } = await fixture()
+    const upgraded = new GameEngine(db, () => clock.now, 100)
+    for (const engine of [legacy, upgraded]) {
+      const room = await engine.create('teacher', 'assignment', true, false, 'space', 'strict')
+      const player = await engine.join({ pin: room.pin, code: 'CODE-1' })
+      await integrityRecorder(db)(room.id,player.raw,'connected')
+      await engine.action(room.id,'teacher','cancel')
+    }
+    await pruneIntegrity(db, clock.now + 400 * 86_400_000)
+    expect(await db.all('SELECT kind FROM fair_play_events')).toEqual([{ kind:'connected' }])
+  })
+
+  it('includes only presentation fields in participant question payloads', () => {
+    const typed = { ...question, type: 'typed', answers: [], explanation: 'private', futureQuestion: 'never send',
+      interaction: { kind: 'typed', accepted: ['private-grade'], caseSensitive: true, collapseSpaces: false } } as const
+    const payload = JSON.stringify(publicQuestion({ ...typed, answers:[], interaction:{ ...typed.interaction, accepted:['private-grade'] } }))
+    expect(payload).not.toMatch(/private|accepted|caseSensitive|futureQuestion/)
+    expect(JSON.parse(payload).interaction).toEqual({ kind: 'typed' })
+    expect(JSON.stringify(publicQuestion(question))).not.toContain('"correct"')
   })
 
   it('uses answer ingress time through a blocked lane and accepts one concurrent submission per player', async () => {

@@ -416,7 +416,11 @@ export function AssignQuiz({
               onChange={(event) => setAccountOnly(event.target.checked)} />{t('Require verified student accounts')}</label>
           </>}
           {mode === 'host' && <label>{t('Fair play monitoring')}
-            <select value={monitoring} onChange={(event) => setMonitoring(event.target.value as MonitoringMode)}>
+            <select value={monitoring} onChange={(event) => {
+              const mode = event.target.value as MonitoringMode
+              setMonitoring(mode)
+              setFullscreenMonitoring(mode === 'strict')
+            }}>
               {monitoringModes.map((id) => <option key={id} value={id}>{t(id === 'off' ? 'Off' : id === 'strict' ? 'Strict mode' : 'Monitoring mode')}</option>)}
             </select>
             <small>{t('Copy attempts appear in the private monitor when monitoring is on.')}</small>

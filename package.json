@@ -54,6 +54,11 @@
     "socket.io-client": "4.8.4",
     "zod": "4.6.7"
   },
+  "overrides": {
+    "engine.io-client": {
+      "ws": "8.23.0"
+    }
+  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.65.1",

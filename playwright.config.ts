@@ -13,8 +13,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: origin,
-    browserName: process.env.QA_E2E_ENGINE === 'webkit' ? 'webkit' : 'chromium',
-    channel: process.env.QA_E2E_ENGINE === 'webkit' ? undefined : process.env.PLAYWRIGHT_CHANNEL || 'chrome',
+    browserName: process.env.QA_E2E_ENGINE === 'webkit' ? 'webkit' : process.env.QA_E2E_ENGINE === 'firefox' ? 'firefox' : 'chromium',
+    channel: process.env.QA_E2E_ENGINE ? undefined : process.env.PLAYWRIGHT_CHANNEL || 'chrome',
     viewport: { width: 1440, height: 950 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

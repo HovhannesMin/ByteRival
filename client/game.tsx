@@ -5,6 +5,7 @@ import { accuracyRatio, type RankingMode, type LeaderboardMetric } from '../shar
 import { Brand, BrandLogo } from './brand'
 import { ThemeControl } from './theme'
 import { useFocusSignals } from './integrity'
+import { useIntegrityObserver } from './integrity-observer'
 import { InteractivePlay } from './interactive'
 import { PersonalAwards } from './awards'
 import { ShareLeaderboard } from './leaderboard-share'
@@ -457,7 +458,8 @@ function QuestionScene({
   const closed = state.phase === 'QUESTION_CLOSED'
   const poll = state.question?.type === 'poll'
   return (
-    <section className="question-scene" data-quiz-content data-copy-protected={!host} key={state.question?.id}>
+    <section className="question-scene" data-quiz-content data-integrity-content={!host}
+      data-copy-protected={!host && (state.integrityPolicy !== 2 || state.monitoring === 'strict')} key={state.question?.id}>
       <div className="question-meta">
         <span>
           {t('Question')} {state.index + 1} {t('of')} {state.total}
@@ -659,7 +661,12 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   const location = useLocation()
   const { state, connection, error, offset, socket } = useRoom(id, role)
   const host = role === 'host'
-  const { warning, dismiss } = useFocusSignals(socket, host ? 'off' : state?.monitoring ?? 'off', state?.phase ?? '', state?.index ?? -1, Boolean(state?.fullscreenMonitoring), id, !host)
+  const upgraded = !host && state?.integrityPolicy === 2
+  const mode = host ? 'off' : state?.monitoring ?? 'off'
+  const phase = state?.phase ?? ''
+  const monitorFullscreen = Boolean(state?.fullscreenMonitoring)
+  const { warning, dismiss } = useFocusSignals(socket, upgraded ? 'off' : mode, phase, state?.index ?? -1, monitorFullscreen, id, !host && !upgraded)
+  const liveMonitor = useIntegrityObserver(socket, id, mode, phase, state?.index ?? -1, monitorFullscreen, upgraded)
   const [prefs, setPrefs] = useState<Preferences>(
     host ? defaultPreferences : { ...defaultPreferences, effects: 0 },
   )
@@ -914,11 +921,27 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         )}
         {!host && state?.phase === 'LOBBY' && state.monitoring && state.monitoring !== 'off' &&
           <aside className="hint-panel">
-            <ShieldCheck size={18} /> {t('Quiz-page focus changes are recorded during questions. They do not change your score.')}
-            <span>{t('Copy attempts on question screens are recorded.')}</span>
+            <ShieldCheck size={18} /> {t(upgraded
+              ? 'Your lecturer can privately review supported quiz-page activity. It does not affect your score.'
+              : 'Quiz-page focus changes are recorded during questions. They do not change your score.')}
+            <span>{t(upgraded && mode === 'strict' ? 'Strict Mode requests browser protection for question content.'
+              : 'Copy attempts on question screens are recorded.')}</span>
             {state.fullscreenMonitoring && document.fullscreenEnabled && <button type="button" className="button translucent" onClick={fullscreen}>{t('Enter fullscreen')}</button>}
           </aside>}
-        {!host && state && !ended && warning && <aside className="fair-play-warning" role="status">
+        {upgraded && !ended && liveMonitor.warning && <aside className="fair-play-warning" role="status">
+          <ShieldCheck size={23} aria-hidden="true" />
+          <div><strong>{t('Fair Play warning')}</strong>
+            <p>{t(liveMonitor.warning === 'return' ? 'Your quiz page was inactive. Please remain on the quiz page.'
+              : liveMonitor.warning === 'focus' ? 'The quiz window lost focus. Please remain on the quiz page.'
+              : liveMonitor.warning === 'copy' ? 'Strict Mode requested browser protection for this content.'
+              : 'Fullscreen mode was exited. Please return to fullscreen if your device supports it.')}</p>
+            <small>{t('This activity may be included in your lecturer’s private integrity report.')}</small>
+          </div>
+          {liveMonitor.warning === 'fullscreen' && document.fullscreenEnabled &&
+            <button type="button" className="button translucent" onClick={fullscreen}>{t('Enter fullscreen')}</button>}
+          <button type="button" className="button translucent" onClick={liveMonitor.dismiss}>{t('Dismiss')}</button>
+        </aside>}
+        {!host && !upgraded && state && !ended && warning && <aside className="fair-play-warning" role="status">
           <ShieldCheck size={23} />
           <div>{warning.kind === 'return' ? <>
             <strong>{t('Fair Play warning')}</strong>

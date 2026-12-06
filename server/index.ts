@@ -12,8 +12,9 @@ import { Practice } from './practice'
 import { GuestPractice } from './guest-practice'
 import { requireStudentSession, studentToken } from './student-auth'
 import { body, buildApi, media, playerToken, signedIn } from './http'
-import { clientIntegrityKinds } from '../shared/integrity'
-import { integrityRecorder } from './integrity'
+import { clientIntegrityKinds, integrityV2Kinds, type IntegrityAck } from '../shared/integrity'
+import { integrityRecorder, type MonitorPulse } from './integrity'
+import { integrityDelivery, pruneIntegrity } from './integrity-delivery'
 import { setupLoadMetrics } from './load-metrics'
 import { allowedRoomRequest } from './socket-security'
 import { gameIdSchema } from '../shared/model'
@@ -43,8 +44,14 @@ const games = new GameEngine(db, Date.now, 3_000, editableAnswers)
 const practice = new Practice(db, Date.now, allowedJoin, editableAnswers)
 const guests = new GuestPractice(db, Date.now, undefined, editableAnswers)
 const observe = integrityRecorder(db)
+const deliverIntegrity = integrityDelivery(db)
+void pruneIntegrity(db).catch(() => console.error(JSON.stringify({ event: 'integrity_retention_error' })))
 const app = express()
 app.disable('x-powered-by')
+app.use((_req, res, next) => {
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), fullscreen=(self)')
+  next()
+})
 if (loadMetrics) {
   app.use((req, res, next) => {
     if (loadMetrics.allowed(req.headers['x-quiz-load-key'])) next()
@@ -60,6 +67,7 @@ app.use(
       ? {
           directives: {
             'img-src': ["'self'", 'data:'],
+            'frame-ancestors': ["'none'"],
             'connect-src': [
               "'self'",
               process.env.PUBLIC_ORIGIN!,
@@ -69,6 +77,7 @@ app.use(
         }
       : false,
     strictTransportSecurity: production ? undefined : false,
+    frameguard: { action: 'deny' },
   }),
 )
 const server = createServer(app)
@@ -94,6 +103,35 @@ const identity = async (cookie: string | undefined, room: string, role: 'host' |
 
 const connections = new Map<string, Set<string>>()
 const integrityBudget = new Map<string, { start: number; count: number }>()
+const pulses = new Map<string, Map<string, MonitorPulse>>()
+const pendingIntegrity = new Set<string>()
+const monitorPhases = new Map<string, string>()
+function notifyIntegrity(room: string) {
+  if (pendingIntegrity.has(room) || !connections.get(room)?.size) return
+  pendingIntegrity.add(room)
+  setTimeout(() => {
+    pendingIntegrity.delete(room)
+    for (const id of connections.get(room) ?? []) {
+      const socket = io.sockets.sockets.get(id)
+      if (socket?.data.role === 'host' && socket.data.integrityView) socket.emit('room:integrity:changed')
+    }
+  }, 150).unref()
+}
+function primaryStudent(room: string, player: string) {
+  for (const id of connections.get(room) ?? []) {
+    const socket = io.sockets.sockets.get(id)
+    if (socket?.data.role === 'student' && socket.data.player === player) return id
+  }
+}
+const observationId = z.string().regex(/^[a-f0-9-]{24,36}$/)
+const observationBatch = z.strictObject({
+  stream: observationId,
+  events: z.array(z.strictObject({
+    kind: z.enum(integrityV2Kinds), id: observationId, question: z.number().int().min(-1).max(1000),
+    sequence: z.number().int().min(1).max(100_000), delayed: z.boolean().optional(), blocked: z.boolean().optional(),
+  })).min(1).max(8),
+})
+const heartbeat = z.strictObject({ pending: z.boolean(), available: z.boolean() })
 function onlinePlayers(room: string) {
   const players = new Set<string>()
   for (const id of connections.get(room) ?? []) {
@@ -114,6 +152,10 @@ function broadcast(room: string) {
       if (!connections.get(room)?.size) return
       const game = (await games.game(room))
       if (!game) return
+      if (game.monitoring !== 'off' && monitorPhases.get(room) !== game.phase) {
+        monitorPhases.set(room, game.phase)
+        notifyIntegrity(room)
+      }
       const snapshot = await games.snapshot(game)
       const playersByToken = new Map(snapshot.players.filter((player) => player.login_allowed).map((player) => [player.token_hash, player.id]))
       const hostLogins = new Map<string | undefined, Awaited<ReturnType<typeof signedIn>>>()
@@ -134,6 +176,8 @@ function broadcast(room: string) {
           socket.disconnect(true)
           continue
         }
+        socket.data.monitoring = game.monitoring
+        socket.data.integrityPolicy = game.integrity_policy
         active.push({ socket, viewer })
       }
       const connected = new Set(
@@ -152,13 +196,14 @@ function broadcast(room: string) {
           !process.env.JOIN_ORIGIN
             ? undefined
             : allowedJoin
-        socket.emit('room:state', view(viewer, joinOrigin))
+        if (!socket.data.integrityView) socket.emit('room:state', view(viewer, joinOrigin))
       }
     }).catch(() => console.error(JSON.stringify({ event: 'broadcast_error' })))
   }, broadcastIntervalMs).unref()
 }
 
-const authSchema = z.object({ room: gameIdSchema, role: z.enum(['host', 'student']) })
+const authSchema = z.strictObject({ room: gameIdSchema, role: z.enum(['host', 'student']), integrityView: z.boolean().optional() })
+  .refine((auth) => !auth.integrityView || auth.role === 'host')
 io.use(async (socket, next) => {
   try {
     const auth = body(authSchema, socket.handshake.auth)
@@ -168,6 +213,7 @@ io.use(async (socket, next) => {
     socket.data.room = auth.room
     socket.data.role = auth.role
     socket.data.player = viewer.id
+    socket.data.integrityView = auth.integrityView === true
     next()
   } catch (error) {
     next(new Error(errorMessage(error)))
@@ -177,7 +223,7 @@ io.on('connection', (socket) => {
   const room: string = socket.data.room
   const rawPlayerToken = socket.data.role === 'student' ? playerToken(guests, socket.handshake.headers.cookie, room) : undefined
   if (rawPlayerToken && !onlinePlayers(room).has(socket.data.player))
-    void observe(room, rawPlayerToken, 'connected').catch(() => {})
+    void observe(room, rawPlayerToken, 'connected').then((recorded) => { if (recorded) notifyIntegrity(room) }, () => {})
   if (!connections.has(room)) connections.set(room, new Set())
   connections.get(room)!.add(socket.id)
   broadcast(room)
@@ -207,33 +253,72 @@ io.on('connection', (socket) => {
     }
   })
   let signalBudget = { start: 0, count: 0 }
-  socket.on('room:integrity', (payload: unknown, respond: unknown) => {
-    const ack = typeof respond === 'function' ? respond as (value: boolean) => void : () => {}
-    const raw = socket.data.role === 'student' ? playerToken(guests, socket.handshake.headers.cookie, room) : undefined
-    if (!raw) return ack(false)
-    const event = z.object({ kind: z.enum(clientIntegrityKinds), id: z.string().regex(/^[a-f0-9-]{24,36}$/),
-      question: z.number().int().min(-1).max(10_000).optional(), delayed: z.boolean().optional() }).safeParse(payload)
-    if (!event.success) return ack(false)
+  function reserveSignals(count: number) {
     const now = Date.now()
     let budget = integrityBudget.get(room)
     if (!budget || now - budget.start >= 10_000) { budget = { start: now, count: 0 }; integrityBudget.set(room, budget) }
     if (now - signalBudget.start >= 10_000) signalBudget = { start: now, count: 0 }
-    if (budget.count >= 800 || signalBudget.count >= 48) return ack(false)
-    budget.count++
-    signalBudget.count++
+    if (budget.count + count > 2_400 || signalBudget.count + count > 48) return false
+    budget.count += count
+    signalBudget.count += count
+    return true
+  }
+  socket.on('room:integrity', (payload: unknown, respond: unknown) => {
+    const ack = typeof respond === 'function' ? respond as (value: boolean) => void : () => {}
+    const raw = socket.data.role === 'student' ? playerToken(guests, socket.handshake.headers.cookie, room) : undefined
+    if (!raw) return ack(false)
+    const event = z.strictObject({ kind: z.enum(clientIntegrityKinds), id: observationId,
+      question: z.number().int().min(-1).max(10_000).optional(), delayed: z.boolean().optional() }).safeParse(payload)
+    if (!event.success) return ack(false)
+    if (!reserveSignals(1)) return ack(false)
     const { kind, id, question, delayed } = event.data
-    void observe(room, raw, kind, id, question, delayed).then(ack, () => ack(false))
+    void observe(room, raw, kind, id, question, delayed).then((recorded) => {
+      ack(recorded)
+      if (recorded) notifyIntegrity(room)
+    }, () => ack(false))
+  })
+  socket.on('room:integrity:batch', (payload: unknown, respond: unknown) => {
+    if (typeof respond !== 'function') return
+    const ack = respond as (result: IntegrityAck[]) => void
+    const received = Date.now()
+    const parsed = observationBatch.safeParse(payload)
+    if (!parsed.success || socket.data.role !== 'student') { ack(['rejected']); return }
+    const { stream, events } = parsed.data
+    const repeat = (outcome: IntegrityAck) => events.map(() => outcome)
+    const raw = playerToken(guests, socket.handshake.headers.cookie, room)
+    if (!raw || socket.data.integrityPolicy !== 2 || socket.data.monitoring === 'off') { ack(repeat('rejected')); return }
+    if (primaryStudent(room, socket.data.player) !== socket.id) { ack(repeat('standby')); return }
+    if (!reserveSignals(events.length)) { ack(repeat('retry')); return }
+    void deliverIntegrity(room, raw, stream, events, received).then((results) => {
+      ack(results)
+      if (results.includes('recorded')) notifyIntegrity(room)
+    }, () => ack(repeat('retry')))
+  })
+  let lastPulse = 0
+  socket.on('room:integrity:health', (payload: unknown) => {
+    const now = Date.now()
+    if (now - lastPulse < 1_000 || socket.data.role !== 'student' || socket.data.integrityPolicy !== 2 ||
+        socket.data.monitoring === 'off' || primaryStudent(room, socket.data.player) !== socket.id) return
+    const pulse = heartbeat.safeParse(payload)
+    if (!pulse.success) return
+    lastPulse = now
+    const people = pulses.get(room) ?? new Map<string, MonitorPulse>()
+    const previous = people.get(socket.data.player)
+    people.set(socket.data.player, { at: now, ...pulse.data })
+    pulses.set(room, people)
+    if (!previous || previous.pending !== pulse.data.pending || previous.available !== pulse.data.available) notifyIntegrity(room)
   })
   socket.on('disconnect', () => {
     const sockets = connections.get(room)
     sockets?.delete(socket.id)
     if (rawPlayerToken && !onlinePlayers(room).has(socket.data.player)) {
+      pulses.get(room)?.delete(socket.data.player)
       const record = () => observe(room, rawPlayerToken, 'disconnected')
       // A broadcast can disconnect a revoked player while it owns the database lane.
       // The detached write needs its own place in the queue.
-      void (db.inLane() ? db.enqueue(record) : record()).catch(() => {})
+      void (db.inLane() ? db.enqueue(record) : record()).then((recorded) => { if (recorded) notifyIntegrity(room) }, () => {})
     }
-    if (!sockets?.size) { connections.delete(room); integrityBudget.delete(room) }
+    if (!sockets?.size) { connections.delete(room); integrityBudget.delete(room); pulses.delete(room); monitorPhases.delete(room) }
     else queueMicrotask(() => broadcast(room))
   })
 })
@@ -280,7 +365,7 @@ practiceSockets.on('connection', (socket) => {
   })
 })
 
-app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers, practice, signalPractice, guests))
+app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers, practice, signalPractice, guests, (room) => pulses.get(room) ?? new Map()))
 app.get('/media/:id', async (req, res) => {
   await media(db, games, req, res, practice, guests)
 })
@@ -318,6 +403,7 @@ app.use(
 let ticking = false
 let lastTick = 0
 let lastPracticeTick = 0
+let lastRetention = Date.now()
 const timer = setInterval(async () => {
   if (ticking) return
   const now = Date.now()
@@ -325,6 +411,7 @@ const timer = setInterval(async () => {
   ticking = true
   lastTick = now
   try {
+    if (now - lastRetention >= 3_600_000) { lastRetention = now; await pruneIntegrity(db, now) }
     await guests.advance()
     for (const room of (await games.advance())) broadcast(room)
     if (practiceSockets.sockets.size || now - lastPracticeTick >= 5_000) {

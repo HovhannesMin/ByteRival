@@ -345,6 +345,7 @@ export type GameState = {
   players: { id: string; name: string; avatar: number; connected: boolean }[]
   submitted: number
   answerPolicy?: 1 | 2
+  integrityPolicy?: 1 | 2
   saved?: number
   pausedAt?: number
   rankings?: Ranking[]

@@ -2,13 +2,15 @@ import { createHash } from 'node:crypto'
 import type { PublicQuestion, Question } from '../shared/model'
 
 export function publicQuestion(q: Question): PublicQuestion {
-  const { answers, explanation: _explanation, interaction, source: _source, topic: _topic, tags: _tags, difficulty: _difficulty, ...rest } = q
+  const { id, text, type, seconds, points, mode, shuffle, code, language, image, imageAlt, caption, answers, interaction } = q
+  const items = (rows: { id: string; text: string; image?: string | null; imageAlt?: string }[]) =>
+    rows.map(({ id, text, image, imageAlt }) => ({ id, text, image, imageAlt })).sort((a, b) => a.id.localeCompare(b.id))
   return {
-    ...rest,
-    answers: answers.map(({ correct: _correct, ...answer }, canonicalIndex) => ({ ...answer, canonicalIndex })),
-    interaction: interaction?.kind === 'puzzle' ? { kind: 'puzzle', items: [...interaction.items].sort((a, b) => a.id.localeCompare(b.id)) }
-      : interaction?.kind === 'match' ? { kind: 'match', left: [...interaction.left].sort((a, b) => a.id.localeCompare(b.id)),
-        right: [...interaction.right].sort((a, b) => a.id.localeCompare(b.id)) }
+    id, text, type, seconds, points, mode, shuffle, code, language, image, imageAlt, caption,
+    answers: answers.map(({ id, text, code, image, imageAlt, caption }, canonicalIndex) =>
+      ({ id, text, code, image, imageAlt, caption, canonicalIndex })),
+    interaction: interaction?.kind === 'puzzle' ? { kind: 'puzzle', items: items(interaction.items) }
+      : interaction?.kind === 'match' ? { kind: 'match', left: items(interaction.left), right: items(interaction.right) }
       : interaction?.kind === 'typed' ? { kind: 'typed' } : undefined,
   }
 }

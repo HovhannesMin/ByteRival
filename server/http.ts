@@ -8,7 +8,7 @@ import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import { parseCookie, stringifySetCookie } from 'cookie'
 import { randomBytes, randomInt } from 'node:crypto'
 import { monitoringModes, reviewLabels } from '../shared/integrity'
-import { integrityReport, reviewIntegrity } from './integrity'
+import { integrityReport, reviewIntegrity, type MonitorPulse } from './integrity'
 import { arenaThemeIds } from '../shared/arena-style'
 import { z } from 'zod'
 import {
@@ -382,7 +382,7 @@ function exportCsv(res: Response, file: string, rows: (string | number | null | 
     .send('\ufeff' + csv(rows))
 }
 
-export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set(), practice = new Practice(db), practiceNotify: (room: string) => void = () => {}, guests = new GuestPractice(db)) {
+export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set(), practice = new Practice(db), practiceNotify: (room: string) => void = () => {}, guests = new GuestPractice(db), pulses: (room: string) => ReadonlyMap<string, MonitorPulse> = () => new Map()) {
   const api = express.Router()
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -1118,7 +1118,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const teacher = lecturer(res.locals.user as LecturerRow)
     const result = await db.transaction(async () => {
       const room = await games.create(teacher.id, input.assignment_id, input.ranked, input.guests,
-        input.arenaTheme ?? teacher.preferences.arenaTheme, input.monitoring, input.fullscreenMonitoring,
+        input.arenaTheme ?? teacher.preferences.arenaTheme, input.monitoring, input.fullscreenMonitoring ?? input.monitoring === 'strict',
         { mode: input.gameMode, lightningSeconds: input.lightningSeconds, accountOnly: input.accountOnly, rankingMode: input.rankingMode })
       if (input.arenaTheme && input.arenaTheme !== teacher.preferences.arenaTheme) {
         await db.run('UPDATE lecturers SET preferences=? WHERE id=?',
@@ -1130,7 +1130,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   })
   staff.get('/integrity/:room', async (req, res) => {
     const room = body(gameIdSchema, req.params.room)
-    res.json(await integrityReport(db, room, owner(res), online(room)))
+    res.json(await integrityReport(db, room, owner(res), online(room), pulses(room)))
   })
   staff.put('/integrity/:room/:player/review', async (req, res) => {
     const room = body(gameIdSchema, req.params.room)

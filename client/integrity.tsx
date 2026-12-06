@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
-import type { Socket } from 'socket.io-client'
+import { io, type Socket } from 'socket.io-client'
 import { reviewLabels, type IntegrityKind, type IntegrityReport, type IntegrityReview, type MonitoringMode } from '../shared/integrity'
 import { api, uid } from './api'
 import { useTranslation } from './i18n'
@@ -13,7 +13,7 @@ const label = {
   'fullscreen-exit': 'Fullscreen exited', 'fullscreen-enter': 'Fullscreen entered',
   'fullscreen-supported': 'Fullscreen supported', 'fullscreen-unavailable': 'Fullscreen unavailable',
   copy: 'Copy attempt', cut: 'Cut attempt', 'context-menu': 'Restricted context menu',
-  connected: 'Connected', disconnected: 'Connection interrupted',
+  connected: 'Connected', disconnected: 'Connection interrupted', 'coverage-gap': 'Monitoring data could not be delivered',
   'hidden-delayed': 'Page hidden (reported later)', 'visible-delayed': 'Page visible (reported later)',
 } satisfies Record<IntegrityKind, string>
 
@@ -157,11 +157,31 @@ export function IntegrityPage() {
   const refresh = useRef(source.refresh)
   refresh.current = source.refresh
   const done = ['COMPLETED', 'FINAL_PODIUM', 'CANCELLED'].includes(source.data?.phase ?? '')
+  const [live, setLive] = useState(false)
   useEffect(() => {
-    if (done) return
-    const timer = setInterval(() => { if (!document.hidden) refresh.current() }, 3000)
-    return () => clearInterval(timer)
-  }, [done])
+    if (done || !id) return
+    const socket = io({ auth: { room: id, role: 'host', integrityView: true }, timeout: 8000 })
+    let update: number | undefined
+    const reconnect = () => { setLive(true); refresh.current() }
+    const disconnect = () => setLive(false)
+    const changed = () => {
+      if (update !== undefined) return
+      update = window.setTimeout(() => { update = undefined; refresh.current() }, 160)
+    }
+    socket.on('connect', reconnect)
+    socket.on('disconnect', disconnect)
+    socket.on('connect_error', disconnect)
+    socket.on('room:integrity:changed', changed)
+    const refreshOnShow = () => { if (!document.hidden) refresh.current() }
+    document.addEventListener('visibilitychange', refreshOnShow)
+    const timer = window.setInterval(refreshOnShow, 8_000)
+    return () => {
+      socket.disconnect()
+      clearTimeout(update)
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshOnShow)
+    }
+  }, [done, id])
   const [error, setError] = useState('')
   const [sort, setSort] = useState('exits')
   const [filter, setFilter] = useState('all')
@@ -171,16 +191,21 @@ export function IntegrityPage() {
       sort === 'name' ? a.name.localeCompare(b.name) : sort === 'copies' ? b.copies - a.copies : b.exits - a.exits)
   const visibleRows = rows.filter((r) => filter === 'all' || (filter === 'away' && r.status === 'Away' && r.connected) ||
     (filter === 'activity' && Boolean(r.exits || r.copies || r.fullscreenExits || r.interruptions || r.status === 'Focus changed')) ||
-    (filter === 'copies' && r.copies) || (filter === 'fullscreen' && r.fullscreenExits) || (filter === 'network' && r.interruptions))
+    (filter === 'copies' && r.copies) || (filter === 'fullscreen' && r.fullscreenExits) || (filter === 'network' && r.interruptions) ||
+    (filter === 'incomplete' && (r.incomplete > 0 || (r.health && r.health !== 'Monitoring active'))))
   return <>
     <Header title={t(done ? 'Historical integrity report' : 'Live integrity monitor')} description={source.data?.title} actions={
       done ? <Link to={'/reports/' + id} className="button secondary">{t('Session report')}</Link> : undefined
     } />
     <section className="panel integrity-session">
       <p><ShieldCheck size={18} /> {t('These events indicate observed browser activity. They do not prove cheating.')}</p>
+      {!done && source.data?.mode !== 'off' && <p className="integrity-live" data-live={live}>
+        <span aria-hidden="true" />{t(live ? 'Live updates connected' : 'Connecting live updates…')}
+      </p>}
       <Alert>{error || source.error}</Alert>
+      {source.data?.expired && <p>{t('The retention period for this room’s monitoring data has ended.')}</p>}
       {source.data?.mode === 'off' && <p>{t('Monitoring was turned off for this room.')}</p>}
-      {source.data?.mode !== 'off' && source.data && <>
+      {source.data?.mode !== 'off' && source.data && !source.data.expired && <>
         <div className="metric-grid qa-metrics">
           {([
             ['Participants', rows.length],
@@ -188,6 +213,8 @@ export function IntegrityPage() {
             ['Away', rows.filter((r) => r.connected && r.status === 'Away').length],
             ['Recorded activity', rows.filter((r) => r.exits || r.copies || r.fullscreenExits || r.interruptions || r.status === 'Focus changed').length],
             ['Page departures', rows.reduce((sum, r) => sum + r.exits, 0)],
+            ['Page returns', rows.reduce((sum, r) => sum + r.returns, 0)],
+            ['Incomplete monitoring', rows.filter((r) => r.incomplete > 0 || (r.health && r.health !== 'Monitoring active')).length],
             ['Copy and cut attempts', rows.reduce((sum, r) => sum + r.copies, 0)],
             ['Fullscreen exits', rows.reduce((sum, r) => sum + r.fullscreenExits, 0)],
             ['Connection interruptions', rows.reduce((sum, r) => sum + r.interruptions, 0)],
@@ -196,7 +223,7 @@ export function IntegrityPage() {
         <div className="qa-filters">
           <label>{t('Filter activity')} <select value={filter} onChange={(e) => setFilter(e.target.value)}>
             {[['all', 'All students'], ['away', 'Currently away'], ['activity', 'Recorded activity'], ['copies', 'Copy attempts'],
-              ['fullscreen', 'Fullscreen exits'], ['network', 'Connection interruptions']].map(([id, label]) => <option value={id} key={id}>{t(label)}</option>)}
+              ['fullscreen', 'Fullscreen exits'], ['network', 'Connection interruptions'], ['incomplete', 'Incomplete monitoring']].map(([id, label]) => <option value={id} key={id}>{t(label)}</option>)}
           </select></label>
           <label>{t('Sort results')} <select value={sort} onChange={(e) => setSort(e.target.value)}>
             <option value="exits">{t('Exit count')}</option>
@@ -209,19 +236,27 @@ export function IntegrityPage() {
         {!visibleRows.length && <p>{t('No students match this filter.')}</p>}
         <ol className="award-ranking">
           {visibleRows.map((row) => <li key={row.id}>
-            <div className="award-player"><Avatar value={row.avatar} /><strong>{row.name}</strong>
+            <div className="award-player integrity-participant"><Avatar value={row.avatar} /><strong>{row.name}</strong>
               <span>{t(row.connected || done ? row.status : 'Disconnected')}</span>
-              <span>{t('Page departures')}: {row.exits} · {t('Time away')}: {row.awayMs || !row.incomplete ? '~' + Math.round(row.awayMs / 1000) + 's' : '—'}
+              {row.health && <span className="integrity-health" data-available={row.health === 'Monitoring active'}>{t(row.health)}</span>}
+              <span>{t('Page departures')}: {row.exits} · {t('Page returns')}: {row.returns} · {t('Time away')}: {row.awayMs || !row.incomplete ? '~' + Math.round(row.awayMs / 1000) + 's' : '—'}
                 {row.incomplete > 0 && <> · {t('Incomplete intervals: {0}', row.incomplete)}</>}</span>
               <span>{t('Copy attempts')}: {row.copies} · {t('Fullscreen exits')}: {row.fullscreenExits} · {t('Connection interruptions')}: {row.interruptions}</span>
+              {source.data?.policy === 2 && <span>{t('Browser protection requested')}: {row.blockedAttempts}</span>}
               {row.fullscreenSupported === false && <span>{t('Fullscreen unavailable')}</span>}
               {row.question !== undefined && row.question >= 0 && <span>{t('Question')} {row.question + 1}</span>}
               {row.latest && <time>{timestamp(row.latest)}</time>}
             </div>
             <details>
               <summary>{t('Review activity')} {row.exits >= 3 ? '· ' + t('Repeated interruptions') : ''}</summary>
+              {row.maxAwayMs > 0 && <p>{t('Longest observed absence: {0}s', Math.round(row.maxAwayMs / 1000))}</p>}
+              {row.episodes.length > 0 && <ul className="integrity-episodes">
+                {row.episodes.map((episode, index) => <li key={index}>{timestamp(episode.left)} → {episode.returned ? timestamp(episode.returned) : t('No return observed')}
+                  {' · '}{episode.duration === undefined ? t('Duration unknown') : t('Estimated duration: {0}s', Math.round(episode.duration / 1000))}
+                  {episode.question >= 0 && <> · {t('Question')} {episode.question + 1}</>}</li>)}
+              </ul>}
               <ol className="integrity-timeline">{row.events.map((event, index) => <li key={index}>
-                {timestamp(event.observed)} · {t(label[event.kind])}{event.question_index >= 0 ? ` · ${t('Question')} ${event.question_index + 1}` : ''}
+                {timestamp(event.observed)} · {t(label[event.kind])}{event.blocked && <> · {t('Browser protection requested')}</>}{event.question_index >= 0 ? ` · ${t('Question')} ${event.question_index + 1}` : ''}
               </li>)}</ol>
               <form className="form-stack" onSubmit={async (e) => {
                 e.preventDefault()
