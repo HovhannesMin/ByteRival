@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { Server } from 'socket.io'
 import { z } from 'zod'
 import { hash, openDatabase, Problem } from './db'
+import { answerInput, type AnswerReceipt } from '../shared/answer-policy'
 import { GameEngine } from './game'
 import { Practice } from './practice'
 import { GuestPractice } from './guest-practice'
@@ -15,7 +16,7 @@ import { clientIntegrityKinds } from '../shared/integrity'
 import { integrityRecorder } from './integrity'
 import { setupLoadMetrics } from './load-metrics'
 import { allowedRoomRequest } from './socket-security'
-import { gameIdSchema, identifiers } from '../shared/model'
+import { gameIdSchema } from '../shared/model'
 
 if (!process.env.PUBLIC_ORIGIN && process.env.RENDER_EXTERNAL_URL) process.env.PUBLIC_ORIGIN = process.env.RENDER_EXTERNAL_URL
 const production = process.env.NODE_ENV === 'production'
@@ -37,9 +38,10 @@ if (allowedJoin && !['http:', 'https:'].includes(new URL(allowedJoin).protocol))
 
 const loadMetrics = setupLoadMetrics()
 const db = await openDatabase(undefined, loadMetrics)
-const games = new GameEngine(db)
-const practice = new Practice(db, Date.now, allowedJoin)
-const guests = new GuestPractice(db)
+const editableAnswers = !(process.env.NODE_ENV === 'test' && process.env.QA_LEGACY_ANSWERS === '1')
+const games = new GameEngine(db, Date.now, 3_000, editableAnswers)
+const practice = new Practice(db, Date.now, allowedJoin, editableAnswers)
+const guests = new GuestPractice(db, Date.now, undefined, editableAnswers)
 const observe = integrityRecorder(db)
 const app = express()
 app.disable('x-powered-by')
@@ -184,7 +186,7 @@ io.on('connection', (socket) => {
   socket.on('room:answer', async (input: unknown, respond: unknown) => {
     const ack =
       typeof respond === 'function'
-        ? (respond as (result: { ok: boolean; error?: string }) => void)
+        ? (respond as (result: { ok: boolean; error?: string; receipt?: AnswerReceipt }) => void)
         : () => {}
     try {
       const raw = playerToken(guests, socket.handshake.headers.cookie, room)
@@ -194,14 +196,12 @@ io.on('connection', (socket) => {
         attempts = 0
         attemptReset = Date.now()
       }
-      if (++attempts > 25) throw new Problem(429, 'Too many requests. Wait a moment.')
-      const answer = body(
-        z.object({ question: identifiers, selected: z.array(z.string().max(500)).min(1).max(8), retry: z.boolean().optional() }),
-        input,
-      )
-      await games.answer(room, raw, answer.question, answer.selected, answer.retry)
-      ack({ ok: true })
-      broadcast(room)
+      const answer = body(answerInput, input)
+      if (++attempts > (answer.revision === undefined ? 25 : 240)) throw new Problem(429, 'Too many requests. Wait a moment.')
+      const result = await games.answer(room, raw, answer.question, answer.selected, answer.retry, answer)
+      if (!result) ack({ ok: true })
+      else ack({ ok: true, receipt: result.receipt })
+      if (!result || result.readinessChanged) broadcast(room)
     } catch (error) {
       ack({ ok: false, error: errorMessage(error) })
     }
@@ -262,18 +262,19 @@ practiceSockets.on('connection', (socket) => {
   let budget = 30
   let lastAnswer = Date.now()
   socket.on('answer', async (payload: unknown, ack: unknown) => {
-    if (typeof ack !== 'function' || pending) return
+    if (typeof ack !== 'function') return
+    if (pending) { ack({ ok: false, error: 'An answer update is already saving.' }); return }
     const received = Date.now()
-    budget = Math.min(30, budget + (received - lastAnswer) * .004)
+    budget = Math.min(30, budget + (received - lastAnswer) * .024)
     lastAnswer = received
     if (budget < 1) { ack({ ok: false, error: 'Too many answer requests.' }); return }
     budget--
     pending = true
     try {
-      const input = body(z.object({ question: identifiers, selected: z.array(z.string().max(501)).min(1).max(16) }), payload)
-      const user = await requireStudentSession(db, studentToken(socket.handshake.headers.cookie))
-      if (await practice.answer(user, room, input.question, input.selected, received)) signalPractice(room)
-      ack({ ok: true })
+      const input = body(answerInput, payload)
+      const result = await practice.answerFromSession(studentToken(socket.handshake.headers.cookie), room, input, received)
+      if (result === true) signalPractice(room)
+      ack(typeof result === 'object' ? { ok: true, receipt: result } : { ok: true })
     } catch (error) { ack({ ok: false, error: errorMessage(error) }) }
     finally { pending = false }
   })
@@ -324,6 +325,7 @@ const timer = setInterval(async () => {
   ticking = true
   lastTick = now
   try {
+    await guests.advance()
     for (const room of (await games.advance())) broadcast(room)
     if (practiceSockets.sockets.size || now - lastPracticeTick >= 5_000) {
       lastPracticeTick = now

@@ -62,7 +62,12 @@ export async function openDatabase(path?: string, metrics?: LoadMetrics, migrate
         client = undefined
         connectionError = undefined
       },
-      async query(sql, values) { const result = await measured(() => (client ?? pool).query(postgresQuery(sql), values)); return { rows: result.rows, changes: result.rowCount ?? 0 } },
+      async query(sql, values) {
+        const result = await measured(() => (client ?? pool).query(postgresQuery(sql), values))
+        const changes = result.rowCount ?? 0
+        if (metrics && ['INSERT','UPDATE','DELETE'].includes(result.command)) metrics.recordWrite(changes)
+        return { rows: result.rows, changes }
+      },
       async exec(sql) { await measured(() => (client ?? pool).query(sql)) },
       async close() { await pool.end() },
     })
@@ -78,7 +83,9 @@ export async function openDatabase(path?: string, metrics?: LoadMetrics, migrate
         try {
           const statement = connection.prepare(sql)
           if (/^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql)) return { rows: statement.all(...values), changes: 0 }
-          return { rows: [], changes: Number(statement.run(...values).changes) }
+          const changes = Number(statement.run(...values).changes)
+          if (metrics && /^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql)) metrics.recordWrite(changes)
+          return { rows: [], changes }
         } finally { metrics?.recordDb(performance.now() - start) }
       },
       async exec(sql) { connection.exec(sql) },

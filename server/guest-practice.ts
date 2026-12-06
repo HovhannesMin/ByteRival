@@ -1,3 +1,5 @@
+import { finalizeDraft, partialDetails, selectedDraft, updateDraft, type DraftRow } from './answer-drafts'
+import type { AnswerReceipt, DraftUpdate } from '../shared/answer-policy'
 import { playerQuestion, publicQuestion } from './answer-order'
 import { hash, id, Problem, required, token, type DB } from './db'
 import { questionAssets, quizIssue, quizSchema, scoreAnswer, type Question } from '../shared/model'
@@ -66,7 +68,7 @@ type SoloAnswer = ReturnType<typeof scoreAnswer> & { selected: string[]; elapsed
 type Run = Settings & {
   id: string; title: string; version: string; owner: string; questions: Question[]; index: number
   started: number; deadline: number | null; phase: GuestState['phase']; expires: number
-  answers: Map<number, SoloAnswer>
+  answers: Map<number, SoloAnswer>; answerPolicy: 1 | 2; draft?: DraftRow
 }
 type Session = {
   expires: number; run?: Run; busy: boolean; joins: Map<string, string>; joining: boolean
@@ -77,7 +79,7 @@ export class GuestPractice {
   private readonly sessions = new Map<string, Session>()
   private readonly sweepTimer: ReturnType<typeof setInterval>
   constructor(private readonly db: DB, private readonly clock = Date.now,
-    private readonly limits = { sessions: 180, active: 60 }) {
+    private readonly limits = { sessions: 180, active: 60 }, private readonly editableAnswers = true) {
     this.sweepTimer = setInterval(() => this.sweep(), minute).unref()
   }
   close() {
@@ -111,11 +113,11 @@ export class GuestPractice {
     if (!session) throw new Problem(401, 'Your guest session ended. Enter Guest Mode again.')
     return session
   }
-  throttle(raw?: string) {
+  throttle(raw?: string, editing = false) {
     const session = this.require(raw)
     const now = this.clock()
     if (now - session.window >= minute) { session.window = now; session.calls = 0 }
-    if (++session.calls > 120) throw new Problem(429, 'Too many guest requests. Try again shortly.')
+    if (++session.calls > (editing ? 720 : 120)) throw new Problem(429, 'Too many guest requests. Try again shortly.')
   }
   roomToken(raw: string | undefined, room: string) { return this.find(raw)?.joins.get(room) }
   roomEntries(raw?: string) { return this.find(raw)?.joins.entries() ?? [] }
@@ -172,7 +174,7 @@ export class GuestPractice {
       const now = this.clock()
       const run: Run = { ...settings, seconds, id: id(), version: row.version_id, owner: row.owner, title: row.title, questions,
         index: 0, started: now, deadline: now + (seconds ?? questions[0].seconds) * 1_000,
-        phase: 'question', expires: now + idleMs, answers: new Map() }
+        phase: 'question', expires: now + idleMs, answers: new Map(), answerPolicy: this.editableAnswers ? 2 : 1 }
       session.run = run
       return this.view(run)
     } finally { session.busy = false }
@@ -188,13 +190,46 @@ export class GuestPractice {
     return run
   }
   private visiblePhase(run: Run) {
-    return run.phase === 'question' && this.clock() >= run.deadline! ? 'reveal' : run.phase
+    if (run.phase !== 'question' || this.clock() < run.deadline!) return run.phase
+    if (run.answerPolicy === 2) {
+      const answer = run.draft && finalizeDraft(run.questions[run.index], run.draft)
+      if (answer) run.answers.set(run.index, answer)
+      run.draft = undefined
+      run.phase = 'reveal'
+      run.deadline = null
+    }
+    return 'reveal'
   }
-  async state(raw: string | undefined, room: string) { return this.view(await this.authorize(raw, room)) }
-  async answer(raw: string | undefined, room: string, question: string, selected: string[]) {
-    const received = this.clock()
-    const run = await this.authorize(raw, room)
-    const q = run.questions[run.index]
+  async advance() {
+    const now = this.clock()
+    const due = [...this.sessions.values()].filter(({ run, expires }) =>
+      expires > now && run?.answerPolicy === 2 && run.phase === 'question' && run.expires > now && run.deadline! <= now)
+    if (due.length) await this.db.exclusive(async () => {
+      for (const { run } of due) if (run) this.visiblePhase(run)
+    })
+  }
+  async state(raw: string | undefined, room: string) {
+    return this.db.exclusive(async () => this.view(await this.authorize(raw, room)))
+  }
+  async answer(raw: string | undefined, room: string, question: string, selected: string[], update?: DraftUpdate,
+    received = this.clock()): Promise<GuestState | AnswerReceipt> {
+    return this.db.exclusive(async () => {
+      const run = await this.authorize(raw, room)
+      const q = run.questions[run.index]
+      if (run.answerPolicy === 2) {
+        if (q.id !== question || update?.round !== run.index || !update.revision)
+          throw new Problem(409, 'This practice question has changed.')
+        if (run.phase !== 'question' || received >= run.deadline! || received < run.started)
+          throw new Problem(409, 'This practice question is closed.')
+        const { row, receipt } = updateDraft(q, run.draft, update.revision, selected, received - run.started)
+        if (row) run.draft = row
+        run.expires = this.clock() + idleMs
+        return receipt
+      }
+      return this.legacyAnswer(run, q, question, selected, received)
+    })
+  }
+  private legacyAnswer(run: Run, q: Question, question: string, selected: string[], received: number) {
     if (q.id !== question) throw new Problem(409, 'This practice question has changed.')
     const prior = run.answers.get(run.index)
     if (prior) {
@@ -212,7 +247,9 @@ export class GuestPractice {
     return this.view(run)
   }
   async next(raw: string | undefined, room: string, index: number) {
-    const run = await this.authorize(raw, room)
+    return this.db.exclusive(async () => this.advanceRun(await this.authorize(raw, room), index))
+  }
+  private advanceRun(run: Run, index: number) {
     if (index < run.index || run.phase === 'completed') return this.view(run)
     if (index !== run.index || this.visiblePhase(run) !== 'reveal') throw new Problem(409, 'Finish the current question first.')
     const now = this.clock()
@@ -221,6 +258,7 @@ export class GuestPractice {
       run.expires = now + resultMs
     } else {
       run.index++
+      run.draft = undefined
       run.started = now
       run.phase = 'question'
       run.deadline = now + (run.seconds ?? run.questions[run.index].seconds) * 1_000
@@ -240,11 +278,16 @@ export class GuestPractice {
     const progress = run.mode === 'level' ? practiceProgress(run.questions, run.index, phase) : undefined
     const { score, correct, questions, streak, currentStreak, nodes } = practicePerformance(run.questions, run.answers, last, run.mode)
     const answered = run.questions.slice(0, last + 1).filter((question, index) => question.type !== 'poll' && run.answers.has(index)).length
+    const partial = run.answerPolicy === 2
+      ? [...run.answers.values()].filter((answer) => answer.points > 0 && !answer.correct).length : 0
+    const draft = phase === 'question' && run.draft
     return { id: run.id, quiz: run.quiz, title: run.title, mode: run.mode, seconds: run.seconds,
+      answerPolicy: run.answerPolicy, draft: draft ? { revision: draft.revision, selected: selectedDraft(draft) } : undefined,
       phase, index: run.index, total: run.questions.length, serverTime: this.clock(), deadline: phase === 'question' ? run.deadline : null,
       question: q && playerQuestion(publicQuestion(q), run.id, run.id), selected: q && answer?.selected, progress,
-      reveal: q && phase === 'reveal' ? this.reveal(q, answer) : undefined,
-      metrics: { points: score, correct, incorrect: answered - correct, unanswered: questions - answered,
+      reveal: q && phase === 'reveal' ? { ...this.reveal(q, answer),
+        partial: run.answerPolicy === 2 && answer ? partialDetails(q, answer) : undefined } : undefined,
+      metrics: { points: score, correct, partial, incorrect: answered - correct - partial, unanswered: questions - answered,
         accuracy: questions ? Math.round(correct * 100 / questions) : null, streak, currentStreak, nodes } }
   }
   async review(raw: string | undefined, room: string): Promise<GuestReview[]> {

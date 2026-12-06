@@ -1,9 +1,9 @@
-import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
+import { devices, expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { io, type Socket } from 'socket.io-client'
 import { animatedFixture } from '../scripts/media-fixture'
@@ -59,7 +59,7 @@ function verificationCode(email: string) {
   return sent.code
 }
 
-async function startBackend() {
+async function startBackend(editable = false) {
   backend = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], {
     env: {
       ...process.env,
@@ -67,6 +67,7 @@ async function startBackend() {
       WEB_PORT: webPort,
       ...databaseEnv(),
       NODE_ENV: 'test',
+      QA_LEGACY_ANSWERS: editable ? '0' : '1',
       QA_EMAIL_OUTBOX: join(dir, 'emails.jsonl'),
       BYTERIVAL_INDEPENDENT_REGISTRATION:'1',
       BYTERIVAL_LECTURER_APPLICATIONS:'1',
@@ -2133,4 +2134,182 @@ test('approves a lecturer, activates a roster student and revokes old sessions',
     expect(await status(applicant,'/login',{email,password})).toBe(200)
     await web.screenshot({path:testInfo.outputPath('lecturer-authentication.png')})
   } finally { await Promise.all([operator.close(),applicant.close(),student.close(),other.close()]) }
+})
+
+test('editable live answers and public room admission work with stale and active sessions', async ({ browser, browserName }) => {
+  await stopBackend()
+  await startBackend(true)
+  const host = await browser.newContext()
+  const mobileSettings = browserName === 'webkit' ? devices['iPhone 15'] : devices['Pixel 7']
+  const anonymous = await browser.newContext({ ...mobileSettings, reducedMotion: 'reduce' })
+  const pending = await browser.newContext({ ...mobileSettings, reducedMotion: 'reduce', colorScheme: 'light' })
+  const signedIn = await browser.newContext({ ...mobileSettings, reducedMotion: 'reduce' })
+  const stale = await browser.newContext({ ...mobileSettings, reducedMotion: 'reduce' })
+  const cookieOrigin = { url: origin }
+  const call = (context: BrowserContext, path: string, data: unknown) =>
+    context.request.post(origin + '/api' + path, { headers, data })
+  const page = await anonymous.newPage()
+  const staff = await host.newPage()
+  try {
+    await write(host.request, '/login', { email: 'teacher@test.invalid', password: lecturerPassword })
+    const course = (await read<Dashboard>(host.request, '/dashboard')).courses[0]
+    const group = await write<{ id: string }>(host.request, '/groups', { course_id: course.id, name: 'Editable classroom', color: '#6356b7' })
+    const questions: Question[] = [{
+      id: 'editable-choice', text: 'Pick the first three Greek letters', type: 'multiple', seconds: 15,
+      points: 1000, mode: 'accuracy', shuffle: false, code: '', explanation: '',
+      answers: ['Alpha', 'Beta', 'Gamma', 'Delta'].map((text) => ({ id: text.toLowerCase(), text, correct: text !== 'Delta' })),
+    }, {
+      id: 'editable-typed', text: 'Type an editable answer', type: 'typed', seconds: 15,
+      points: 1000, mode: 'accuracy', shuffle: false, code: '', explanation: '', answers: [],
+      interaction: { kind: 'typed', accepted: ['exact'], caseSensitive: false, collapseSpaces: true },
+    }]
+    const quiz = await write<{ id: string }>(host.request, '/quizzes', { course_id: course.id, title: 'Editable answers fixture', questions })
+    const path = '/quizzes/' + quiz.id + '/publish'
+    const settings = { official: true, registeredSolo: true, guest: false, groups: [{ group: group.id, solo: true, private: true }] }
+    await write(host.request, path, { published: true, access: settings }, 'PATCH')
+    const assignment = await write<{ id: string }>(host.request, '/quizzes/' + quiz.id + '/assign', { group_id: group.id, name: 'Editable fixture' })
+    expect((await call(host, '/games', { assignment_id: assignment.id, ranked: false, guests: true })).status()).toBe(422)
+    await write(host.request, path, { published: true, access: { ...settings, guest: true } }, 'PATCH')
+    const open = await write<{ id: string; pin: string }>(host.request, '/games', { assignment_id: assignment.id, ranked: false, guests: true })
+    const closed = await write<{ id: string; pin: string }>(host.request, '/games', { assignment_id: assignment.id, ranked: true, accountOnly: true })
+    const noGuest = await write<{ id: string; pin: string }>(host.request, '/games', { assignment_id: assignment.id, ranked: false, guests: false })
+    for (const room of [closed, noGuest]) {
+      const denied = await call(anonymous, '/join', { pin: room.pin, nickname: 'Denied', guestMode: true })
+      expect(denied.status()).toBe(403)
+      expect(await denied.json()).toEqual({ error: 'This room requires an authorized student account.' })
+      expect((await call(anonymous, '/join', { pin: room.pin, nickname: 'Denied' })).status()).toBe(403)
+    }
+    const learner = { first_name: 'Pending', last_name: 'Verification', email: 'editable-pending@fictional.invalid',
+      password: 'Fictional-Student-Password-42', confirmPassword: 'Fictional-Student-Password-42' }
+    expect((await call(pending, '/student/register', learner)).status()).toBe(202)
+    expect((await call(pending, '/student/login', learner)).status()).toBe(401)
+    const active = { ...learner, first_name: 'Other', email: 'editable-active@fictional.invalid' }
+    expect((await call(signedIn, '/student/register', active)).status()).toBe(202)
+    expect((await call(signedIn, '/student/register/verify', { code: verificationCode(active.email) })).status()).toBe(204)
+    expect(await read(signedIn.request, '/student/auth')).toMatchObject({ user: { email: active.email } })
+    const oldAccountPath = await call(signedIn, '/join', { pin: open.pin, useAccount: true })
+    expect(oldAccountPath.status()).toBe(403)
+    expect(await oldAccountPath.json()).toEqual({ error: 'Sign in with a student account verified for this group.' })
+    // The guest cookie is syntactically valid but has no server-side session after a restart.
+    await stale.addCookies([{ ...cookieOrigin, name: 'qa_guest', value: 'g'.repeat(43) },
+      { ...cookieOrigin, name: 'qa_student', value: 'bad-cookie' }])
+    const joinGuestRoom = async (visitor: Page, link: string, nickname: string, typePin = false) => {
+      await visitor.goto(link)
+      if (typePin) await visitor.getByRole('textbox', { name: 'Game PIN' }).fill(open.pin)
+      const form = visitor.locator('#arena-entry-form')
+      await expect(form.getByRole('button', { name: 'Continue as Guest', exact: true })).toBeVisible()
+      await form.getByLabel('Nickname').fill(nickname)
+      await form.getByRole('button', { name: 'Continue as Guest', exact: true }).click()
+      await expect(visitor.getByRole('heading', { name: 'Waiting for the lecturer' })).toBeVisible()
+      await expectNoOverflow(visitor)
+    }
+    await staff.goto('/host/' + open.id)
+    const invitation = await staff.locator('a.guest-invite-link').getAttribute('href')
+    expect(invitation).toContain('/join?pin=' + open.pin + '&guest=1')
+    const qrPath = new URL(invitation!).pathname + new URL(invitation!).search
+    await joinGuestRoom(page, '/join', 'Anonymous PIN', true)
+    const pendingPage = await pending.newPage()
+    await joinGuestRoom(pendingPage, qrPath, 'Unverified QR')
+    await joinGuestRoom(await signedIn.newPage(), '/join?pin=' + open.pin, 'Signed-in guest')
+    await joinGuestRoom(await stale.newPage(), '/join?pin=' + open.pin, 'Stale cookies guest')
+    const authCookie = (await signedIn.cookies(origin)).find((cookie) => cookie.name === 'qa_student')!
+    const digest = createHash('sha256').update(authCookie.value).digest('hex')
+    if (postgresTest) {
+      const { default: pg } = await import('pg')
+      const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED, options: '-c search_path=' + testSchema })
+      await client.connect()
+      try { await client.query('UPDATE student_sessions SET expires=1 WHERE digest=$1', [digest]) }
+      finally { await client.end() }
+    } else {
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(join(dir, 'browser.sqlite'))
+      try { db.prepare('UPDATE student_sessions SET expires=1 WHERE digest=?').run(digest) }
+      finally { db.close() }
+    }
+    expect(await read(signedIn.request, '/student/auth')).toMatchObject({ user: null })
+    await joinGuestRoom(await signedIn.newPage(), qrPath, 'Signed-in guest')
+    const countsBefore = await read<Dashboard>(host.request, '/dashboard')
+    const participants = new Set((await anonymous.cookies(origin)).filter((c) => c.name === 'qa_p_' + open.id).map((c) => c.value))
+    expect(participants.size).toBe(1)
+    await joinGuestRoom(page, qrPath, 'Anonymous PIN')
+    expect(new Set((await anonymous.cookies(origin)).filter((c) => c.name === 'qa_p_' + open.id).map((c) => c.value))).toEqual(participants)
+    expect((await anonymous.request.get(origin + '/api/player/' + open.id + '/leaderboard')).status()).toBe(403)
+    await expectSocketError(await observeSocket(anonymous, closed.id), /unauthorized/i)
+
+    await write(host.request, '/games/' + open.id + '/action', { action: 'start' })
+    const alpha = page.getByRole('button', { name: /^Alpha/ })
+    const beta = page.getByRole('button', { name: /^Beta/ })
+    const gamma = page.getByRole('button', { name: /^Gamma/ })
+    await alpha.click()
+    await beta.click()
+    await gamma.click()
+    await beta.click()
+    await expect(page.getByText('Answer saved automatically. You can still edit it.')).toBeVisible()
+    await expect(page.getByRole('button', { name: /confirm answer|submit answer/i })).toHaveCount(0)
+    await expect(beta).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.getByText(/of 3 correct answers selected/)).toHaveCount(0)
+    await page.reload()
+    await expect(gamma).toHaveAttribute('aria-pressed', 'true')
+    await write(host.request, '/games/' + open.id + '/action', { action: 'pause' })
+    await expect(page.getByText('Question paused')).toBeVisible()
+    await expect(alpha).toBeDisabled()
+    await write(host.request, '/games/' + open.id + '/action', { action: 'resume' })
+    await expect(alpha).toBeEnabled()
+    await write(host.request, '/games/' + open.id + '/action', { action: 'reveal' })
+    await expect(page.getByText('2 of 3 correct answers selected · 667 points')).toBeVisible()
+    await expectNoOverflow(page)
+    await write(host.request, '/games/' + open.id + '/action', { action: 'next' })
+    await write(host.request, '/games/' + open.id + '/action', { action: 'next' })
+    const typed = page.getByLabel('Your answer')
+    await typed.fill('draft')
+    await typed.fill('exact')
+    await expect(page.getByText('Answer saved automatically. You can still edit it.')).toBeVisible()
+    await stopBackend()
+    await startBackend(true)
+    await page.reload()
+    await expect(page.getByLabel('Your answer')).toHaveValue('exact')
+    await write(host.request, '/games/' + open.id + '/action', { action: 'finish' })
+    const report = await read<SessionReport>(host.request, '/reports/' + open.id)
+    expect(report.rankings.find((row) => row.name === 'Anonymous PIN')).toMatchObject({ score: 1667, correct: 1, student: null, guestWorkspace: 1 })
+    expect(report.rankings).toHaveLength(4)
+    const countsAfter = await read<Dashboard>(host.request, '/dashboard')
+    expect(countsAfter.metrics.students).toBe(countsBefore.metrics.students)
+
+    const shortQuiz = await write<{ id: string }>(host.request, '/quizzes', {
+      course_id: course.id, title: 'Reconnect and auto-timeout fixture', questions: [{ ...questions[0], seconds: 5 }],
+    })
+    await write(host.request, '/quizzes/' + shortQuiz.id + '/publish', {
+      published: true, access: { ...settings, guest: true },
+    }, 'PATCH')
+    await write(anonymous.request, '/guest/session', {})
+    const guestRun = await write<GuestState>(anonymous.request, '/guest/solo', { quiz: shortQuiz.id, mode: 'classic' })
+    await page.goto('/guest/solo/' + guestRun.id)
+    await page.getByRole('button', { name: /^Alpha/ }).click()
+    await page.getByRole('button', { name: /^Beta/ }).click()
+    await expect(page.getByText('Answer saved automatically. You can still edit it.')).toBeVisible()
+    await expect(page.getByText('2 of 3 correct answers selected · 667 points')).toBeVisible({ timeout: 12_000 })
+    await page.getByRole('button', { name: 'See results' }).click()
+    await expect(page.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
+
+    expect((await call(signedIn, '/student/login', { email: active.email, password: active.password })).status()).toBe(204)
+    const library = await read<{ id: string; groupId: string }[]>(signedIn.request, '/student/library')
+    const available = library.find((quiz) => quiz.id === shortQuiz.id)!
+    expect(available).toBeDefined()
+    const solo = await write<{ id: string }>(signedIn.request, '/student/practice', {
+      quiz: shortQuiz.id, group: available.groupId, kind: 'solo', mode: 'classic',
+    })
+    const practicePage = await signedIn.newPage()
+    await practicePage.goto('/student/room/' + solo.id)
+    await practicePage.getByRole('button', { name: 'Start practice' }).click({ timeout: 8000 })
+    await practicePage.getByRole('button', { name: /^Alpha/ }).click({ timeout: 8000 })
+    await expect(practicePage.getByText('Answer saved automatically. You can still edit it.')).toBeVisible()
+    await signedIn.setOffline(true)
+    await practicePage.getByRole('button', { name: /^Beta/ }).click()
+    await expect(practicePage.getByText('Connection lost. Waiting to save your changes…')).toBeVisible()
+    await signedIn.setOffline(false)
+    await expect(practicePage.getByText('Answer saved automatically. You can still edit it.')).toBeVisible()
+    await expect(practicePage.getByText('2 of 3 correct answers selected · 667 points')).toBeVisible({ timeout: 12_000 })
+  } finally {
+    await Promise.all([host, anonymous, pending, signedIn, stale].map((context) => context.close()))
+  }
 })

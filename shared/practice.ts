@@ -1,4 +1,5 @@
 import type { Interaction, Leader, PublicQuestion, StudentProfile } from './model'
+import type { PartialCredit, SavedAnswer } from './answer-policy'
 
 export const practiceModes = ['classic', 'lightning', 'level', 'neural'] as const
 export type PracticeMode = typeof practiceModes[number]
@@ -29,8 +30,9 @@ export type PracticeState = {
   index: number; total: number; serverTime: number; deadline: number | null; host: boolean
   players: { id: string; name: string; avatar: number }[]
   question?: PublicQuestion; difficulty?: string; selected?: string[]
+  answerPolicy?: 1 | 2; draft?: SavedAnswer
   progress?: { difficulty: string; total: number; completed: number; current: boolean }[]
-  reveal?: { correct: string[]; explanation?: string; interaction?: Interaction; yourCorrect?: boolean }
+  reveal?: { correct: string[]; explanation?: string; interaction?: Interaction; yourCorrect?: boolean; partial?: PartialCredit }
   standings?: PracticeStanding[]; me?: PracticeStanding; rematch: string | null; canReview: boolean
 }
 export type PracticeHistory = {

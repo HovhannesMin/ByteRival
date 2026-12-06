@@ -83,7 +83,7 @@ beforeEach(async () => {
   await migrateLegacy()
   now = Date.parse('2026-11-30T21:00:00Z')
   db = await open()
-  practice = new Practice(db, () => now)
+  practice = new Practice(db, () => now, undefined, false)
   await db.run("INSERT INTO lecturers(id,email,name,password) VALUES ('teacher','staff@local.example','Teacher','fictional'),('other','other@local.example','Other','fictional')")
   await db.run("INSERT INTO courses(id,owner,title,color,artwork) VALUES ('course','teacher','Course','#38428f','code'),('othercourse','other','Other course','#38428f','code')")
   await db.run("INSERT INTO groups(id,course_id,name,color) VALUES ('group-a','course','Group A','#38428f'),('group-b','course','Group B','#38428f')")
@@ -120,7 +120,7 @@ afterEach(async () => {
 describe('Student Universe', () => {
   it('keeps the previous schema rows intact, gates account claiming, and invalidates old sessions on assisted reset', async () => {
     expect(await db.one('SELECT first_name,last_name,created FROM students WHERE id=?','old')).toEqual({ first_name: 'Ani', last_name: 'Example', created: 123456 })
-    expect(await db.all('SELECT name FROM migrations')).toHaveLength(18)
+    expect(await db.all('SELECT name FROM migrations')).toHaveLength(19)
     expect(await db.all('SELECT quiz_id FROM quiz_publications')).toEqual([])
     expect(await db.one("SELECT guest_workspace FROM participants WHERE id='legacy-player'")).toEqual({ guest_workspace: 0 })
     expect(await db.all('SELECT quiz_id FROM guest_quiz_permissions')).toEqual([])
@@ -200,7 +200,7 @@ describe('Student Universe', () => {
     await expect(practice.rematch(user('peer'), room)).rejects.toMatchObject({ status: 403 })
     await db.close()
     db = await open()
-    practice = new Practice(db, () => now)
+    practice = new Practice(db, () => now, undefined, false)
     expect((await practice.state(user('host'), room)).standings?.map((row) => row.correct)).toEqual([3,2])
     expect((await db.all('SELECT * FROM practice_answers')).length).toBe(6)
     expect((await db.all('SELECT * FROM practice_results')).length).toBe(2)
@@ -211,6 +211,50 @@ describe('Student Universe', () => {
     expect((await privateBoard(db, user('host'), 'group-a', '2026-12')).rows[0].score).toBe(1250)
     expect((await privateBoard(db, user('host'), 'group-a', '2026-11')).rows).toEqual([])
     await expect(privateBoard(db, user('outside'), 'group-a')).rejects.toMatchObject({status:404})
+  })
+
+
+  it('finalizes editable practice and guest drafts without touching official points', async () => {
+    const official = await leaderboard(db, 'group-a')
+    const multi: Question = { ...questions[0], type: 'multiple',
+      answers: ['a','b','c','d'].map((id) => ({ id, text: id, correct: id !== 'd' })) }
+    await db.run("UPDATE quizzes SET questions=? WHERE id='quiz'", JSON.stringify([multi]))
+    await setPracticePermission(db, 'teacher', 'quiz', 'group-a', true, true)
+    const newPractice = new Practice(db, () => now)
+    const room = await newPractice.create(user('host'), { quiz: 'quiz', group: 'group-a', kind: 'private', mode: 'classic' })
+    const pin = (await newPractice.state(user('host'), room)).pin!
+    await newPractice.join(user('peer'), pin)
+    await newPractice.action(user('host'), room, 'start', -1)
+    const save = (id: string, selected: string[], revision: number) => newPractice.answer(user(id), room,
+      multi.id, selected, now, { round: 0, revision })
+    await expect(save('outside', ['a'], 1)).rejects.toMatchObject({ status: 404 })
+    await Promise.all([save('host', ['a'], 1), save('peer', ['d'], 1)])
+    await save('host', ['a','b'], 2)
+    expect(await newPractice.state(user('host'), room)).toMatchObject({ phase: 'question', draft: { selected: ['a','b'] } })
+    expect(await db.all('SELECT * FROM practice_answers WHERE room_id=?', room)).toEqual([])
+    now += multi.seconds * 1000
+    await expect(save('host', ['a','b','c'], 3)).rejects.toMatchObject({ status: 409 })
+    await Promise.all([newPractice.advance(), newPractice.state(user('host'), room)])
+    expect(await newPractice.state(user('host'), room)).toMatchObject({ phase: 'reveal', me: { score: 667, correct: 0, streak: 0 },
+      reveal: { partial: { selectedCorrect: 2, totalCorrect: 3 } } })
+    await newPractice.action(user('host'), room, 'next', 0)
+    expect(await db.all('SELECT * FROM practice_answers WHERE room_id=?', room)).toHaveLength(2)
+    await setGuestPermission(db, 'teacher', 'quiz', true)
+    const guest = new GuestPractice(db, () => now)
+    try {
+      const { raw } = guest.open()
+      const run = await guest.start(raw, { quiz: 'quiz', mode: 'classic' })
+      await guest.answer(raw, run.id, multi.id, ['d'], { round: 0, revision: 1 })
+      await guest.answer(raw, run.id, multi.id, ['a','b'], { round: 0, revision: 2 })
+      expect(await guest.state(raw, run.id)).toMatchObject({ phase: 'question', metrics: { points: 0, correct: 0 } })
+      now += multi.seconds * 1000
+      await guest.advance()
+      expect(await guest.state(raw, run.id)).toMatchObject({ phase: 'reveal', metrics: { points: 667, correct: 0, partial: 1, incorrect: 0 },
+        reveal: { partial: { points: 667 } } })
+      await expect(guest.answer(raw, run.id, multi.id, ['a'], { round: 0, revision: 3 })).rejects.toMatchObject({ status: 409 })
+      expect((await guest.next(raw, run.id, 0)).phase).toBe('completed')
+    } finally { guest.close() }
+    expect(await leaderboard(db, 'group-a')).toEqual(official)
   })
 
   it('uses an authoritative Lightning deadline and Level Up stage order', async () => {
@@ -261,7 +305,7 @@ describe('Student Universe', () => {
   })
 
   it('authorizes anonymous practice explicitly and keeps registered and official records intact', async () => {
-    const guest = new GuestPractice(db, () => now)
+    const guest = new GuestPractice(db, () => now, undefined, false)
     try {
       const { raw } = guest.open()
       const another = guest.open().raw
@@ -306,6 +350,7 @@ describe('Student Universe', () => {
       for (let i = 0; i < 3; i++) {
         const choice = i === 1 ? 'two' : 'one'
         const answer = await guest.answer(raw, state.id, state.question!.id, [choice])
+        if (!('phase' in answer)) throw new Error('Expected a legacy guest reveal')
         expect(answer.reveal?.correct).toEqual(['one'])
         expect(answer.reveal?.yourCorrect).toBe(i !== 1)
         expect(await guest.answer(raw, answer.id, state.question!.id, [choice])).toEqual(answer)
@@ -332,7 +377,7 @@ describe('Student Universe', () => {
   })
 
   it('limits guest resources, gates question media, and expires sessions without database cleanup', async () => {
-    const guest = new GuestPractice(db, () => now, { sessions: 3, active: 1 })
+    const guest = new GuestPractice(db, () => now, { sessions: 3, active: 1 }, false)
     try {
       const media = '/media/18ae1d67-0541-436b-bc74-fb62dfbd5702'
       const withMedia = structuredClone(questions)

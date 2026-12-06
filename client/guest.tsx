@@ -1,4 +1,4 @@
-import { useCallback, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, BrainCircuit, ChevronLeft, ChevronRight, CirclePlay, Clock3, GraduationCap, Layers, LogOut, Radio, Search, Sparkles, Trophy, Zap } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { guestDifficulties, type GuestCatalog, type GuestQuiz, type GuestReview, type GuestState } from '../shared/guest'
@@ -229,14 +229,30 @@ export function GuestSolo() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [review, setReview] = useState<GuestReview[]>()
-  const source = useResource<GuestState>(path)
+  const source = useResource<GuestState>(path, 0, true)
   const current = state ?? source.data
   const timeout = useCallback(() => {
     void api<GuestState>(path).then((next) => setState((prior) => {
       if (prior && (prior.index > next.index || prior.phase === 'completed')) return prior
       return next
-    }), (failure: Error) => setError(failure.message))
+    }), (failure: Error) => {
+      if (!(failure instanceof TypeError)) setError(failure.message)
+    })
   }, [path])
+  useEffect(() => {
+    if (error || !current || current.phase !== 'question' || current.deadline === null) return
+    const untilDeadline = Math.max(0, current.deadline - current.serverTime)
+    let interval: number | undefined
+    const retry = window.setTimeout(() => {
+      interval = window.setInterval(() => { if (navigator.onLine) timeout() }, 1500)
+    }, untilDeadline)
+    window.addEventListener('online', timeout)
+    return () => {
+      window.clearTimeout(retry)
+      window.clearInterval(interval)
+      window.removeEventListener('online', timeout)
+    }
+  }, [current, error, timeout])
   async function action(callback: () => Promise<void>) {
     setError('')
     setBusy(true)
@@ -262,7 +278,8 @@ export function GuestSolo() {
     {current.mode === 'lightning' && !completed && <LightningField />}
     <Alert>{t(error)}</Alert>
     {current.question && <>
-      <PracticeQuestion key={current.question.id} state={current} media="guest" seconds={current.seconds} busy={busy} timeout={timeout}
+      <PracticeQuestion key={current.id + ':' + current.index} state={current} media="guest" seconds={current.seconds} busy={busy} timeout={timeout}
+        save={(input) => api(path + '/answer', 'POST', input)}
         submit={(selected) => void action(async () => setState(await api(path + '/answer', 'POST', { question: current.question!.id, selected })))} />
       {current.phase === 'reveal' && <div className="guest-next">
         {metrics.currentStreak >= 2 && current.reveal?.yourCorrect && <span className="guest-streak"><Zap size={17} aria-hidden="true" />{t('{0} in a row', metrics.currentStreak)}</span>}
@@ -278,6 +295,7 @@ export function GuestSolo() {
         <p>{t(isolated)}</p>
         <dl className="guest-metric-grid">{[
           ['Practice points', number(metrics.points)], ['Correct answers', number(metrics.correct)],
+          ...(metrics.partial ? [['Partial credit', number(metrics.partial)]] : []),
           ['Incorrect answers', number(metrics.incorrect)], ['Unanswered', number(metrics.unanswered)],
           ['Accuracy', metrics.accuracy === null ? '—' : t('{0}%', number(metrics.accuracy))],
           ['Longest streak', number(metrics.streak)],

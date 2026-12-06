@@ -12,6 +12,9 @@ export QA_EMAIL_OUTBOX="$preview/outbox.jsonl" BIND_HOST=127.0.0.1 QA_LOAD_KEY=
 export PORT="${QA_AUTH_API_PORT:-54661}" WEB_PORT="${QA_AUTH_WEB_PORT:-54663}"
 : > "$QA_EMAIL_OUTBOX"
 node --import tsx scripts/seed-authentication-preview.ts
+if [[ "${BYTERIVAL_EDITABLE_PREVIEW:-}" == 1 ]]; then
+  node --import tsx scripts/seed-editable-preview.ts
+fi
 printf 'Local URL: http://localhost:%s\n' "$WEB_PORT"
 printf 'Fictional database: %s\nLocal email outbox: %s\n' "$DATABASE_PATH" "$QA_EMAIL_OUTBOX"
 exec ./node_modules/.bin/concurrently -k -n api,web 'node --import tsx server/index.ts' 'vite --host 0.0.0.0'

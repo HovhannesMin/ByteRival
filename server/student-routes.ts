@@ -1,8 +1,9 @@
 import express, { type Response } from 'express'
-import { rateLimit } from 'express-rate-limit'
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import { parseCookie, stringifySetCookie } from 'cookie'
 import { z } from 'zod'
 import { gameIdSchema, identifiers, textField } from '../shared/model'
+import { answerInput } from '../shared/answer-policy'
 import { practiceModes } from '../shared/practice'
 import { studentPreviewDatabase } from '../shared/student-preview'
 import { hash, Problem, type DB } from './db'
@@ -78,8 +79,20 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     studentCookie(res, await studentLogin(db, input.email, input.password, studentToken(req.headers.cookie)), true)
     res.sendStatus(204)
   })
+  api.post('/practice/:room/answer', rateLimit({ windowMs: 10_000, limit: 240,
+    keyGenerator: (req) => {
+      const raw = studentToken(req.headers.cookie)
+      return raw && /^[A-Za-z0-9_-]{43}$/.test(raw) ? hash(raw) : ipKeyGenerator(req.ip ?? 'unknown')
+    }, message: { error: 'Too many answer requests.' } }), async (req, res) => {
+    const received = Date.now()
+    const room = body(gameIdSchema, req.params.room)
+    const input = body(answerInput, req.body)
+    const result = await practice.answerFromSession(studentToken(req.headers.cookie), room, input, received)
+    if (typeof result === 'object') { res.json(result); return }
+    if (result) notify(room)
+    res.sendStatus(204)
+  })
   api.use(async (req, res, next) => {
-    res.locals.received = Date.now()
     res.locals.student = await requireStudentSession(db, studentToken(req.headers.cookie))
     next()
   })
@@ -141,13 +154,6 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
   })
   api.get('/practice/:room/review', async (req, res) => {
     res.json(await practice.review(user(res), body(gameIdSchema, req.params.room)))
-  })
-  api.post('/practice/:room/answer', rateLimit({ windowMs: 10_000, limit: 30,
-    keyGenerator: (_req, res) => user(res).id, message: { error: 'Too many answer requests.' } }), async (req, res) => {
-    const room = body(gameIdSchema, req.params.room)
-    const input = body(z.object({ question: identifiers, selected: z.array(z.string().max(501)).min(1).max(16) }), req.body)
-    if (await practice.answer(user(res), room, input.question, input.selected, res.locals.received as number)) notify(room)
-    res.sendStatus(204)
   })
   api.post('/practice/:room/action', async (req, res) => {
     const room = body(gameIdSchema, req.params.room)

@@ -1,0 +1,30 @@
+.answer-save-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .75rem;
+  min-height: 1.65em;
+  margin-block: .7rem 0;
+  font-size: .9rem;
+}
+.answer-save-status[data-status="error"] { font-weight: 650; }
+.answer-save-status .text-button { text-decoration: underline; }
+.game-feedback.partial, .practice-feedback[data-partial="true"] {
+  border-color: currentColor;
+  font-weight: 700;
+}
+.universe-answer[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -4px; }
+.universe-answer:focus-visible { outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .universe-answer { transition: outline-offset 150ms ease; }
+  .match-option { transition: border-color 160ms ease, background-color 160ms ease; }
+  .match-option .match-number { animation: answer-feedback-in 160ms ease-out; }
+  .answer-save-status[data-status="saved"], .game-feedback.partial, .practice-feedback[data-partial="true"] {
+    animation: answer-feedback-in 180ms ease-out;
+  }
+}
+.match-option[data-paired="true"] { border-color: var(--qa-mint, currentColor); }
+@keyframes answer-feedback-in {
+  from { opacity: .6; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}

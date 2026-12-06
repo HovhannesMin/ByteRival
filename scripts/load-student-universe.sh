@@ -5,7 +5,7 @@ umask 077
 export NODE_ENV=test BIND_HOST=127.0.0.1 PORT="${QA_LOAD_PORT:-54356}"
 export QA_LOAD_TARGET="http://127.0.0.1:$PORT" PUBLIC_ORIGIN="http://127.0.0.1:$PORT"
 export QA_LOAD_KEY="$(openssl rand -hex 32)"
-export QA_LOAD_TIERS=50 QA_LOAD_V13=1 QA_LOAD_MULTIMEDIA=0
+export QA_LEGACY_ANSWERS=1 QA_LOAD_TIERS=50 QA_LOAD_V13=1 QA_LOAD_MULTIMEDIA=0
 export DATABASE_URL=
 if [[ "${QA_TEST_POSTGRES:-}" = 1 ]]; then
   export DATABASE_BACKEND=postgres PG_SCHEMA="qa_load_$(openssl rand -hex 6)" QA_LOAD_LOCAL_SQLITE=

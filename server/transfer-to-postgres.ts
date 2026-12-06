@@ -19,7 +19,7 @@ const files = readdirSync('migrations').filter((file) => file.endsWith('.sql')).
 const tables = ['lecturers', 'auth_sessions', 'courses', 'groups', 'students', 'memberships',
   'quizzes', 'quiz_versions', 'assignments', 'games', 'participants', 'rounds', 'answers', 'results', 'audit_logs', 'uploads', 'leaderboard_shares', 'session_achievements', 'integrity_events', 'integrity_reviews', 'fair_play_events', 'question_bank',
   'student_accounts', 'student_activations', 'student_sessions', 'practice_permissions', 'practice_rooms',
-  'practice_players', 'practice_answers', 'practice_results', 'student_import_identities', 'official_rematches', 'student_account_links', 'public_practice_permissions', 'student_pending_registrations', 'guest_quiz_permissions', 'quiz_publications', 'lecturer_applications', 'platform_admins', 'account_blocks', 'account_tokens', 'platform_account_events', 'participant_account_sessions']
+  'practice_players', 'practice_answers', 'practice_results', 'student_import_identities', 'official_rematches', 'student_account_links', 'public_practice_permissions', 'student_pending_registrations', 'guest_quiz_permissions', 'quiz_publications', 'lecturer_applications', 'platform_admins', 'account_blocks', 'account_tokens', 'platform_account_events', 'participant_account_sessions', 'answer_drafts', 'practice_answer_drafts']
 
 // Compare canonical content, not just row counts. PG bigint is returned as a
 // string by default; normalize the corresponding SQLite numbers, and binary data.

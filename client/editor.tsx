@@ -374,7 +374,7 @@ export function AssignQuiz({
         const result = await api<{ id: string }>('/games', 'POST', {
           assignment_id: assignment.id,
           ranked: !unranked,
-          guests: unranked && allowGuests && !accountOnly,
+          guests: unranked && allowGuests && !accountOnly && Boolean(assignments.data?.publication?.guest),
           arenaTheme: selectedTheme,
           monitoring, fullscreenMonitoring, gameMode, lightningSeconds, accountOnly,
           rankingMode: gameMode === 'classic' ? rankingOverride : undefined,
@@ -483,8 +483,11 @@ export function AssignQuiz({
                 </select>
               </label>
               {unranked && !accountOnly && <label className="checkbox-label">
-                <input type="checkbox" checked={allowGuests} onChange={(event) => setAllowGuests(event.target.checked)} />
-                {t('Allow guests with the PIN or QR link')}
+                <input type="checkbox" checked={allowGuests && Boolean(assignments.data?.publication?.guest)}
+                  disabled={!assignments.data?.publication?.guest} onChange={(event) => setAllowGuests(event.target.checked)} />
+                <span>{t('Allow guests with the PIN or QR link')}
+                  {!assignments.data?.publication?.guest && <small>{t('Enable Public Guest Access on the published quiz first.')}</small>}
+                </span>
               </label>}
               <p className="subtle">
                 {t(

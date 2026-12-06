@@ -1,3 +1,5 @@
+import type { AnswerInput, AnswerReceipt } from '../shared/answer-policy'
+import { AnswerSaveStatus, PartialFeedback, useAnswerDraft, type AnswerDraft } from './answer-draft'
 import { BoardMetricControl, BoardValue, RankingModeBadge } from './ranking'
 import { accuracyRatio, type RankingMode, type LeaderboardMetric } from '../shared/ranking'
 import { Brand, BrandLogo } from './brand'
@@ -49,7 +51,7 @@ import {
   type Ranking,
 } from '../shared/model'
 
-type Feedback = { ok: boolean; error?: string }
+type Feedback = { ok: boolean; error?: string; receipt?: AnswerReceipt }
 function useRoom(room: string, role: 'host' | 'student') {
   const [state, setState] = useState<GameState>()
   const [connection, setConnection] = useState<'connecting' | 'live' | 'lost'>('connecting')
@@ -93,7 +95,8 @@ function useClock(deadline: number | null, offset: number) {
 }
 function Timer({ state, offset }: { state: GameState; offset: number }) {
   const { t } = useTranslation()
-  const remaining = useClock(state.deadline, offset)
+  const running = useClock(state.pausedAt ? null : state.deadline, offset)
+  const remaining = state.pausedAt && state.deadline !== null ? Math.max(0, state.deadline - state.pausedAt) : running
   const duration = Math.max(
     1,
     state.deadline !== null && state.started !== null ? state.deadline - state.started : 1,
@@ -263,7 +266,7 @@ function GameAnswers({
           </>
         )
         const theme = `answer-card answer-${i} ${correct ? 'answer-correct' : ''} ${chosen ? 'answer-selected' : ''} ${graded && !correct && !wrong ? 'answer-dim' : ''}`
-        return host || state.phase !== 'QUESTION_ACTIVE' || state.me?.selected ? (
+        return host || state.phase !== 'QUESTION_ACTIVE' || (state.answerPolicy !== 2 && state.me?.selected) ? (
           <div className={theme} data-answer-result={result} key={a.id}>
             {content}
           </div>
@@ -416,6 +419,18 @@ function Podium({ rankings, mode }: { rankings: Ranking[]; mode: RankingMode }) 
     </section>
   )
 }
+function EditableQuestionScene({ state, offset, connected, send }: {
+  state: GameState; offset: number; connected: boolean; send: (input: AnswerInput) => Promise<AnswerReceipt>
+}) {
+  const draft = useAnswerDraft({ question: state.question!.id, round: state.index,
+    active: state.phase === 'QUESTION_ACTIVE' && !state.pausedAt, connected, saved: state.me?.draft, send })
+  const selected = draft.selected ?? []
+  const choose = (answer: string) => draft.change(state.question?.type === 'multiple'
+    ? selected.includes(answer) ? selected.filter((id) => id !== answer) : [...selected, answer] : [answer])
+  return <QuestionScene state={state} offset={offset} host={false} selected={selected} choose={choose}
+    submit={draft.change} sending={false} disabled={Boolean(state.pausedAt)} draft={draft} />
+}
+
 function QuestionScene({
   state,
   offset,
@@ -425,6 +440,7 @@ function QuestionScene({
   submit,
   sending,
   disabled,
+  draft,
 }: {
   state: GameState
   offset: number
@@ -434,6 +450,7 @@ function QuestionScene({
   submit?: (answer: string[]) => void
   sending: boolean
   disabled: boolean
+  draft?: AnswerDraft
 }) {
   const { t } = useTranslation()
   const reveal = state.phase === 'ANSWER_REVEAL'
@@ -448,7 +465,11 @@ function QuestionScene({
         {poll && <span className="fun-poll-label">{t('Fun Poll')}</span>}
         {host && (
           <span>
-            <Users size={17} /> {state.submitted} / {state.players.length} {t('submitted')}
+            <Users size={17} /> {state.answerPolicy === 2
+              ? state.phase === 'QUESTION_ACTIVE'
+                ? t('{0} of {1} answers saved', state.saved ?? 0, state.players.length)
+                : t('{0} of {1} answers finalized', state.submitted, state.players.length)
+              : <>{state.submitted} / {state.players.length} {t('submitted')}</>}
           </span>
         )}
       </div>
@@ -477,15 +498,18 @@ function QuestionScene({
             <span>{state.me.streak} {t('correct in a row')} · +<CountUp value={state.me.latest ?? 0} /> {t('pts')}</span></div>
         </aside>
       )}
+      {state.pausedAt && <p className="game-feedback" role="status">{t('Question paused')}</p>}
+      {draft && reveal && !state.reveal?.skipped && <p>{t(state.me?.selected?.length
+        ? 'Answers are closed. Your answer is saved.' : 'Answers are closed. No answer was saved.')}</p>}
       {reveal && !poll && !state.reveal?.skipped && !host && (
-        <div className={`game-feedback ${state.me?.correct ? 'positive' : state.me?.selected ? 'negative' : ''}`} role="status">
+        <div className={`game-feedback ${state.me?.correct ? 'positive' : state.me?.partial ? 'partial' : state.me?.selected ? 'negative' : ''}`} role="status">
           {state.me && <Avatar value={state.me.avatar} size={34} reaction={state.me.correct ? 'correct' : 'retry'} />}
           {state.me?.correct ? (
             <>
               <Check size={19} /> {t('Correct! +')}
               {number(state.me.latest ?? 0)} {t('points')}
             </>
-          ) : state.me?.selected ? (
+          ) : state.me?.partial ? <PartialFeedback partial={state.me.partial} /> : state.me?.selected ? (
             <><X size={19} aria-hidden="true" /> {t('Your answer was incorrect.')}</>
           ) : (
             t('Time’s up. Keep going!')
@@ -497,7 +521,7 @@ function QuestionScene({
           )}
         </div>
       )}
-      {state.me?.selected && !reveal && (
+      {state.answerPolicy !== 2 && state.me?.selected && !reveal && (
         <p className="game-feedback positive" role="status">
           <Check size={18} /> {t('Answer locked. Waiting for the reveal.')}
         </p>
@@ -512,8 +536,10 @@ function QuestionScene({
       </p>}
        {state.question?.interaction
         ? <InteractivePlay key={state.question.id} state={state} q={state.question} host={host}
-          disabled={disabled || Boolean(state.me?.selected) || state.phase !== 'QUESTION_ACTIVE'} submit={submit} />
+          editable={Boolean(draft)} selected={draft?.selected}
+          disabled={disabled || (!draft && Boolean(state.me?.selected)) || state.phase !== 'QUESTION_ACTIVE'} submit={submit} />
         : <GameAnswers host={host} state={state} selected={selected} choose={choose} disabled={disabled} />}
+      {draft && state.phase === 'QUESTION_ACTIVE' && !state.pausedAt && <AnswerSaveStatus draft={draft} />}
       {sending && state.phase === 'QUESTION_ACTIVE' && <p role="status">{t('Submitting answer…')}</p>}
       {state.reveal?.explanation && <p className="game-explanation">{state.reveal.explanation}</p>}
     </section>
@@ -725,7 +751,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   }
   const syncFlight = useRef(() => {})
   syncFlight.current = () => {
-    if (host || !state) return
+    if (host || !state || state.answerPolicy === 2) return
     if (state.me?.selected || (flight.current && state.question?.id !== flight.current.question)) {
       if (flight.current) clearFlight()
       return
@@ -921,10 +947,19 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
           <NeuralNetwork total={state.total} active={state.me.neuralNodes ?? []} />}
         {state?.phase === 'QUESTION_INTRO' && <Intro state={state} offset={offset} />}
         {state && ['QUESTION_ACTIVE', 'QUESTION_CLOSED', 'ANSWER_REVEAL'].includes(state.phase) && (
-          <QuestionScene state={displayState ?? state} host={host} offset={offset} selected={chosen} choose={choose} submit={send} sending={sending} disabled={sending || connection !== 'live'} />
+          !host && state.answerPolicy === 2 && state.question ? <EditableQuestionScene key={id + ':' + state.index}
+            state={state} offset={offset} connected={connection === 'live'} send={async (input) => {
+              const client = socket.current
+              if (!client?.connected) throw new Error('Disconnected.')
+              sound.unlock()
+              const result: Feedback = await client.timeout(2200).emitWithAck('room:answer', input)
+              if (!result.ok || !result.receipt) throw new Error(result.error)
+              return result.receipt
+            }} />
+            : <QuestionScene state={displayState ?? state} host={host} offset={offset} selected={chosen} choose={choose} submit={send} sending={sending} disabled={sending || connection !== 'live'} />
         )}
         {!host &&
-          state?.phase === 'QUESTION_ACTIVE' && question?.type === 'multiple' &&
+          state?.phase === 'QUESTION_ACTIVE' && state.answerPolicy !== 2 && question?.type === 'multiple' &&
           !displayState?.me?.selected && (
             <div className="arena-controls answer-confirm">
               <span>{t('Once confirmed, your answer cannot be changed.')}</span>
@@ -1027,6 +1062,10 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
                 >
                   {t('Skip question')}
                 </button>
+                {state.phase === 'QUESTION_ACTIVE' && state.answerPolicy === 2 && <button className="button translucent" disabled={pending}
+                  onClick={() => void action(state.pausedAt ? 'resume' : 'pause')}>
+                  {t(state.pausedAt ? 'Resume question' : 'Pause question')}
+                </button>}
                 {state.phase !== 'QUESTION_INTRO' && (
                   <button
                     className="button arena-primary"

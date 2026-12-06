@@ -2,6 +2,13 @@
 
 Updated 2026-12-06.
 
+## Editable answers and guest room admission
+
+- Migration 019 adds per-round revisions for live classroom and registered practice. New sessions save edits until the server closes a question and finalize one answer per player. Accuracy First continues to count only fully correct answers. Multiple Correct partial points also apply in practice.
+- PIN and QR admission check the published quiz and the room's guest settings. An eligible guest can join with an expired or unrelated student session. Guest room cookies restore the seat after a refresh or restart without creating a student record.
+- The isolated SQLite and PostgreSQL trials verified 50 roster-authorized students and rooms with 50 and 60 guests through 10 questions each. Two concurrent 25-player rooms also completed three rounds each. The 50-guest PostgreSQL p95 edit acknowledgment was 26 ms. The 60-guest PostgreSQL p95 was 25 ms. Both trials verified each finalized answer, result and reconnect.
+- The rollback checkpoint is `pre-editable-answers-stable` at `74e5cdb`. See the [preview and verification guide](docs/EDITABLE_ANSWERS.md).
+
 ## Authentication and multi-user audit
 
 - Added recipient-bound academy invitations, consent-based linking, feature-gated independent signup, lecturer email verification and administrator approval, account suspension, and password recovery for both roles. Existing passwords and roster identities retain compatibility.

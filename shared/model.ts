@@ -1,4 +1,5 @@
 import { rankingModes, type RankingMode } from './ranking'
+import type { PartialCredit, SavedAnswer } from './answer-policy'
 import { z } from 'zod'
 import type { MonitoringMode } from './integrity'
 import { answerShapes, arenaThemeIds, type ArenaTheme } from './arena-style'
@@ -343,6 +344,9 @@ export type GameState = {
   question?: PublicQuestion
   players: { id: string; name: string; avatar: number; connected: boolean }[]
   submitted: number
+  answerPolicy?: 1 | 2
+  saved?: number
+  pausedAt?: number
   rankings?: Ranking[]
   reveal?: { correct: string[]; explanation: string; counts: Record<string, number>; skipped: boolean; interaction?: Interaction }
   me?: {
@@ -350,6 +354,8 @@ export type GameState = {
     name: string
     avatar: number
     selected?: string[]
+    draft?: SavedAnswer
+    partial?: PartialCredit
     score: number
     rank?: number
     correctCount?: number
@@ -366,6 +372,8 @@ export const hostActions = [
   'start',
   'next',
   'reveal',
+  'pause',
+  'resume',
   'skip',
   'cancel',
   'finish',
@@ -401,18 +409,30 @@ export function quizIssue(quiz: Pick<QuizInput, 'questions'>) {
   }
 }
 
-export function scoreAnswer(question: Question, selected: string[], elapsed: number) {
+export function normalizeTypedAnswer(answer: string, rule: { caseSensitive: boolean; collapseSpaces: boolean }) {
+  const trimmed = answer.normalize('NFC').trim()
+  const spaces = rule.collapseSpaces ? trimmed.replace(/\s+/gu, ' ') : trimmed
+  return rule.caseSensitive ? spaces : spaces.toLowerCase()
+}
+
+export function multipleCredit(question: Question, selected: string[]) {
+  const options = new Set(selected)
+  const correct = question.answers.filter((answer) => answer.correct)
+  const wrong = question.answers.length - correct.length
+  const selectedCorrect = correct.filter((answer) => options.has(answer.id)).length
+  const selectedWrong = options.size - selectedCorrect
+  const fraction = correct.length
+    ? Math.max(0, Math.min(1, selectedCorrect / correct.length - (wrong ? selectedWrong / wrong : 0))) : 0
+  return { fraction, selectedCorrect, totalCorrect: correct.length }
+}
+
+export function scoreAnswer(question: Question, selected: string[], elapsed: number, partial = false) {
   const value = question.interaction
   if (value) {
     let correct: boolean
     if (value.kind === 'typed') {
       if (selected.length !== 1 || !selected[0].trim() || selected[0].length > 500) throw new Error('Enter an answer of up to 500 characters.')
-      const normalize = (answer: string) => {
-        const trimmed = answer.normalize('NFC').trim()
-        const spaces = value.collapseSpaces ? trimmed.replace(/\s+/gu, ' ') : trimmed
-        return value.caseSensitive ? spaces : spaces.toLowerCase()
-      }
-      correct = value.accepted.some((answer) => normalize(answer) === normalize(selected[0]))
+      correct = value.accepted.some((answer) => normalizeTypedAnswer(answer, value) === normalizeTypedAnswer(selected[0], value))
     } else if (value.kind === 'puzzle') {
       if (!matchesIds(selected, value.items.map((item) => item.id))) throw new Error('Arrange each puzzle item once.')
       correct = value.sequences.some((order) => order.every((id, i) => id === selected[i]))
@@ -439,13 +459,18 @@ export function scoreAnswer(question: Question, selected: string[], elapsed: num
   const correct = chosen.size === correctOptions.length && correctOptions.every((a) => chosen.has(a.id))
   return {
     correct,
-    points: scorePoints(question, correct, elapsed),
+    points: partial && question.type === 'multiple'
+      ? Math.round(fullPoints(question, elapsed) * multipleCredit(question, selected).fraction)
+      : scorePoints(question, correct, elapsed),
   }
 }
 
-function scorePoints(question: Question, correct: boolean, elapsed: number) {
+function fullPoints(question: Question, elapsed: number) {
   const ratio = Math.max(0, Math.min(1, elapsed / (question.seconds * 1000)))
-  return correct ? Math.round(question.points * (question.mode === 'accuracy' ? 1 : 1 - 0.5 * ratio)) : 0
+  return question.points * (question.mode === 'accuracy' ? 1 : 1 - 0.5 * ratio)
+}
+function scorePoints(question: Question, correct: boolean, elapsed: number) {
+  return correct ? Math.round(fullPoints(question, elapsed)) : 0
 }
 
 export function questionAssets(q: Question) {

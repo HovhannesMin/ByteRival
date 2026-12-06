@@ -16,7 +16,7 @@ export function roomBatch<Input, Output>(
     reject: (error: unknown) => void
   }
   const waiting = new Map<string, { entries: Entry[]; until: number }>()
-  return async (key: string, input: Input) => {
+  async function collect(key: string, input: Input) {
     // Bulk seed and import work can already own the lane. Queuing behind
     // that transaction would make it wait on itself.
     if (db.inLane()) {
@@ -47,4 +47,5 @@ export function roomBatch<Input, Output>(
       })
     })
   }
+  return Object.assign(collect, { seal: (key: string) => waiting.delete(key) })
 }

@@ -24,7 +24,7 @@ function Room({ room }: { room: string }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const path = '/student/practice/' + room
-  const { data: state, error: stateError, refresh } = useResource<PracticeState>(path)
+  const { data: state, error: stateError, refresh } = useResource<PracticeState>(path, 0, true)
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -98,7 +98,8 @@ function Room({ room }: { room: string }) {
     {state.progress && state.phase !== 'cancelled' && <PracticeStages stages={state.progress} />}
     {state.phase === 'reveal' && state.reveal?.yourCorrect && (state.me?.currentStreak ?? 0) >= 3 &&
       <p className="practice-streak" key={state.index} role="status"><Sparkles size={18} /> {t('{0} correct in a row', state.me!.currentStreak)}</p>}
-    {state.question && <PracticeQuestion key={state.question.id} state={state} busy={busy} submit={(value) => void submit(value)} timeout={refresh} />}
+    {state.question && <PracticeQuestion key={state.id + ':' + state.index} state={state} busy={busy}
+      save={(input) => api(path + '/answer', 'POST', input)} submit={(value) => void submit(value)} timeout={refresh} />}
     {state.phase === 'reveal' && (state.host ? <button className="button primary" disabled={busy} onClick={() => void action('next')}>
       {t(state.index + 1 === state.total ? 'Finish practice' : 'Next question')} <ArrowRight size={16} />
     </button> : <p role="status">{t('Waiting for the host to continue.')}</p>)}

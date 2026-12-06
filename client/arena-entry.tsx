@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, ChevronDown, GraduationCap, LoaderCircle, Shuffle, UserRound } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { characterGroups, characterNames } from '../shared/characters'
@@ -57,6 +57,9 @@ function ArenaCharacterPicker({ value, onChange }: { value?: number; onChange: (
   </div>
 }
 
+function lastRoom() {
+  try { return localStorage.getItem('qa.lastRoom') } catch { return null }
+}
 export function Join() {
   const { t } = useTranslation()
   const [params] = useSearchParams()
@@ -75,9 +78,22 @@ export function Join() {
   const nicknameId = useId()
   const motion = useAmbientMotion(scene)
   const account = useResource<{ user: StudentIdentity | null }>('/student/auth')
-  const [nicknameOnly, setNicknameOnly] = useState(guestLink)
-  const verified = nicknameOnly ? null : account.data?.user
-  const resume = localStorage.getItem('qa.lastRoom')
+  const [joinAs, setJoinAs] = useState<'guest' | 'account'>()
+  const [access, setAccess] = useState<{ pin: string; mode: 'guest' | 'account' | 'nickname'; answerPolicy: 1 | 2 }>()
+  const admission = access?.pin === pin ? access : undefined
+  const requiresAccount = admission?.answerPolicy === 2 && admission.mode === 'account'
+  const verified = (requiresAccount || joinAs === 'account' || (joinAs !== 'guest' && !guestLink && admission?.mode !== 'guest'))
+    ? account.data?.user : undefined
+  const resume = lastRoom()
+  useEffect(() => {
+    if (pin.length !== pinLength) return
+    let current = true
+    const check = window.setTimeout(() => {
+      void api<Omit<NonNullable<typeof access>, 'pin'>>('/join/' + pin)
+        .then((result) => { if (current) setAccess({ pin, ...result }) }, () => {})
+    }, 120)
+    return () => { current = false; window.clearTimeout(check) }
+  }, [pin])
   const studentPath = pin.length === pinLength ? '/student?livePin=' + pin : '/student'
 
   function clearError() {
@@ -110,15 +126,24 @@ export function Join() {
     pending.current = true
     setBusy(true)
     try {
-      if (guestLink && !verified) await api('/guest/session', 'POST')
+      const guestMode = !verified && (guestLink || admission?.mode === 'guest')
       const result = await api<{ id: string }>('/join', 'POST', {
-        pin, nickname: verified ? undefined : nickname, useAccount: Boolean(verified), avatar: verified ? undefined : avatar,
+        pin, nickname: verified ? undefined : nickname, useAccount: Boolean(verified), avatar: verified ? undefined : avatar, guestMode,
       })
       try { localStorage.setItem('qa.lastRoom', result.id) } catch { /* Admission already succeeded. */ }
       navigate('/play/' + result.id, { state: { arenaAdmission: result.id } })
     } catch (failure) {
       const message = failure instanceof TypeError ? 'Could not connect to ByteRival. Try again.' : (failure as Error).message
       if (message === 'This PIN is unavailable or the game has ended.') setInvalid('pin')
+      if (verified && ['Sign in to your student account.', 'Sign in with a student account verified for this group.'].includes(message)) {
+        const fresh = await api<Omit<NonNullable<typeof access>, 'pin'>>('/join/' + pin).catch(() => undefined)
+        if (fresh) setAccess({ ...fresh, pin })
+        if (fresh?.mode === 'guest') {
+          setJoinAs('guest')
+          setError('You can continue as a guest. Enter a nickname to join.')
+          return
+        }
+      }
       setError(message)
     } finally {
       pending.current = false
@@ -149,12 +174,12 @@ export function Join() {
         <p className="neural-intro">{t('Connect. Compete. Become better.')}</p>
 
         <form id="arena-entry-form" tabIndex={-1} className="neural-entry-form" noValidate onSubmit={submit}>
-          <SegmentedPinInput pin={pin} setPin={(next) => { setPin(next); if (error) clearError() }}
+          <SegmentedPinInput pin={pin} setPin={(next) => { setPin(next); setJoinAs(undefined); if (error) clearError() }}
             invalid={invalid === 'pin'} describedBy={error && invalid === 'pin' ? errorId : undefined} />
           {verified ? <div className="neural-verified">
             <Avatar value={verified.avatar} size={32} />
             <span>{t('Join as {0}', verified.name)}</span>
-          </div> : <>
+          </div> : requiresAccount ? <p role="status">{t('This room requires an authorized student account.')}</p> : <>
             <div className="neural-form-field">
               <label htmlFor={nicknameId}>{t('Nickname')}</label>
               <div className="neural-text-input">
@@ -166,14 +191,17 @@ export function Join() {
             </div>
             <ArenaCharacterPicker value={avatar} onChange={setAvatar} />
           </>}
-          {account.data?.user && <button type="button" className="neural-account-switch text-button" onClick={() => { setNicknameOnly(!nicknameOnly); clearError() }}>
-            {t(nicknameOnly ? 'Use my student account' : 'Join with a nickname')}
+          {account.data?.user && admission?.mode !== 'account' && <button type="button" className="neural-account-switch text-button"
+            onClick={() => { setJoinAs(verified ? 'guest' : 'account'); clearError() }}>
+            {t(verified ? admission?.mode === 'guest' ? 'Continue as Guest' : 'Join with a nickname' : 'Use my student account')}
           </button>}
           {error && <p className="form-error neural-join-error" role="alert" id={errorId}>{t(error)}</p>}
-          <button className="button neural-submit" disabled={busy}>
-            <span>{t(busy ? 'Connecting…' : 'Enter Arena')}</span>
+          {requiresAccount && !verified ? <Link className="button neural-submit" to={studentPath}>
+            {t('Sign in with your student account')}<ArrowRight size={20} aria-hidden="true" />
+          </Link> : <button className="button neural-submit" disabled={busy}>
+            <span>{t(busy ? 'Connecting…' : admission?.mode === 'guest' && admission.answerPolicy === 2 && !verified ? 'Continue as Guest' : 'Enter Arena')}</span>
             {busy ? <LoaderCircle className="neural-spinner" size={20} aria-hidden="true" /> : <ArrowRight size={20} aria-hidden="true" />}
-          </button>
+          </button>}
           <span className="neural-sr-only" role="status">{busy ? t('Connecting…') : ''}</span>
         </form>
 

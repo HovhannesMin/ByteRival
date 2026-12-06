@@ -15,7 +15,7 @@ export function useWorkspace() {
   if (!result) throw new Error('Workspace context is unavailable.')
   return result
 }
-export function useResource<T>(path: string, revision = 0) {
+export function useResource<T>(path: string, revision = 0, preserveOnDisconnect = false) {
   const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path })
   const [generation, setGeneration] = useState(0)
   const refresh = useCallback(() => setGeneration((n) => n + 1), [])
@@ -26,12 +26,13 @@ export function useResource<T>(path: string, revision = 0) {
         if (active) setState({ path, data })
       },
       (error) => {
-        if (active) setState({ path, error: error.message })
+        if (active) setState((prior) => preserveOnDisconnect && error instanceof TypeError && prior.path === path && prior.data
+          ? prior : { path, error: error.message })
       },
     )
     return () => {
       active = false
     }
-  }, [path, revision, generation])
+  }, [path, revision, generation, preserveOnDisconnect])
   return { ...(state.path === path ? state : { path }), refresh }
 }

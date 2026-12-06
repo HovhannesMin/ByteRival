@@ -11,6 +11,7 @@ import { leaderboard, report } from '../server/academy'
 import { csv, validOrigin } from '../server/http'
 import { hash, openDatabase, passwordHash, verifyPassword, type DB } from '../server/db'
 import { integrityRecorder, integrityReport, reviewIntegrity } from '../server/integrity'
+import { finalizeDraft, updateDraft } from '../server/answer-drafts'
 import { GameEngine } from '../server/game'
 import sharp from 'sharp'
 import { animatedFixture } from '../scripts/media-fixture'
@@ -135,7 +136,7 @@ async function fixture(file = ':memory:') {
     await db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', assignment, group, 'quiz', assignment, 1000)
   }
   const clock = { now: 1000 }
-  const engine = new GameEngine(db, () => clock.now, 100)
+  const engine = new GameEngine(db, () => clock.now, 100, false)
   return { db, engine, clock }
 }
 async function complete(engine: GameEngine, game: string) {
@@ -705,5 +706,145 @@ describe('configurable classroom rankings', () => {
     expect(weighted).toMatchObject({ correct: 2, questions: 4, played: 2, score: 2000 })
     expect(accuracyRatio(weighted.correct, weighted.questions)).toBe(0.5)
     expect(ratios[0]).toMatchObject({ id: 'student-3', correct: 2, questions: 3 })
+  })
+})
+
+
+const partialQuestion: Question = {
+  ...question, id: 'partial-round', type: 'multiple',
+  answers: ['a','b','c','d'].map((id) => ({ id, text: id, correct: id !== 'd' })),
+}
+describe('editable answer policy', () => {
+  it('penalizes wrong choices, handles all-correct options and rounds the timed fraction once', () => {
+    const grade = (selected: string[], elapsed = 0) => scoreAnswer(partialQuestion, selected, elapsed, true)
+    for (const [selected, points] of [
+      [['a'], 333], [['b','c'], 667], [['a','b','c'], 1000], [['a','b','c','d'], 0],
+      [['b','d'], 0], [['d'], 0],
+    ] as const) expect(grade([...selected])).toMatchObject({ points, correct: points === 1000 })
+    expect(grade(['a','b'], 10_000)).toEqual({ correct: false, points: 500 })
+    expect(grade(['a'], 20)).toEqual({ correct: false, points: 333 })
+    expect(scoreAnswer({ ...partialQuestion, answers: partialQuestion.answers.slice(0, 3) }, ['a','b'], 0, true).points).toBe(667)
+    const scored = { ...partialQuestion, points: 1001 }
+    expect(scoreAnswer(scored, ['a'], 40, true).points).toBe(333)
+    expect(scoreAnswer(partialQuestion, ['a','b'], 0).points).toBe(0)
+    const standings = [{ id: 'full', score: 1000, correct: 1, questions: 2, correctTime: 9000, answered: 1 },
+      { id: 'partial', score: 1200, correct: 0, questions: 2, correctTime: 0, answered: 2 }].map((row) => ({ ...row, name: row.id, avatar: 0, rank: 0, streak: 0, latest: 0, movement: 0 }))
+    expect(rankSession(standings, 'accuracy')[0].id).toBe('full')
+    expect(rankSession(standings, 'speed')[0].id).toBe('partial')
+  })
+
+  it('finalizes only the last accepted revisions, survives restart, and preserves legacy results', async () => {
+    fixtureDirectory = mkdtempSync(join(tmpdir(), 'byterival-editable-'))
+    const file = join(fixtureDirectory, 'official.sqlite')
+    const { db: first, clock, engine: legacy } = await fixture(file)
+    const prior = await legacy.create('teacher', 'assignment', true, false)
+    const legacyPlayer = await legacy.join({ pin: prior.pin, code: 'CODE1' })
+    await legacy.action(prior.id, 'teacher', 'start')
+    clock.now += 100
+    await legacy.advance()
+    await legacy.answer(prior.id, legacyPlayer.raw, question.id, ['one'])
+    await complete(legacy, prior.id)
+    const oldResults = await first.all('SELECT * FROM results WHERE game_id=?', prior.id)
+    const oldAwards = await first.all('SELECT * FROM session_achievements WHERE game_id=?', prior.id)
+    await first.run("UPDATE quizzes SET questions=? WHERE id='quiz'", JSON.stringify([partialQuestion, question]))
+    let engine = new GameEngine(first, () => clock.now, 100)
+    const room = await engine.create('teacher', 'assignment', true, false, undefined, undefined, false, { rankingMode: 'accuracy' })
+    const players = await Promise.all([1,2,3].map((i) => engine.join({ pin: room.pin, code: 'CODE' + i })))
+    const people = await Promise.all(players.map(async (p) => (await engine.player(room.id, p.raw))!.id))
+    const state = async (index: number) => engine.state((await engine.game(room.id))!,
+      { id: index === -1 ? 'teacher' : people[index], role: index === -1 ? 'host' : 'student' }, new Set())
+    const edit = (i: number, revision: number, selected: string[], round = 0) => engine.answer(
+      room.id, players[i].raw, round ? question.id : partialQuestion.id, selected, false, { round, revision })
+    await engine.action(room.id, 'teacher', 'start')
+    clock.now += 100
+    await engine.advance()
+    const initial = clock.now
+    expect((await edit(0, 1, ['a']))?.receipt).toEqual({ revision: 1, selected: ['a'] })
+    expect((await edit(0, 3, ['a','b']))?.receipt).toMatchObject({ stale: true, revision: 1 })
+    clock.now += 1000
+    await Promise.all([edit(0, 2, ['b','a']), edit(1, 1, ['d']), edit(2, 1, ['a'])])
+    expect((await state(-1))).toMatchObject({ phase: 'QUESTION_ACTIVE', saved: 3, submitted: 0 })
+    expect((await state(0)).me?.draft).toEqual({ revision: 2, selected: ['a','b'] })
+    expect((await state(1)).me).toMatchObject({ draft: { selected: ['d'] }, score: 0 })
+    expect((await state(1)).reveal).toBeUndefined()
+    expect((await state(1)).saved).toBeUndefined()
+    expect(await first.all('SELECT * FROM answers WHERE game_id=?', room.id)).toEqual([])
+    clock.now += 300
+    expect((await edit(0, 2, ['b','a']))?.receipt.stale).toBeUndefined()
+    expect((await edit(0, 1, ['a']))?.receipt.stale).toBe(true)
+    await edit(0, 3, ['b','a'])
+    await edit(2, 2, [])
+    expect(await first.one('SELECT elapsed FROM answer_drafts WHERE participant_id=?', people[0])).toEqual({ elapsed: 1000 })
+    await expect(engine.action(room.id, 'other-teacher', 'reveal')).rejects.toMatchObject({ status: 404 })
+    await engine.action(room.id, 'teacher', 'pause')
+    clock.now += 24_000
+    expect((await engine.advance()).has(room.id)).toBe(false)
+    await expect(edit(0, 4, ['c'])).rejects.toMatchObject({ status: 409 })
+    await first.close()
+    const second = await fixtureDatabase(file)
+    db = second
+    engine = new GameEngine(second, () => clock.now, 100)
+    expect((await state(0)).me?.draft).toMatchObject({ revision: 3, selected: ['a','b'] })
+    await engine.action(room.id, 'teacher', 'resume')
+    const deadline = (await engine.game(room.id))!.deadline!
+    expect(deadline).toBe(initial + partialQuestion.seconds * 1000 + 24_000)
+    clock.now = deadline
+    await expect(edit(0, 4, ['a','b','c'])).rejects.toMatchObject({ status: 409 })
+    await engine.advance()
+    expect((await state(-1)).submitted).toBe(2)
+    expect((await state(0)).me?.partial).toBeUndefined()
+    clock.now += 350
+    await engine.advance()
+    expect((await state(0)).me).toMatchObject({ partial: { selectedCorrect: 2, totalCorrect: 3, points: 667 },
+      selected: ['a','b'], correct: false, correctCount: 0, streak: 0, score: 667 })
+    expect((await state(2)).me?.selected).toBeUndefined()
+    expect(await second.all('SELECT * FROM answer_drafts WHERE game_id=?', room.id)).toEqual([])
+    await engine.action(room.id, 'teacher', 'next')
+    await engine.action(room.id, 'teacher', 'next')
+    clock.now += 100
+    await engine.advance()
+    await edit(0, 1, ['two'], 1)
+    const lastOnTime = edit(0, 2, ['one'], 1)
+    const close = engine.action(room.id, 'teacher', 'reveal')
+    const tooLate = expect(edit(0, 3, ['two'], 1)).rejects.toMatchObject({ status: 409 })
+    await Promise.all([lastOnTime, close, tooLate])
+    expect((await state(0)).me).toMatchObject({ selected: ['one'], correct: true, streak: 1 })
+    await Promise.all([engine.action(room.id, 'teacher', 'finish'), engine.action(room.id, 'teacher', 'finish')])
+    expect(await second.all('SELECT * FROM answers WHERE game_id=?', room.id)).toHaveLength(3)
+    const result = await second.one('SELECT score,correct,answered FROM results WHERE game_id=? AND participant_id=?', room.id, people[0])
+    expect(result).toEqual({ score: 1667, correct: 1, answered: 2 })
+    expect(await second.all('SELECT * FROM results WHERE game_id=?', prior.id)).toEqual(oldResults)
+    expect(await second.all('SELECT * FROM session_achievements WHERE game_id=?', prior.id)).toEqual(oldAwards)
+  })
+
+  it('accepts incomplete matches, editable puzzle orders, equivalent typed input and unscored polls', () => {
+    const typed: Question = { ...question, type: 'typed', answers: [], interaction: {
+      kind: 'typed', accepted: ['correct answer'], caseSensitive: false, collapseSpaces: true,
+    } }
+    const first = updateDraft(typed, undefined, 1, ['wrong'], 200).row!
+    const second = updateDraft(typed, first, 2, ['CORRECT answer'], 500).row!
+    const third = updateDraft(typed, second, 3, [' correct  answer '], 1500).row!
+    expect(third.elapsed).toBe(500)
+    expect(finalizeDraft(typed, third)).toMatchObject({ correct: true })
+    expect(finalizeDraft(typed, updateDraft(typed, third, 4, ['   '], 1900).row!)).toBeUndefined()
+    const puzzle: Question = { ...question, type: 'puzzle', answers: [], interaction: {
+      kind: 'puzzle', items: [{ id: 'first', text: '1' }, { id: 'second', text: '2' }], sequences: [['first','second']],
+    } }
+    const order = updateDraft(puzzle, undefined, 1, ['second','first'], 500).row!
+    expect(finalizeDraft(puzzle, updateDraft(puzzle, order, 2, ['first','second'], 900).row!)).toMatchObject({ correct: true })
+    const match: Question = { ...question, type: 'match', answers: [], interaction: {
+      kind: 'match', left: [{id:'l1',text:'1'},{id:'l2',text:'2'}], right: [{id:'r1',text:'1'},{id:'r2',text:'2'}],
+      pairs: [['l1','r1'],['l2','r2']],
+    } }
+    const incomplete = updateDraft(match, undefined, 1, ['l1:r2'], 500).row!
+    expect(finalizeDraft(match, incomplete)).toMatchObject({ correct: false, points: 0 })
+    expect(finalizeDraft(match, updateDraft(match, incomplete, 2, ['l1:r1','l2:r2'], 900).row!)).toMatchObject({ correct: true })
+    expect(() => updateDraft(match, incomplete, 2, ['l1:r1','l2:r1'], 900)).toThrow()
+    const poll = { ...question, type: 'poll' as const }
+    const vote = updateDraft(poll, undefined, 1, ['one'], 500).row!
+    expect(finalizeDraft(poll, updateDraft(poll, vote, 2, ['two'], 900).row!)).toMatchObject({ selected: ['two'], correct: false, points: 0 })
+    const bool = { ...question, type: 'boolean' as const, answers: question.answers.slice(0, 2) }
+    const unset = updateDraft(bool, undefined, 1, ['two'], 600).row!
+    expect(finalizeDraft(bool, updateDraft(bool, unset, 2, ['one'], 900).row!)).toMatchObject({ selected: ['one'], correct: true })
   })
 })

@@ -182,7 +182,7 @@ async function seedRows(db: DB) {
     for (let groupIndex = 0; groupIndex < 2; groupIndex++) {
       for (let series = 0; series < (courseIndex === 0 && groupIndex === 0 ? 3 : 2); series++) {
         let now = today - (3 - series) * week - courseIndex * 48_000_000 - groupIndex * 19_800_000
-        const engine = new GameEngine(db, () => now, 3000)
+        const engine = new GameEngine(db, () => now, 3000, false)
         const game = (await engine.create(
           DEMO,
           `demo-history-${courseIndex}-${groupIndex}-${series}`,

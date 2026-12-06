@@ -1,3 +1,4 @@
+import { answerInput } from '../shared/answer-policy'
 import { applyBank, bankEntry, bankFilter, bankInput, bankList, writeBank } from './question-bank'
 import { questionAnalytics, analyticsFilter } from './question-analytics'
 import { characterIsSelectable } from '../shared/characters'
@@ -75,7 +76,7 @@ export function roomToken(header: string | undefined, room: string) {
   return appCookie(header, playerCookie(room))
 }
 export function playerToken(guests: GuestPractice | undefined, cookie: string | undefined, room: string) {
-  return guests?.roomToken(guestToken(cookie), room) ?? roomToken(cookie, room)
+  return roomToken(cookie, room) ?? guests?.roomToken(guestToken(cookie), room)
 }
 function setCookie(res: Response, name: string, value: string, duration: number) {
   res.append(
@@ -442,7 +443,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     res.status(204).end()
   })
   guestAccess.use(guestTraffic, (req, _res, next) => {
-    guests.throttle(guestToken(req.headers.cookie))
+    guests.throttle(guestToken(req.headers.cookie), req.method === 'POST' && /^\/solo\/[^/]+\/answer$/.test(req.path))
     next()
   })
   guestAccess.get('/library', async (req, res) => {
@@ -463,8 +464,8 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     res.json(await guests.state(guestToken(req.headers.cookie), body(gameIdSchema, req.params.room)))
   })
   guestAccess.post('/solo/:room/answer', async (req, res) => {
-    const answer = body(z.strictObject({ question: identifiers, selected: z.array(z.string().max(500)).min(1).max(8) }), req.body)
-    res.json(await guests.answer(guestToken(req.headers.cookie), body(gameIdSchema, req.params.room), answer.question, answer.selected))
+    const answer = body(answerInput, req.body)
+    res.json(await guests.answer(guestToken(req.headers.cookie), body(gameIdSchema, req.params.room), answer.question, answer.selected, answer))
   })
   guestAccess.post('/solo/:room/next', async (req, res) => {
     const { index } = body(z.strictObject({ index: z.number().int().min(0).max(59) }), req.body)
@@ -473,17 +474,20 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   guestAccess.get('/solo/:room/review', async (req, res) => {
     res.json(await guests.review(guestToken(req.headers.cookie), body(gameIdSchema, req.params.room)))
   })
-  async function joinGuest(cookie: string | undefined, input: { pin: string; nickname: string; avatar?: number }) {
-    const room = await guests.join(guestToken(cookie), (lookup) => games.join(input, lookup, undefined, true))
+  async function joinGuest(raw: string | undefined, input: { pin: string; nickname: string; avatar?: number }) {
+    const room = await guests.join(raw, (lookup) => games.join(input, lookup, undefined, true))
     notify(room)
     return { id: room }
   }
   guestAccess.post('/join', limit(100, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
     const input = body(z.strictObject({ pin: guestPin, nickname: textField(40),
       avatar: z.number().int().refine(characterIsSelectable).optional() }), req.body)
-    res.json(await joinGuest(req.headers.cookie, input))
+    res.json(await joinGuest(guestToken(req.headers.cookie), input))
   })
   api.use('/guest', guestAccess)
+  api.get('/join/:pin', limit(180, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
+    res.json(await games.admission(body(guestPin, req.params.pin)))
+  })
   api.post('/join', limit(125, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
     const input = body(
       z.object({
@@ -492,6 +496,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         guest: textField(40).optional(),
         nickname: textField(40).optional(),
         useAccount: z.boolean().default(false),
+        guestMode: z.boolean().default(false),
         avatar: z.number().int().refine(characterIsSelectable).optional(),
       }),
       req.body,
@@ -500,13 +505,22 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       throw new Problem(403, 'This access code is invalid for the room.')
     const account = input.useAccount ? await studentSession(db, studentToken(req.headers.cookie)) : undefined
     if (input.useAccount && !account) throw new Problem(401, 'Sign in to your student account.')
-    if (!account && !input.code && guestToken(req.headers.cookie)) {
-      guests.throttle(guestToken(req.headers.cookie))
-      const nickname = body(textField(40), input.nickname ?? input.guest)
-      res.json(await joinGuest(req.headers.cookie, { pin: input.pin, nickname, avatar: input.avatar }))
-      return
+    const cookie = req.headers.cookie
+    const currentGuest = guestToken(cookie)
+    if (!account && !input.code && (input.guestMode || guests.authenticated(currentGuest))) {
+      const admission = await games.admission(input.pin)
+      if (admission.answerPolicy === 1) {
+        if (admission.mode !== 'guest') throw new Problem(403, 'This room requires an authorized student account.')
+        const nickname = body(textField(40), input.nickname ?? input.guest)
+        const session = guests.open(currentGuest)
+        guests.throttle(session.raw)
+        const result = await joinGuest(session.raw, { pin: input.pin, nickname, avatar: input.avatar })
+        if (session.created) setCookie(res, guestCookie, session.raw, guestSessionMs)
+        res.json(result)
+        return
+      }
     }
-    const { gameId, raw } = await games.join(input, (room) => roomToken(req.headers.cookie, room), account?.digest)
+    const { gameId, raw } = await games.join(input, (room) => playerToken(guests, cookie, room), account?.digest, input.guestMode)
     setCookie(res, playerCookie(gameId), raw, playerDuration)
     notify(gameId)
     res.json({ id: gameId })

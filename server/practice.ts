@@ -4,7 +4,10 @@ import { hash, id, Problem, required, type DB } from './db'
 import { scoreAnswer, quizIssue, quizSchema, questionAssets, type Question } from '../shared/model'
 import { lightningTimes, type PracticeKind, type PracticeMode, type PracticeQuiz, type PracticeStanding, type PracticeState } from '../shared/practice'
 import { provisionPublicPractice, publicPracticeGroup } from './learner-registration'
-import type { StudentAccount } from './student-auth'
+import { requireStudentSession, studentSession, type StudentAccount } from './student-auth'
+import type { AnswerInput, AnswerReceipt, DraftUpdate } from '../shared/answer-policy'
+import { finalizeDraft, partialDetails, saveDraftBatch, selectedDraft, updateDraft, type DraftRow } from './answer-drafts'
+import { roomBatch, type Outcome } from './room-batch'
 import { freezeQuizVersion, publicationJoins, publishedCourse, publishedQuestions, publishedTitle } from './quiz-publication'
 
 const lifetime = 2 * 60 * 60_000
@@ -15,7 +18,7 @@ type Room = {
   kind: PracticeKind; mode: PracticeMode; seconds: number | null; phase: PracticeState['phase']
   round_index: number; question_ids: string; created: number; started: number | null
   deadline: number | null; expires: number; quiz_id: string; title: string
-  questions: string; group_name: string; owner: string; granted_version: string
+  questions: string; group_name: string; owner: string; granted_version: string; answer_policy: 1 | 2
 }
 type Grant = {
   quiz_id: string; group_id: string; version_id: string; title: string; questions: string
@@ -23,6 +26,7 @@ type Grant = {
 }
 type Player = { student_id: string; name: string; avatar: number }
 type Answer = { student_id: string; round_index: number; selected: string; correct: number; points: number; elapsed: number }
+type PracticeDraftRequest = AnswerInput & { received: number } & ({ user: StudentAccount; raw?: never } | { raw: string; user?: never })
 type NewRoom = { quiz: string; group: string; kind: PracticeKind; mode: PracticeMode; seconds?: number; topic?: string; retry?: string }
 const grantQuery = `SELECT p.*,v.title,v.questions,g.name AS group_name,c.title AS course FROM practice_permissions p
  JOIN quiz_versions v ON v.id=p.version_id AND v.quiz_id=p.quiz_id JOIN quizzes q ON q.id=p.quiz_id ${publicationJoins}
@@ -81,10 +85,10 @@ export function practicePerformance(questions: Question[], records: ReadonlyMap<
     const answer = records?.get(i)
     const stage = stages.find((entry) => entry.difficulty === difficulty(question))
     if (stage) stage.total++
+    if (answer) score += answer.points
     if (answer?.correct) {
       if (stage) stage.correct++
       correct++
-      score += answer.points
       time += answer.elapsed
       longest = Math.max(longest, ++streak)
       if (mode === 'neural') nodes.push(i)
@@ -141,7 +145,10 @@ export async function setPublicPracticePermission(db: DB, owner: string, quiz: s
   })
 }
 export class Practice {
-  constructor(private readonly db: DB, private readonly clock = Date.now, private readonly joinOrigin?: string) {}
+  private readonly draftBatch: ReturnType<typeof roomBatch<PracticeDraftRequest, AnswerReceipt>>
+  constructor(private readonly db: DB, private readonly clock = Date.now, private readonly joinOrigin?: string, private readonly editableAnswers = true) {
+    this.draftBatch = roomBatch(db, (room, requests) => this.saveDrafts(room, requests))
+  }
 
   async library(user: StudentAccount): Promise<PracticeQuiz[]> {
     const groupGrants = await this.db.all<Grant>(grantQuery + ' ORDER BY v.title,g.name', user.id, user.id)
@@ -218,10 +225,10 @@ export class Practice {
       if ((ongoing?.total ?? 0) >= 5) throw new Problem(409, 'Close an existing practice room first.')
       const room = id()
       await this.db.run(`INSERT INTO practice_rooms
-        (id,group_id,version_id,host_id,kind,mode,seconds,question_ids,pin,phase,created,expires,rematch_of)
-        VALUES (?,?,?,?,?,?,?,?,?,'lobby',?,?,?)`, room, grant.group_id, grant.version_id, user.id, input.kind, input.mode,
+        (id,group_id,version_id,host_id,kind,mode,seconds,question_ids,pin,phase,created,expires,rematch_of,answer_policy)
+        VALUES (?,?,?,?,?,?,?,?,?,'lobby',?,?,?,?)`, room, grant.group_id, grant.version_id, user.id, input.kind, input.mode,
         seconds, JSON.stringify(chosen.map((q) => q.id)), input.kind === 'private' ? await this.pin() : null,
-        now, now + lifetime, previous?.id ?? null)
+        now, now + lifetime, previous?.id ?? null, this.editableAnswers ? 2 : 1)
       await this.addPlayer(room, user)
       return room
     })
@@ -252,6 +259,7 @@ export class Practice {
       index, now, now + q.seconds * 1_000, now + lifetime, room.id)
   }
   async action(user: StudentAccount, roomId: string, action: 'start' | 'next' | 'close', index: number) {
+    this.draftBatch.seal(roomId)
     await this.db.transaction(async () => {
       const room = await this.room(user, roomId)
       if (room.host_id !== user.id) throw new Problem(403, 'Only the host can manage this room.')
@@ -259,6 +267,7 @@ export class Practice {
         throw new Problem(409, 'This practice session has ended.')
       if (index !== room.round_index) throw new Problem(409, 'This round has already changed.')
       if (action === 'close') {
+        if (room.answer_policy === 2) await this.db.run('DELETE FROM practice_answer_drafts WHERE room_id=?', roomId)
         await this.db.run("UPDATE practice_rooms SET phase='cancelled',deadline=NULL WHERE id=?", roomId)
         return
       }
@@ -270,14 +279,23 @@ export class Practice {
       }
       if (action !== 'next' || (room.phase !== 'reveal' && !(room.phase === 'question' && this.clock() >= (room.deadline ?? 0))))
         throw new Problem(409, 'Wait until the round finishes.')
+      if (room.phase === 'question') await this.lockRound(room, questions[room.round_index])
       const next = room.round_index + 1
       if (questions[next]) await this.begin(room, next, questions[next])
       else await this.finish(room, questions)
     })
   }
-  async answer(user: StudentAccount, roomId: string, question: string, selected: string[], received: number) {
+  async answerFromSession(raw: string | undefined, room: string, input: AnswerInput, received: number) {
+    if (!raw || !/^[A-Za-z0-9_-]{43}$/.test(raw)) throw new Problem(401, 'Sign in to your student account.')
+    if (input.revision !== undefined) return this.draftBatch(room, { ...input, raw, received })
+    const user = await requireStudentSession(this.db, raw)
+    return this.answer(user, room, input.question, input.selected, received)
+  }
+  async answer(user: StudentAccount, roomId: string, question: string, selected: string[], received: number, update: DraftUpdate = {}) {
+    if (update.revision !== undefined) return this.draftBatch(roomId, { ...update, user, question, selected, received })
     return this.db.transaction(async () => {
       const room = await this.room(user, roomId)
+      if (room.answer_policy === 2) throw new Problem(409, 'This question has changed.')
       const q = this.questions(room)[room.round_index]
       if (q?.id !== question || room.expires <= received)
         throw new Problem(409, 'This practice question has changed.')
@@ -301,6 +319,71 @@ export class Practice {
       return !outstanding
     })
   }
+  private async saveDrafts(roomId: string, requests: PracticeDraftRequest[]): Promise<Outcome<AnswerReceipt>[]> {
+    return this.db.transaction(async () => {
+      const sessions = new Map<string, StudentAccount | undefined>()
+      for (const { raw } of requests) if (raw && !sessions.has(raw)) sessions.set(raw, await studentSession(this.db, raw))
+      const users = requests.map(({ user, raw }) => user ?? sessions.get(raw!))
+      const unauthorized = { error: new Problem(401, 'Sign in to your student account.') }
+      if (!users.some(Boolean)) return requests.map(() => unauthorized)
+      const room = await this.db.one<Room>('SELECT r.*,v.questions FROM practice_rooms r JOIN quiz_versions v ON v.id=r.version_id WHERE r.id=?', roomId)
+      if (!room || room.phase !== 'question' || room.answer_policy !== 2 || room.started === null || room.deadline === null)
+        return users.map((user) => user ? { error: new Problem(409, 'This practice question is closed.') } : unauthorized)
+      const question = this.questions(room)[room.round_index]
+      const rows = await this.db.all<DraftRow & { student_id: string }>(
+        'SELECT student_id,revision,selected,elapsed FROM practice_answer_drafts WHERE room_id=? AND round_index=?', roomId, room.round_index)
+      const drafts = new Map(rows.map((row) => [row.student_id, row as DraftRow]))
+      const changes = new Map<string, DraftRow>()
+      const admitted = new Set<string>()
+      const result: Outcome<AnswerReceipt>[] = []
+      for (const [index, request] of requests.entries()) {
+        const user = users[index]
+        if (!user) { result.push(unauthorized); continue }
+        try {
+          const { received, revision, selected } = request
+          if (!admitted.has(user.id)) {
+            await this.room(user, roomId)
+            admitted.add(user.id)
+          }
+          if (request.question !== question.id || request.round !== room.round_index || !revision)
+            throw new Problem(409, 'This practice question has changed.')
+          if (received < room.started || received >= room.deadline || received >= room.expires)
+            throw new Problem(409, 'This practice question is closed.')
+          const { row, receipt } = updateDraft(question, drafts.get(user.id), revision, selected, received - room.started)
+          if (row) {
+            drafts.set(user.id, row)
+            changes.set(user.id, row)
+          }
+          result.push({ value: receipt })
+        } catch (error) {
+          if (!(error instanceof Problem)) throw error
+          result.push({ error })
+        }
+      }
+      await saveDraftBatch(this.db, 'practice_answer_drafts', roomId, room.round_index, changes)
+      return result
+    })
+  }
+
+  private async lockRound(room: Room, question: Question) {
+    if (room.answer_policy === 2) {
+      const drafts = await this.db.all<DraftRow & { student_id: string }>(
+        'SELECT student_id,revision,selected,elapsed FROM practice_answer_drafts WHERE room_id=? AND round_index=?',
+        room.id, room.round_index)
+      const rows = drafts.flatMap((draft) => {
+        const score = finalizeDraft(question, draft)
+        return score ? [{ student: draft.student_id, ...score }] : []
+      })
+      if (rows.length) await this.db.run(
+        'INSERT INTO practice_answers(room_id,student_id,round_index,selected,correct,points,elapsed) VALUES ' +
+        rows.map(() => '(?,?,?,?,?,?,?)').join(',') + ' ON CONFLICT(room_id,student_id,round_index) DO NOTHING',
+        ...rows.flatMap((answer) => [room.id, answer.student, room.round_index, JSON.stringify(answer.selected),
+          Number(answer.correct), answer.points, answer.elapsed]))
+      if (drafts.length) await this.db.run('DELETE FROM practice_answer_drafts WHERE room_id=? AND round_index=?', room.id, room.round_index)
+    }
+    await this.db.run("UPDATE practice_rooms SET phase='reveal',deadline=NULL WHERE id=?", room.id)
+  }
+
   private standings(room: Room, questions: Question[], players: Player[], answers: Answer[], last: number, viewer: string) {
     const byPlayer = new Map<string, Map<number, Answer>>()
     for (const answer of answers) {
@@ -342,10 +425,15 @@ export class Practice {
     return this.db.transaction(async () => {
       const changed: string[] = []
       for (const { id } of due) {
-        const updated = await this.db.run(`UPDATE practice_rooms SET
-          phase=CASE WHEN expires<=? THEN 'cancelled' ELSE 'reveal' END,deadline=NULL WHERE id=?
-          AND ((phase='question' AND deadline<=?) OR (phase IN ${active} AND expires<=?))`, now, id, now, now)
-        if (updated.changes) changed.push(id)
+        const room = await this.db.one<Room>('SELECT r.*,v.questions FROM practice_rooms r JOIN quiz_versions v ON v.id=r.version_id WHERE r.id=?', id)
+        if (!room || room.phase === 'completed' || room.phase === 'cancelled') continue
+        if (room.expires <= now) {
+          if (room.answer_policy === 2) await this.db.run('DELETE FROM practice_answer_drafts WHERE room_id=?', id)
+          await this.db.run("UPDATE practice_rooms SET phase='cancelled',deadline=NULL WHERE id=?", id)
+        } else if (room.phase === 'question' && now >= (room.deadline ?? Infinity))
+          await this.lockRound(room, this.questions(room)[room.round_index])
+        else continue
+        changed.push(id)
       }
       return changed
     })
@@ -359,11 +447,15 @@ export class Practice {
       const phase = room.phase === 'completed' || room.phase === 'cancelled' ? room.phase
         : room.expires <= now ? 'cancelled'
           : room.phase === 'question' && now >= (room.deadline ?? 0) ? 'reveal' : room.phase
+      if (room.answer_policy === 2 && phase === 'reveal' && room.phase === 'question') await this.db.transaction(() => this.lockRound(room, questions[room.round_index]))
       const reveal = phase === 'reveal'
       const visible = phase === 'question' || reveal
       const q = visible ? questions[room.round_index] : undefined
       const answers = q || phase === 'completed' ? await this.answers(room.id, room.round_index) : []
       const own = q && answers.find((a) => a.student_id === user.id && a.round_index === room.round_index)
+      const draft = room.answer_policy === 2 && phase === 'question' ? await this.db.one<DraftRow>(
+        'SELECT selected,revision,elapsed FROM practice_answer_drafts WHERE room_id=? AND round_index=? AND student_id=?',
+        room.id,room.round_index,user.id) : undefined
       const standings = reveal || phase === 'completed' || (visible && room.round_index > 0)
         ? await this.standings(room, questions, players, answers, room.round_index - Number(phase === 'question'), user.id) : []
       const progress = room.mode === 'level' && room.round_index >= 0
@@ -381,9 +473,12 @@ export class Practice {
         difficulty: q && room.mode === 'level' ? difficulty(q) : undefined,
         progress,
         selected: own ? JSON.parse(own.selected) as string[] : undefined,
+        answerPolicy: room.answer_policy,
+        draft: draft ? { revision: draft.revision, selected: selectedDraft(draft) } : undefined,
         reveal: q && reveal ? {
           correct: q.type === 'poll' ? [] : q.answers.filter((a) => a.correct).map((a) => a.id),
           explanation: q.explanation, interaction: q.interaction, yourCorrect: q.type !== 'poll' && own ? Boolean(own.correct) : undefined,
+          partial: room.answer_policy === 2 && own ? partialDetails(q, own) : undefined,
         } : undefined,
         me: personal ? safe(personal) : undefined,
         standings: reveal || phase === 'completed' ? (questions.every((q) => q.type === 'poll') ? [] : standings.map(safe)) : undefined,

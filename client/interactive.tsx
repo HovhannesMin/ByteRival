@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, GripVertical, Plus, X } from 'lucide-react'
 import { uid } from './api'
 import { useTranslation } from './i18n'
@@ -181,16 +181,17 @@ function MatchItem({ item }: { item: { text: string; image?: string | null; imag
   return <span>{item.text}{item.image && <QuizMedia src={item.image} alt={item.imageAlt || item.text || t('Answer illustration')} />}</span>
 }
 
-export function InteractivePlay({ state, q, disabled, host, submit }: {
+export function InteractivePlay({ state, q, disabled, host, submit, editable = false, selected }: {
   state: { id: string; me?: Pick<NonNullable<GameState['me']>, 'selected'>; reveal?: Pick<NonNullable<GameState['reveal']>, 'interaction'> };
   q: PublicQuestion; disabled: boolean; host: boolean; submit?: (answer: string[]) => void
+  editable?: boolean; selected?: string[]
 }) {
   const { t } = useTranslation()
   const value = q.interaction!
   const storage = 'qa.draft.' + state.id + '.' + q.id
   const [draft, setDraft] = useState<string[]>(() => {
     try {
-      const saved: unknown = JSON.parse(sessionStorage.getItem(storage) ?? 'null')
+      const saved: unknown = editable ? null : JSON.parse(sessionStorage.getItem(storage) ?? 'null')
       if (Array.isArray(saved) && saved.every((part) => typeof part === 'string')) return saved
     } catch { /* browsers may restrict storage */ }
     return value.kind === 'puzzle' ? value.items.map((item) => item.id) : []
@@ -198,8 +199,33 @@ export function InteractivePlay({ state, q, disabled, host, submit }: {
   const [left, setLeft] = useState('')
   const moving = useRef(-1)
   const composing = useRef(false)
-  const saved = state.me?.selected ?? draft
+  const [composition, setComposition] = useState<string>()
+  const saved = state.me?.selected ?? selected ?? draft
+  const puzzleList = useRef<HTMLOListElement>(null)
+  const puzzlePositions = useRef(new Map<string, number>())
+  const puzzleOrder = value.kind === 'puzzle' ? (host || !saved.length ? value.items.map((item) => item.id) : saved) : []
+  const orderKey = puzzleOrder.join(',')
+  useLayoutEffect(() => {
+    const list = puzzleList.current
+    if (!editable || !list || window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        document.documentElement.dataset.motion === 'reduced') return
+    const next = new Map<string, number>()
+    const animations: Animation[] = []
+    for (const item of list.querySelectorAll<HTMLElement>('[data-puzzle-item]')) {
+      const id = item.dataset.puzzleItem!
+      const top = item.offsetTop
+      const previous = puzzlePositions.current.get(id)
+      next.set(id, top)
+      if (previous !== undefined && previous !== top) animations.push(item.animate(
+        [{ transform: 'translateY(' + (previous - top) + 'px)' }, { transform: 'translateY(0)' }],
+        { duration: 180, easing: 'ease-out' },
+      ))
+    }
+    puzzlePositions.current = next
+    return () => animations.forEach((animation) => animation.cancel())
+  }, [editable, orderKey])
   function update(list: string[]) {
+    if (editable) { submit?.(list); return }
     setDraft(list)
     try { sessionStorage.setItem(storage, JSON.stringify(list)) } catch { /* storage is optional */ }
   }
@@ -207,22 +233,29 @@ export function InteractivePlay({ state, q, disabled, host, submit }: {
   if (value.kind === 'typed') return host ? <p>{t('Students type their answer on their own devices.')}</p> :
     <form className="interactive-play form-stack" onSubmit={(event) => {
       event.preventDefault()
-      if (!composing.current && !disabled && saved[0]?.trim()) submit?.(saved)
+      if (!editable && !composing.current && !disabled && saved[0]?.trim()) submit?.(saved)
     }}>
-      <label>{t('Your answer')}<input value={saved[0] ?? ''} maxLength={500} autoComplete="off" spellCheck={false} autoCapitalize="off"
-        readOnly={disabled} onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
+      <label>{t('Your answer')}<input value={composition ?? saved[0] ?? ''} maxLength={500} autoComplete="off" spellCheck={false} autoCapitalize="off"
+        readOnly={disabled} onCompositionStart={(event) => {
+          composing.current = true
+          setComposition(event.currentTarget.value)
+        }} onCompositionEnd={(event) => {
+          composing.current = false
+          setComposition(undefined)
+          if (!disabled) update([event.currentTarget.value])
+        }}
         onKeyDown={(event) => { if (event.key === 'Enter' && (event.nativeEvent.isComposing || composing.current)) event.preventDefault() }}
-        onChange={(event) => update([event.target.value])} /></label>
-      {!state.me?.selected && <button className="button arena-primary" disabled={disabled || !saved[0]?.trim()}>{t('Submit answer')}</button>}
+        onChange={(event) => composing.current ? setComposition(event.target.value) : update([event.target.value])} /></label>
+      {!editable && !state.me?.selected && <button className="button arena-primary" disabled={disabled || !saved[0]?.trim()}>{t('Submit answer')}</button>}
     </form>
   if (value.kind === 'puzzle') {
-    const order = host ? value.items.map((item) => item.id) : saved
+    const order = puzzleOrder
     const move = (from: number, to: number) => { if (!disabled && !host && from >= 0) update(moved(order, from, to)) }
-    return <div className="interactive-play form-stack"><ol className="puzzle-order">
+    return <div className="interactive-play form-stack"><ol className="puzzle-order" ref={puzzleList}>
       {order.map((id, index) => {
         const item = value.items.find((item) => item.id === id)
         if (!item) return null
-        return <li className="interactive-item" key={id} draggable={!disabled && !host} onDragStart={(event) => {
+        return <li className="interactive-item" key={id} data-puzzle-item={id} draggable={!disabled && !host} onDragStart={(event) => {
           moving.current = index
           event.dataTransfer.setData('text/plain', id)
         }} onDragOver={(event) => { if (!disabled && !host) event.preventDefault() }} onDrop={(event) => {
@@ -233,7 +266,7 @@ export function InteractivePlay({ state, q, disabled, host, submit }: {
           {!disabled && !host && <MoveControls index={index} length={order.length} move={move} />}</li>
       })}
     </ol>
-    {!host && !state.me?.selected && <button type="button" className="button arena-primary" disabled={disabled}
+    {!editable && !host && !state.me?.selected && <button type="button" className="button arena-primary" disabled={disabled}
       onClick={() => submit?.(order)}>{t('Submit puzzle')}</button>}</div>
   }
   const match = new Map(saved.map((entry) => entry.split(':') as [string, string]))
@@ -246,6 +279,7 @@ export function InteractivePlay({ state, q, disabled, host, submit }: {
     <div className="match-columns">{(['left', 'right'] as const).map((side) => <div className="form-stack" key={side}>
       <strong>{t(side === 'left' ? 'Left items' : 'Right items')}</strong>
       {value[side].map((item) => <button type="button" className="button match-option" key={item.id}
+        data-paired={Boolean(numberFor(side, item.id))}
         aria-pressed={side === 'left' ? item.id === left : Boolean(numberFor(side, item.id))}
         disabled={disabled || host || (side === 'right' && !left)} onClick={() => {
           if (side === 'left') {
@@ -260,7 +294,7 @@ export function InteractivePlay({ state, q, disabled, host, submit }: {
         }}>
         <MatchItem item={item} /> {numberFor(side, item.id) && <b className="match-number">{numberFor(side, item.id)}</b>}
       </button>)}</div>)}</div>
-    {!host && !state.me?.selected && <button type="button" className="button arena-primary" disabled={disabled || match.size !== value.left.length}
+    {!editable && !host && !state.me?.selected && <button type="button" className="button arena-primary" disabled={disabled || match.size !== value.left.length}
       onClick={() => submit?.(saved)}>{t('Submit matches')}</button>}
   </div>
 }
