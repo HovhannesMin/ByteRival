@@ -1,5 +1,7 @@
 import { appendFile } from 'node:fs/promises'
-import { Problem } from './db'
+import { hash, Problem } from './db'
+import { accountEmail } from './credentials'
+import { GmailDeliveryError, gmailSender, type GmailConfig } from './gmail-email'
 
 type EmailKind = 'student-activation' | 'student-invitation' | 'lecturer-verification' | 'lecturer-approved' | 'student-reset' | 'lecturer-reset' | 'password-changed'
 const unavailable = 'Account email is temporarily unavailable.'
@@ -17,13 +19,62 @@ function outbox() {
     (process.env.NODE_ENV === 'development' && process.env.DATABASE_BACKEND === 'sqlite' && process.env.BYTERIVAL_AUTH_LOCAL_FIXTURE === '1'))
     ? process.env.QA_EMAIL_OUTBOX : undefined
 }
-function providerConfig() {
+type Provider = { provider: 'gmail_api'; config: GmailConfig } | { provider: 'brevo' | 'resend'; key: string; from: string; reply?: string }
+
+function providerConfig(): Provider | undefined {
   const provider = process.env.EMAIL_PROVIDER ?? 'brevo'
-  const key = provider === 'brevo' ? process.env.BREVO_API_KEY : provider === 'resend' ? process.env.RESEND_API_KEY : undefined
-  const address = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/
-  const from = process.env.EMAIL_FROM || process.env.VERIFICATION_EMAIL_FROM
   const reply = process.env.EMAIL_REPLY_TO
-  return key && from && address.test(from) && (!reply || address.test(reply)) ? { provider,key,from,reply } : undefined
+  if (reply && !accountEmail.safeParse(reply).success) return
+  if (provider === 'gmail_api') {
+    const from = process.env.GMAIL_USER?.trim().toLowerCase()
+    const sendAs = process.env.EMAIL_FROM?.trim().toLowerCase() || from
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim()
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
+    const refreshToken = process.env.GOOGLE_REFRESH_TOKEN?.trim()
+    if (!from || !/^[a-z0-9.]+@gmail\.com$/.test(from) || sendAs !== from || !clientId || !clientSecret || !refreshToken) return
+    return { provider, config: { from, reply, clientId, clientSecret, refreshToken } }
+  }
+  if (provider !== 'brevo' && provider !== 'resend') return
+  const key = provider === 'brevo' ? process.env.BREVO_API_KEY : process.env.RESEND_API_KEY
+  const from = process.env.EMAIL_FROM || process.env.VERIFICATION_EMAIL_FROM
+  if (key && from && accountEmail.safeParse(from).success) return { provider, key, from, reply }
+}
+
+let gmail: { key: string; send: ReturnType<typeof gmailSender> } | undefined
+
+function configuredGmail(config: GmailConfig) {
+  const key = hash(JSON.stringify(config))
+  if (gmail?.key !== key) gmail = { key, send: gmailSender(config) }
+  return gmail.send
+}
+
+export async function checkGmailStartup() {
+  if (process.env.EMAIL_PROVIDER !== 'gmail_api') return
+  const provider = providerConfig()
+  try {
+    if (provider?.provider !== 'gmail_api') throw new GmailDeliveryError('rejected')
+    await configuredGmail(provider.config).authorize()
+    console.info(JSON.stringify({ event: 'gmail_oauth_ready' }))
+  } catch (error) {
+    console.warn(JSON.stringify({ event: 'gmail_oauth_unavailable',
+      reason: error instanceof GmailDeliveryError ? error.reason : 'rejected' }))
+  }
+}
+
+export class EmailDeliveryProblem extends Problem {
+  constructor(readonly uncertain: boolean) {
+    super(503, uncertain ? 'Email delivery could not be confirmed. Check your inbox before requesting another email.'
+      : 'Could not send the email. Try again shortly.')
+  }
+}
+
+let pendingAccountEmails = 0
+export function queueAccountEmail(deliver: () => Promise<void>) {
+  if (pendingAccountEmails >= 32) return false
+  pendingAccountEmails++
+  void deliver().catch(() => console.warn(JSON.stringify({ event: 'account_email_delivery_failed' })))
+    .finally(() => { pendingAccountEmails-- })
+  return true
 }
 export function publicAccountOrigin() {
   const configured = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL
@@ -64,10 +115,12 @@ function markup(title: string, text: string, link?: string, validity?: string) {
     + (link ? '<p><a style="display:inline-block;padding:10px 16px;background:#5142a1;color:white;border-radius:8px" href="' + escaped(link) + '">Open ByteRival / Բացել ByteRival-ը</a></p>' : '')
     + (validity ? '<p>' + escaped(validity) + '</p>' : '') + '<p>' + escaped(text) + '</p></div></div>'
 }
-export async function sendRegistrationCode(email: string, code: string) {
+export async function sendRegistrationCode(email: string, code: string, expires: number) {
   const title = 'Your ByteRival verification code / ByteRival-ի հաստատման կոդը'
-  const text = 'Enter this code within 15 minutes / Մուտքագրեք այս կոդը 15 րոպեի ընթացքում։ ' + code
-  await send(email, title, text, markup(title, text), { kind:'registration-code', code })
+  const validity = 'Code valid until / Կոդը վավեր է մինչև ' + new Date(expires).toISOString()
+  const instruction = 'Enter this code in ByteRival / Մուտքագրեք այս կոդը ByteRival-ում։ ' + code
+  await send(email, title, instruction + '\n\n' + validity, markup(title, instruction, undefined, validity),
+    { kind:'registration-code', code, expires })
 }
 async function send(email: string, subject: string, text: string, html: string, fixture: object) {
   const local = outbox()
@@ -77,6 +130,15 @@ async function send(email: string, subject: string, text: string, html: string, 
   }
   const config = providerConfig()
   if (!config) throw new Problem(503, unavailable)
+  if (config.provider === 'gmail_api') {
+    try { await configuredGmail(config.config)({ to: email, subject, text, html }) }
+    catch (error) {
+      const reason = error instanceof GmailDeliveryError ? error.reason : 'rejected'
+      console.warn(JSON.stringify({ event: 'gmail_send_failed', reason }))
+      throw new EmailDeliveryProblem(reason === 'unconfirmed')
+    }
+    return
+  }
   const brevo = config.provider === 'brevo'
   try {
     const response = await fetch(brevo ? 'https://api.brevo.com/v3/smtp/email' : 'https://api.resend.com/emails', {

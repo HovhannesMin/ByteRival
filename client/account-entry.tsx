@@ -42,12 +42,13 @@ export function AccountEntry() {
   const { t } = useTranslation()
   const page = useLocation()
   const apply = page.pathname.endsWith('/apply')
+  const resend = page.pathname === '/account/lecturer/resend'
   const forgot = page.pathname.includes('/forgot/')
   const reset = page.pathname.includes('/reset/')
-  const lecturer = apply || page.pathname.endsWith('/lecturer')
+  const lecturer = apply || resend || page.pathname.endsWith('/lecturer')
   const role = lecturer ? 'lecturer' : 'student'
   const change = page.pathname.includes('/change/')
-  const verify = !apply && !forgot && !reset && !change
+  const verify = !apply && !resend && !forgot && !reset && !change
   const [token,setToken] = useState('')
   const [error,setError] = useState('')
   const [done,setDone] = useState(false)
@@ -62,7 +63,7 @@ export function AccountEntry() {
     setError('')
     setRecipient('')
   },[page.pathname,page.search,page.hash])
-  const title = apply ? 'Apply as a lecturer' : forgot ? 'Forgot password' : reset ? 'Reset your password'
+  const title = apply ? 'Apply as a lecturer' : resend ? 'Resend verification email' : forgot ? 'Forgot password' : reset ? 'Reset your password'
     : change ? 'Change password' : 'Verify your email'
   const missing = (verify || reset) && !/^[A-Za-z0-9_-]{43}$/.test(token)
   async function submit(event:FormEvent<HTMLFormElement>) {
@@ -77,6 +78,7 @@ export function AccountEntry() {
     setError('')
     try {
       if (apply) await api('/account/apply','POST',data)
+      else if (resend) await api('/account/verify/lecturer/resend','POST',data)
       else if (forgot) await api('/account/forgot/'+role,'POST',data)
       else if (reset) await api('/account/reset/'+role,'POST',{...data,token})
       else if (change) await api('/password','PUT',data)
@@ -87,7 +89,7 @@ export function AccountEntry() {
     } catch (failure) { setError((failure as Error).message) }
     finally { setBusy(false) }
   }
-  const result = apply ? 'Check your email for a verification link if your application is eligible.'
+  const result = apply || resend ? 'Check your email for a verification link if your application is eligible.'
     : forgot ? 'If an eligible account uses that address, you will receive a password reset link.'
     : verify && lecturer ? 'Email verified. Your lecturer application is awaiting administrator approval.'
     : verify ? 'Email verified. Your student account is ready.'
@@ -97,7 +99,8 @@ export function AccountEntry() {
       <p role="status">{t(result)}</p>
       {verify && !lecturer ? <Link className="button primary" to="/student">{t('Open Student Portal')}</Link>
         : <Link className="button primary" to={signIn(lecturer)}>{t('Sign in')}</Link>}
-      {(apply || forgot) && <button className="button secondary" onClick={() => setDone(false)}>{t('Start again or request a new link')}</button>}
+      {apply && <Link className="button secondary" to="/account/lecturer/resend">{t('Resend verification email')}</Link>}
+      {(resend || forgot) && <button className="button secondary" onClick={() => setDone(false)}>{t('Start again or request a new link')}</button>}
     </> : <>
       {missing ? <Alert>{t('This link is invalid, expired, or already used.')}</Alert> : null}
       {verify && <p>{t('Confirm only if you requested this email from ByteRival.')}</p>}
@@ -108,19 +111,20 @@ export function AccountEntry() {
           <label>{t('Last name')}<input name="last_name" autoComplete="family-name" maxLength={60} required /></label>
           <label>{t('Organization (optional)')}<input name="organization" autoComplete="organization" maxLength={120} /></label>
         </>}
-        {(apply || forgot) && <label>{t('Email address')}<input name="email" type="email" autoComplete="email" maxLength={200} defaultValue={recipient} required /></label>}
+        {(apply || resend || forgot) && <label>{t('Email address')}<input name="email" type="email" autoComplete="email" maxLength={200} defaultValue={recipient} required /></label>}
         {(apply || reset || change || (verify && !lecturer)) && <PasswordFields current={change} />}
         {verify && lecturer && <label>{t('Application password')}<input name="password" type="password"
           autoComplete="current-password" maxLength={128} required /></label>}
-        {apply && capabilities.data && !capabilities.data.lecturerApplications && <Alert>{t(capabilities.data.email ? 'Lecturer registration is currently closed.' : 'Account email is temporarily unavailable.')}</Alert>}
-        <button className="button primary" disabled={busy || (apply && !capabilities.data?.lecturerApplications)}>
-          {t(busy ? 'Please wait…' : apply ? 'Submit application' : forgot ? 'Send reset link' : reset || change ? 'Save password' : 'Verify email')}
+        {(apply || resend) && capabilities.data && !capabilities.data.lecturerApplications && <Alert>{t(capabilities.data.email ? 'Lecturer registration is currently closed.' : 'Account email is temporarily unavailable.')}</Alert>}
+        <button className="button primary" disabled={busy || ((apply || resend) && !capabilities.data?.lecturerApplications)}>
+          {t(busy ? 'Please wait…' : apply ? 'Submit application' : resend ? 'Resend verification email' : forgot ? 'Send reset link' : reset || change ? 'Save password' : 'Verify email')}
         </button>
       </form>}
       <Alert>{t(error)}</Alert>
-      {(verify || reset) && (missing || error) && <Link className="button secondary" to={reset ? '/account/forgot/'+role : lecturer ? '/account/lecturer/apply' : '/student/activate'}>
+      {(verify || reset) && (missing || error) && <Link className="button secondary" to={reset ? '/account/forgot/'+role : lecturer ? '/account/lecturer/resend' : '/student/activate'}>
         {t('Start again or request a new link')}
       </Link>}
+      {apply && <Link to="/account/lecturer/resend">{t('Resend verification email')}</Link>}
       <Link className="account-return" to={signIn(lecturer)}><ArrowLeft size={16} />{t('Back to sign in')}</Link>
     </>}
   </Frame>

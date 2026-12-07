@@ -7,6 +7,9 @@ const minute = 60_000
 export function verificationAge() {
   return minutes(process.env.EMAIL_VERIFICATION_TOKEN_MINUTES, 1440, 10080)
 }
+export function registrationCodeAge() {
+  return minutes(process.env.STUDENT_REGISTRATION_CODE_MINUTES, 15, 60)
+}
 export function resetAge() {
   return minutes(process.env.PASSWORD_RESET_TOKEN_MINUTES, 30, 120)
 }

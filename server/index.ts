@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { Server } from 'socket.io'
 import { z } from 'zod'
 import { hash, openDatabase, Problem } from './db'
+import { checkGmailStartup } from './account-email'
 import { answerInput, type AnswerReceipt } from '../shared/answer-policy'
 import { GameEngine } from './game'
 import { Practice } from './practice'
@@ -424,6 +425,7 @@ const timer = setInterval(async () => {
 }, 150)
 timer.unref()
 server.listen(serverPort, process.env.BIND_HOST || (production ? '0.0.0.0' : '127.0.0.1'), () => {
+  if (production) void checkGmailStartup()
   console.log(
     JSON.stringify({
       event: 'byterival_ready',

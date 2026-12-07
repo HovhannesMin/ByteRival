@@ -1,7 +1,8 @@
 import type { RequestHandler, Response, Router } from 'express'
 import { z } from 'zod'
+import { rateLimit } from 'express-rate-limit'
 import { gameIdSchema, identifiers } from '../shared/model'
-import { type DB, Problem, required } from './db'
+import { hash, type DB, Problem, required } from './db'
 import type { GameEngine } from './game'
 import { body } from './http'
 import { publicationJoins, publishedQuestions, publishedTitle } from './quiz-publication'
@@ -44,7 +45,13 @@ export function studentStaffRoutes(staff: Router, db: DB, games: GameEngine, own
     await unlinkLearner(db, owner(res), body(identifiers, req.params.id))
     res.sendStatus(204)
   })
-  staff.post('/student-accounts/:id/invitation', access, async (req, res) => {
+  const emailInvites = rateLimit({
+    windowMs: 60_000, limit: 1, standardHeaders: 'draft-8', legacyHeaders: false,
+    skip: req => req.body?.send !== true,
+    keyGenerator: (req, res) => hash(owner(res) + ':' + req.params.id),
+    message: { error: 'Wait one minute before sending another invitation email.' },
+  })
+  staff.post('/student-accounts/:id/invitation', access, emailInvites, async (req, res) => {
     const { email, send } = body(z.strictObject({email:accountEmail,send:z.boolean().default(false)}),req.body)
     if (send) requireAccountEmail()
     const invite = await issueActivation(db, owner(res), body(identifiers, req.params.id), email)

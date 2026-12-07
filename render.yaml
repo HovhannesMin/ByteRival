@@ -19,6 +19,16 @@ services:
         sync: false
       - key: PG_SCHEMA
         sync: false
+      - key: EMAIL_PROVIDER
+        sync: false
+      - key: GMAIL_USER
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REFRESH_TOKEN
+        sync: false
       - key: BREVO_API_KEY
         sync: false
       - key: VERIFICATION_EMAIL_FROM

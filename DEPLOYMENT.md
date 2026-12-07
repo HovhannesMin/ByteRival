@@ -50,7 +50,7 @@ As an alternative to the manual form, use **New → Blueprint** and select the r
 
 Render supplies `PORT` and the HTTPS origin through `RENDER_EXTERNAL_URL`. ByteRival binds to `0.0.0.0`, applies required schema migrations, and starts serving traffic. Set `PUBLIC_ORIGIN` only if using a custom HTTPS domain, with no trailing slash.
 
-New student accounts require email verification. Existing users keep access when email delivery is unavailable. For the authentication release, configure the verified sender and leave both registration flags off until the owner approves them. The [Armenian authentication guide](docs/AUTHENTICATION_GUIDE_HY.md) documents Brevo, Resend, feature flags and the release checks.
+Gmail API supports HTTPS delivery from the existing Render service using a dedicated Gmail account. See the [Armenian Gmail guide](docs/GMAIL_EMAIL_HY.md) for OAuth enrollment, private values, and release checks. New student accounts require email verification. Existing users keep access when email delivery is unavailable. For the authentication release, configure the verified sender and leave both registration flags off until the owner approves them. The [Armenian authentication guide](docs/AUTHENTICATION_GUIDE_HY.md) documents Brevo, Resend, feature flags and the release checks.
 
 ## Open and verify the public URL
 

@@ -1,7 +1,9 @@
 import { randomInt } from 'node:crypto'
 import { hash, id, Problem, required, token, type DB } from './db'
 import { digestStudentPassword, newStudentSession } from './student-auth'
-import { sendVerificationEmail } from './verification-email'
+import { localVerificationPreview, sendVerificationEmail } from './verification-email'
+import { queueAccountEmail, requireAccountEmail } from './account-email'
+import { registrationCodeAge } from './account-tokens'
 
 export const learnerOwner = 'auriqade-independent-learners'
 export const publicPracticeGroup = 'auriqade-public-practice'
@@ -16,40 +18,68 @@ export async function provisionPublicPractice(db: DB) {
     publicPracticeGroup, publicPracticeCourse, 'Independent practice', '#6d48ec')
 }
 
-export const registrationAge = 15 * 60_000
-const existingAccount = 'This email already has a student account. Sign in to continue.'
+const resendCooldown = 60_000
+const validChallenge = (raw?: string): raw is string => Boolean(raw && /^[A-Za-z0-9_-]{43}$/.test(raw))
 const invalidCode = 'The code is invalid or expired. Request a new code if needed.'
 
 type Registration = { first_name: string; last_name: string; email: string; password: string }
-export async function beginLearnerRegistration(db: DB, input: Registration) {
-  if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', input.email))
-    throw new Problem(409, existingAccount)
+const registrationCode = () => String(randomInt(100_000_000)).padStart(8, '0')
+
+async function deliverRegistrationCode(email: string, code: string, expires: number) {
+  if (localVerificationPreview()) return sendVerificationEmail(email, code, expires)
+  if (!queueAccountEmail(async () => { await sendVerificationEmail(email, code, expires) }))
+    console.warn(JSON.stringify({ event: 'account_email_delivery_capacity' }))
+}
+
+export async function beginLearnerRegistration(db: DB, input: Registration, previous?: string) {
+  if (!localVerificationPreview()) requireAccountEmail()
   const raw = token()
-  const challenge = hash(raw)
-  const code = String(randomInt(100_000_000)).padStart(8, '0')
+  const age = registrationCodeAge()
+  const code = registrationCode()
   const password = await digestStudentPassword(input.password)
-  await db.transaction(async () => {
-    const now = Date.now()
-    if (await db.one('SELECT 1 FROM student_accounts WHERE email=?',input.email)) throw new Problem(409,existingAccount)
-    if (await db.one('SELECT 1 FROM student_pending_registrations WHERE email=? AND expires>?',input.email,now+registrationAge-60_000))
-      throw new Problem(429,'Wait one minute before requesting another verification code.')
+  const now = Date.now()
+  const issued = await db.transaction(async () => {
+    if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', input.email)) return
+    const pending = await db.one<{ challenge: string; expires: number }>(
+      'SELECT challenge,expires FROM student_pending_registrations WHERE email=? AND expires>?', input.email, now)
+    if (pending) {
+      if (!validChallenge(previous) || pending.challenge !== hash(previous)) return
+      if (pending.expires > now + age - resendCooldown) return { raw: previous, expires: pending.expires }
+    }
     await db.run('DELETE FROM student_pending_registrations WHERE expires<=?', now)
     await db.run(`INSERT INTO student_pending_registrations(email,first_name,last_name,password,challenge,code,expires)
       VALUES (?,?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET
         first_name=excluded.first_name,last_name=excluded.last_name,password=excluded.password,
         challenge=excluded.challenge,code=excluded.code,expires=excluded.expires,attempts=5`,
-      input.email, input.first_name, input.last_name, password, challenge, hash(raw + ':' + code), now+registrationAge)
+      input.email, input.first_name, input.last_name, password, hash(raw), hash(raw + ':' + code), now + age)
+    return { raw, expires: now + age, email: input.email }
   })
-  try {
-    return { raw, previewCode: await sendVerificationEmail(input.email, code) }
-  } catch (error) {
-    await db.run('DELETE FROM student_pending_registrations WHERE challenge=?', challenge)
-    throw error
-  }
+  const previewCode = issued?.email && await deliverRegistrationCode(issued.email, code, issued.expires)
+  return { raw: issued?.raw ?? raw, maxAge: age, previewCode }
+}
+
+export async function resendLearnerRegistration(db: DB, raw?: string) {
+  if (!localVerificationPreview()) requireAccountEmail()
+  const age = registrationCodeAge()
+  if (!validChallenge(raw)) return { raw: token(), maxAge: age }
+  const code = registrationCode()
+  const now = Date.now()
+  const expires = now + age
+  const email = await db.transaction(async () => {
+    const challenge = hash(raw)
+    const pending = await db.one<{ email: string; expires: number }>(
+      'SELECT email,expires FROM student_pending_registrations WHERE challenge=? AND expires>?', challenge, now)
+    if (!pending || pending.expires > now + age - resendCooldown ||
+      await db.one('SELECT 1 FROM student_accounts WHERE email=?', pending.email)) return
+    await db.run('UPDATE student_pending_registrations SET code=?,expires=?,attempts=5 WHERE challenge=?',
+      hash(raw + ':' + code), expires, challenge)
+    return pending.email
+  })
+  return { raw, maxAge: age, previewCode: email && await deliverRegistrationCode(email, code, expires) }
 }
 
 export async function verifyLearnerRegistration(db: DB, raw: string | undefined, code: string) {
-  if (!raw || !/^[A-Za-z0-9_-]{43}$/.test(raw)) throw new Problem(400, invalidCode)
+  if (!validChallenge(raw)) throw new Problem(400, invalidCode)
   const challenge = hash(raw)
   const result = await db.transaction(async () => {
     const attempt = await db.run(`UPDATE student_pending_registrations
@@ -71,7 +101,6 @@ export async function verifyLearnerRegistration(db: DB, raw: string | undefined,
       account, input.email, input.password, now, now)
     return newStudentSession(db, account)
   })
-  if (result === null) throw new Problem(409, existingAccount)
   if (!result) throw new Problem(400, invalidCode)
   return result
 }

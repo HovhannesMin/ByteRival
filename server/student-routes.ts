@@ -15,7 +15,7 @@ import {
   publicStudent, requireStudentSession,
   studentCookie, studentLogin, studentSession, studentToken, type StudentAccount,
 } from './student-auth'
-import { beginLearnerRegistration, registrationAge, verifyLearnerRegistration } from './learner-registration'
+import { beginLearnerRegistration, resendLearnerRegistration, verifyLearnerRegistration } from './learner-registration'
 import { privateBoard, studentHome } from './student-portal'
 import { leaderboardMetrics } from '../shared/ranking'
 
@@ -48,7 +48,8 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
       independent: availability.independent || (preview && independentRegistration() && process.env.BYTERIVAL_LOCAL_EMAIL_PREVIEW==='1'),
     })
   })
-  api.post('/register', limit(120, 60 * 60_000, 'Too many registration attempts.'), rateLimit({
+  const registrationLimit = limit(120, 60 * 60_000, 'Too many registration attempts.')
+  api.post('/register', registrationLimit, rateLimit({
     windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
     keyGenerator: (req) => hash(String(req.body?.email ?? '').slice(0, 200).toLowerCase()),
     message: { error: 'Too many registration attempts.' },
@@ -57,8 +58,23 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     const input = body(z.object({
       first_name: textField(60), last_name: textField(60), email, password, confirmPassword: password,
     }).strict().refine((data) => data.password === data.confirmPassword, 'Passwords do not match.'), req.body)
-    const { raw, previewCode } = await beginLearnerRegistration(db, input)
-    registrationCookie(res, raw, registrationAge / 1000)
+    const previous = parseCookie(req.headers.cookie ?? '')[registrationCookieName]
+    const { raw, maxAge, previewCode } = await beginLearnerRegistration(db, input, previous)
+    registrationCookie(res, raw, maxAge / 1000)
+    res.set('Cache-Control', 'no-store').status(202).json({ previewCode })
+  })
+  api.post('/register/resend', registrationLimit, rateLimit({
+    windowMs: 60 * 60_000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator: (req) => {
+      const raw = parseCookie(req.headers.cookie ?? '')[registrationCookieName]
+      return raw && /^[A-Za-z0-9_-]{43}$/.test(raw) ? hash(raw) : ipKeyGenerator(req.ip ?? 'unknown')
+    },
+    message: { error: 'Too many registration attempts.' },
+  }), async (req, res) => {
+    if (!independentRegistration()) throw new Problem(404, 'Independent student registration is currently closed.')
+    const previous = parseCookie(req.headers.cookie ?? '')[registrationCookieName]
+    const { raw, maxAge, previewCode } = await resendLearnerRegistration(db, previous)
+    registrationCookie(res, raw, maxAge / 1000)
     res.set('Cache-Control', 'no-store').status(202).json({ previewCode })
   })
   api.post('/register/verify', limit(180, 60_000, 'Too many verification attempts.'), async (req, res) => {

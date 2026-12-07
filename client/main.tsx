@@ -80,6 +80,7 @@ function App() {
           <Route path="/leaderboard/share/:token" element={<SharedLeaderboard />} />
           <Route path="/join" element={<Join />} />
           <Route path="/account/lecturer/apply" element={<AccountEntry />} />
+          <Route path="/account/lecturer/resend" element={<AccountEntry />} />
           <Route path="/account/verify/lecturer" element={<AccountEntry />} />
           <Route path="/account/verify/student" element={<AccountEntry />} />
           <Route path="/account/forgot/lecturer" element={<AccountEntry />} />

@@ -3,7 +3,7 @@ import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import { identifiers, textField } from '../shared/model'
 import { accountEmail, capability, currentPassword, passwordFields, samePassword } from './credentials'
-import { applyLecturer, beginRecovery, completeAcademyActivation, isPlatformAdmin, publicCapabilities, resetAccountPassword, reviewLecturer, setAccountBlocked, verifyLecturerEmail } from './account-lifecycle'
+import { applyLecturer, beginRecovery, completeAcademyActivation, isPlatformAdmin, publicCapabilities, resendLecturerVerification, resetAccountPassword, reviewLecturer, setAccountBlocked, verifyLecturerEmail } from './account-lifecycle'
 import { hash, Problem, type DB } from './db'
 import { body, limit } from './http'
 import { studentCookie } from './student-auth'
@@ -19,10 +19,15 @@ export function accountRoutes(db: DB) {
   const api = express.Router()
   const access = limit(30, 60_000, invalid)
   api.get('/capabilities', (_req, res) => res.json(publicCapabilities()))
-  api.post('/apply', access, keyed(), async (req, res) => {
+  const lecturerRequests = keyed()
+  api.post('/apply', access, lecturerRequests, async (req, res) => {
     const input = body(z.strictObject({ first_name:textField(60), last_name:textField(60), email:accountEmail,
       organization:z.string().trim().max(120).default(''), ...passwordFields }).refine(samePassword, 'Passwords do not match.'), req.body)
     await applyLecturer(db, input)
+    res.sendStatus(202)
+  })
+  api.post('/verify/lecturer/resend', access, lecturerRequests, async (req, res) => {
+    await resendLecturerVerification(db, body(z.strictObject({email:accountEmail}), req.body).email)
     res.sendStatus(202)
   })
   api.post('/verify/lecturer', access, async (req, res) => {

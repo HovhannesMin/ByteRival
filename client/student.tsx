@@ -38,6 +38,7 @@ export function StudentShell() {
   const [visiblePassword, setVisiblePassword] = useState(false)
   const [verification, setVerification] = useState<{ previewCode?: string } | null>(null)
   const [activationSent, setActivationSent] = useState(false)
+  const [resent, setResent] = useState(false)
   const user = auth.data?.user
   const [navOpen, setNavOpen] = useState(false)
   const activating = location.pathname === '/student/activate'
@@ -50,6 +51,7 @@ export function StudentShell() {
   useEffect(() => {
     setVerification(null)
     setActivationSent(false)
+    setResent(false)
     setVisiblePassword(false)
     setError('')
   }, [location.pathname])
@@ -77,6 +79,17 @@ export function StudentShell() {
       if (livePin) navigate('/join?pin=' + livePin, { replace: true })
       else if (activating || registering) navigate('/student', { replace: true })
       auth.refresh()
+    } catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
+  async function resendCode() {
+    setBusy(true)
+    setError('')
+    setResent(false)
+    try {
+      const result = await api<{ previewCode?: string }>('/student/register/resend', 'POST', {})
+      setVerification(previous => result.previewCode ? result : previous)
+      setResent(true)
     } catch (error) { setError((error as Error).message) }
     finally { setBusy(false) }
   }
@@ -108,13 +121,13 @@ export function StudentShell() {
           <Zap size={18} /> {t('Try as a demo student')}
         </button>}
         {registrationClosed && <Alert>{t('Independent student registration is currently closed.')}</Alert>}
-        {activationSent && <p role="status">{t('Check your email for a link to activate your student account.')}</p>}
+        {activationSent && <p role="status">{t('Check your email for an activation link if eligible. If you already have a student account, sign in and ask your lecturer to link it.')}</p>}
         {!registrationClosed && !activationSent && <form className="form-stack" key={verifying ? 'verify' : location.pathname} onSubmit={(event) => {
           event.preventDefault()
           void signIn(Object.fromEntries(new FormData(event.currentTarget)))
         }}>
           {verifying ? <>
-            <p>{t('Enter the 8-digit code from your email. It expires in 15 minutes.')}</p>
+            <p>{t('If eligible, check your email and enter the 8-digit code. Use it before the time shown in the email.')}</p>
             {verification.previewCode && <p>{t('Local preview code')} <strong>{verification.previewCode}</strong></p>}
             <label>{t('Verification code')}<input name="code" required autoFocus inputMode="numeric"
               autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} /></label>
@@ -137,8 +150,13 @@ export function StudentShell() {
           </>}
           <Alert>{t(error)}</Alert>
           <button className="button primary" disabled={busy}>{t(activating ? 'Send activation email' : verifying ? 'Verify email' : registering ? 'Create account' : 'Sign in')}</button>
-          {verifying && <button className="button secondary" type="button" disabled={busy}
-            onClick={() => { setVerification(null); setError('') }}>{t('Start again or request a new code')}</button>}
+          {verifying && <>
+            <button className="button secondary" type="button" disabled={busy}
+              onClick={() => void resendCode()}>{t('Resend verification code')}</button>
+            {resent && <p role="status">{t('If eligible, check your inbox. Wait one minute between requests.')}</p>}
+            <button className="button secondary" type="button" disabled={busy}
+              onClick={() => { setVerification(null); setResent(false); setError('') }}>{t('Start again')}</button>
+          </>}
         </form>}
         {activationSent && <button className="button secondary" onClick={() => setActivationSent(false)}>{t('Start again or request a new link')}</button>}
         <div className="access-actions student-access-actions">

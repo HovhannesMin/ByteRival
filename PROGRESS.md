@@ -2,6 +2,12 @@
 
 Updated 2026-12-06.
 
+## Gmail API authentication email
+
+- Added a Gmail API sender with a server-side renewal flow, bilingual MIME, explicit provider acknowledgments, safe quota backoff, and an independent OAuth startup check. Existing Brevo and Resend configuration remains available.
+- Added student and lecturer verification resends and uniform public account-request responses. Student invitations, approvals, password recovery, existing accounts and guest admission retain their prior authorization boundaries.
+- Verified inbox delivery to the authorized address from the dedicated Gmail account. See the [Armenian Gmail and release guide](docs/GMAIL_EMAIL_HY.md).
+
 ## Production integrity release on 2026-12-06
 
 - GitHub `main` and Render Free serve `d1c968de15d459d98ecd3b4d128c69b4eee167a0` at [ByteRival](https://byterival.onrender.com/). Render deployment `dep-dcamrllg1s2s73bltugg` is live. No classroom or practice room was active at the deployment check.

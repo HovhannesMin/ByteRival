@@ -41,7 +41,7 @@ git rev-parse HEAD
 git push origin main
 ```
 
-Select the exact verified SHA in Render's **Manual Deploy**. The app applies pending migrations in one transaction after checking that the production database and schema already contain the classroom tables and migration ledger. Run a rehearsal on the recovered copy before deployment. For student self-registration, set `BREVO_API_KEY` and `VERIFICATION_EMAIL_FROM` privately in Render. The sender must be verified in Brevo, and a real inbox should receive a test code before announcing public registration.
+Select the exact verified SHA in Render's **Manual Deploy**. The app applies pending migrations in one transaction after checking that the production database and schema already contain the classroom tables and migration ledger. Run a rehearsal on the recovered copy before deployment. For student self-registration, set the chosen email provider's credentials privately in Render. Verify inbox delivery from the live runtime before enabling public registration. See the [Gmail release guide](GMAIL_EMAIL_HY.md) for the HTTPS Gmail adapter and its separate OAuth startup check.
 
 Verify `/api/health`, join and QR links, HTTPS, lecturer sign-in, mobile layout, the Socket.IO connection, and cumulative rankings. Verify the Auriqade redirect preserves the path and query. The older QuizArena service remains suspended by its owner. Browser login cookies are bound to the hostname, so users can sign in again at the new address.
 
