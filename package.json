@@ -19,7 +19,7 @@
     "db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/migrate.ts",
     "db:transfer-neon": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/transfer-to-postgres.ts",
     "lecturer:create": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/create-lecturer.ts",
-    "platform:admin": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/provision-admin.ts",
+    "platform:admin": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/control-provision.ts",
     "db:seed": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/seed.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",

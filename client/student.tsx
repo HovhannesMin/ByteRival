@@ -147,6 +147,7 @@ export function StudentShell() {
         </form>}
         {verifying && <div className="form-stack">
           <p role="status">{t('If eligible, check your email for the Verify Email Address button.')}</p>
+          <Link className="button secondary" to="/account/verify/student-registration">{t('Enter verification code')}</Link>
           <button className="button secondary" type="button" disabled={busy} onClick={() => void resendCode()}>{t('Resend verification email')}</button>
           {resent && <p>{t('Wait one minute between requests.')}</p>}
           <button className="button secondary" type="button" disabled={busy}

@@ -1,3 +1,4 @@
+import { controlSettings } from './control-policy'
 import { addOfficialCourses } from './academy'
 import { accountLink, accountNotice, EmailDeliveryProblem, emailReady, publicAccountOrigin, queueAccountEmail,
   requireAccountEmail, sendAccountEmail } from './account-email'
@@ -12,17 +13,20 @@ type LecturerApplication = {
   email: string; name: string; organization: string; password: string | null;
   status: 'unverified' | 'pending' | 'approved' | 'rejected'; verified: number | null
 }
-export function independentRegistration() { return process.env.BYTERIVAL_INDEPENDENT_REGISTRATION === '1' }
-export function lecturerRegistration() { return process.env.BYTERIVAL_LECTURER_APPLICATIONS === '1' }
+export async function independentRegistration(db:DB) {
+  const settings=await controlSettings(db)
+  return settings.independent&&!settings.maintenance
+}
+async function lecturerRegistration(db:DB) {
+  const settings=await controlSettings(db)
+  return settings.lecturerApplications&&!settings.maintenance
+}
 const invalid = 'This link is invalid, expired, or already used.'
 const invalidInvite = 'This invitation is invalid, expired, or already used.'
 
 export async function accountEvent(db: DB, actor: string | null, role: AccountRole, target: string, action: string) {
   await db.run('INSERT INTO platform_account_events(id,actor,target_role,target,action,created) VALUES (?,?,?,?,?,?)',
     id(), actor, role, target, action, Date.now())
-}
-export async function isPlatformAdmin(db: DB, lecturer: string) {
-  return Boolean(await db.one('SELECT lecturer_id FROM platform_admins WHERE lecturer_id=?', lecturer))
 }
 async function deliverToken(db: DB, email: string, kind: 'lecturer-verification'|'student-activation'|'lecturer-reset'|'student-reset',
   issued: { raw: string; digest: string; expires: number } | undefined, path: string) {
@@ -42,7 +46,7 @@ function queueToken(...args: TokenDelivery) {
 }
 
 export async function applyLecturer(db: DB, input: { first_name: string; last_name: string; organization: string; email: string; password: string }) {
-  if (!lecturerRegistration()) throw new Problem(404, 'Lecturer registration is currently closed.')
+  if (!await lecturerRegistration(db)) throw new Problem(404, 'Lecturer registration is currently closed.')
   requireAccountEmail()
   const password = await digestPassword(input.password)
   const issued = await db.transaction(async () => {
@@ -61,8 +65,8 @@ export async function applyLecturer(db: DB, input: { first_name: string; last_na
   queueToken(db, input.email, 'lecturer-verification', issued, '/account/verify/lecturer')
 }
 
-export async function resendLecturerVerification(db: DB, email: string) {
-  if (!lecturerRegistration()) throw new Problem(404, 'Lecturer registration is currently closed.')
+export async function resendLecturerVerification(db: DB, email: string, operator=false) {
+  if (!operator && !await lecturerRegistration(db)) throw new Problem(404, 'Lecturer registration is currently closed.')
   requireAccountEmail()
   const issued = await db.transaction(async () => {
     const application = await db.one<LecturerApplication>('SELECT status FROM lecturer_applications WHERE email=?', email)
@@ -84,16 +88,15 @@ export async function verifyLecturerEmail(db: DB, raw: string, password: string)
     await accountEvent(db, null, 'lecturer', record.subject, 'email-verified')
   })
 }
-export async function reviewLecturer(db: DB, administrator: string, email: string, decision: 'approve'|'reject') {
-  const approved = await db.transaction(async () => {
-    if (!await isPlatformAdmin(db, administrator)) throw new Problem(403, 'Platform administrator access is required.')
+export async function reviewLecturer(db: DB, email: string, decision: 'approve'|'reject') {
+  return db.transaction(async () => {
     const application = required(await db.one<LecturerApplication>('SELECT * FROM lecturer_applications WHERE email=?', email))
     if (application.status !== 'pending' || !application.verified || !application.password)
       throw new Problem(409, 'This application is no longer awaiting approval.')
     const now = Date.now()
     if (decision === 'reject') {
       await db.run("UPDATE lecturer_applications SET status='rejected',password=NULL,updated=? WHERE email=?", now, email)
-      await accountEvent(db, administrator, 'lecturer', email, 'application-rejected')
+      await accountEvent(db, null, 'lecturer', hash(email), 'application-rejected')
       return false
     }
     if (await db.one('SELECT 1 FROM lecturers WHERE email=?', email)) throw new Problem(409, 'This application cannot be approved.')
@@ -101,10 +104,9 @@ export async function reviewLecturer(db: DB, administrator: string, email: strin
     await db.run('INSERT INTO lecturers(id,email,name,password) VALUES (?,?,?,?)', owner, email, application.name, application.password)
     await addOfficialCourses(db, owner)
     await db.run("UPDATE lecturer_applications SET status='approved',password=NULL,lecturer_id=?,updated=? WHERE email=?", owner, now, email)
-    await accountEvent(db, administrator, 'lecturer', owner, 'application-approved')
+    await accountEvent(db, null, 'lecturer', owner, 'application-approved')
     return true
   })
-  if (approved) await accountNotice(email, 'lecturer-approved')
 }
 type Invite = { student_id: string; owner: string; recipient: string | null; expires: number; digest: string }
 function readInvite(db: DB, digest: string) {
@@ -170,7 +172,7 @@ export async function beginRecovery(db: DB, role: AccountRole, email: string) {
   // Keep provider latency and rejections out of public and account-specific responses.
   queueToken(db, email, purpose, issued, '/account/reset/' + role)
 }
-async function revokeSessions(db: DB, role: AccountRole, account: string) {
+export async function revokeSessions(db: DB, role: AccountRole, account: string) {
   const statement = role === 'lecturer' ? 'DELETE FROM auth_sessions WHERE lecturer_id=?' : 'DELETE FROM student_sessions WHERE student_id=?'
   await db.run(statement, account)
   await db.run('DELETE FROM account_tokens WHERE purpose=? AND subject=?',
@@ -209,11 +211,10 @@ export async function changeAccountPassword(db: DB, role: AccountRole, accountId
   })
   await accountNotice(account.email, 'password-changed')
 }
-export async function setAccountBlocked(db: DB, administrator: string, role: AccountRole, account: string, blocked: boolean) {
+export async function setAccountBlocked(db: DB, role: AccountRole, account: string, blocked: boolean) {
   await db.transaction(async () => {
-    if (!await isPlatformAdmin(db, administrator)) throw new Problem(403, 'Platform administrator access is required.')
-    if (role === 'lecturer' && (account === learnerOwner || await isPlatformAdmin(db, account)))
-      throw new Problem(409, 'An operator must manage platform administrators.')
+    if (role === 'lecturer' && account === learnerOwner)
+      throw new Problem(409, 'This internal workspace cannot be suspended.')
     required(await db.one(role === 'lecturer' ? 'SELECT id FROM lecturers WHERE id=?' : 'SELECT student_id FROM student_accounts WHERE student_id=?', account))
     const result = blocked
       ? await db.run('INSERT INTO account_blocks(role,account_id,blocked) VALUES (?,?,?) ON CONFLICT(role,account_id) DO NOTHING',
@@ -221,13 +222,15 @@ export async function setAccountBlocked(db: DB, administrator: string, role: Acc
       : await db.run('DELETE FROM account_blocks WHERE role=? AND account_id=?', role, account)
     if (result.changes) {
       await revokeSessions(db, role, account)
-      await accountEvent(db, administrator, role, account, blocked ? 'account-suspended' : 'account-restored')
+      await accountEvent(db, null, role, account, blocked ? 'account-suspended' : 'account-restored')
     }
   })
 }
-export function publicCapabilities() {
+export async function publicCapabilities(db:DB) {
   const ready = emailReady()
-  return { independent: independentRegistration() && ready, lecturerApplications: lecturerRegistration() && ready, email: ready }
+  const settings=await controlSettings(db)
+  return { independent:settings.independent&&!settings.maintenance&&ready,
+    lecturerApplications:settings.lecturerApplications&&!settings.maintenance&&ready,email:ready }
 }
 export function invitationUrl(code: string) {
   return publicAccountOrigin() + '/student/activate#code=' + encodeURIComponent(code)

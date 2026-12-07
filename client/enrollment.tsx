@@ -134,69 +134,6 @@ export function StudentRequests() {
     </section>
   </div>
 }
-type Organization = { id:string;name:string;description:string;archived:number;manager:number }
-export function Organizations() {
-  const { t }=useTranslation()
-  const data=useResource<{organizations:Organization[];courses:{id:string;title:string;organization_id:string|null}[];
-    groups:{id:string;name:string;course:string;visibility:string}[];admin:boolean}>('/organization-management')
-  const [selected,setSelected]=useState<Organization>()
-  const [error,setError]=useState('')
-  const [busy,setBusy]=useState(false)
-  async function task(path:string, payload:object, method='PUT') {
-    setBusy(true);setError('')
-    try {await api(path,method,payload);data.refresh()} catch (e) {setError((e as Error).message)}
-    finally{setBusy(false)}
-  }
-  function save(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const fields=new FormData(event.currentTarget)
-    void task('/organization-management'+(selected?'/'+selected.id:''),{name:fields.get('name'),description:fields.get('description'),archived:fields.get('archived')==='on'},selected?'PUT':'POST')
-  }
-  const catalog=data.data?.organizations??[]
-  return <div className="universe-stack enrollment">
-    <Header title={t('Organizations')} />
-    <Alert>{t(error||data.error||'')}</Alert>
-    <div className="enrollment-columns">
-      <section className="panel universe-card">
-        <h2>{t(selected?'Edit organization':'Create organization')}</h2>
-        {selected && <button className="button secondary" onClick={()=>setSelected(undefined)}>{t('Done')}</button>}
-        {(data.data?.admin || selected?.manager) && <form key={selected?.id??'new'} className="form-stack" onSubmit={save}>
-          <label>{t('Organization name')}<input name="name" required maxLength={100} defaultValue={selected?.name}/></label>
-          <label>{t('Description')}<textarea name="description" maxLength={300} defaultValue={selected?.description}/></label>
-          {selected && <label className="checkbox-label"><input type="checkbox" name="archived" defaultChecked={Boolean(selected.archived)}/>{t('Archived')}</label>}
-          <button className="button primary" disabled={busy}>{t('Save')}</button>
-        </form>}
-        <ul className="universe-list">{catalog.map(row=><li key={row.id}><strong>{row.name}</strong>
-          {!!row.manager && <button className="button secondary" onClick={()=>setSelected(row)}>{t('Edit')}</button>}</li>)}</ul>
-        {!!selected?.manager && <form className="form-stack" onSubmit={event=>{
-          event.preventDefault()
-          const fields=new FormData(event.currentTarget)
-          void task('/organization-management/'+selected.id+'/lecturers',{email:fields.get('email'),role:fields.get('role')})
-        }}>
-          <h3>{t('Manage organization lecturers')}</h3>
-          <label>{t('Lecturer email')}<input name="email" type="email" required/></label>
-          <label>{t('Role')}<select name="role"><option value="lecturer">{t('Lecturer')}</option>
-            {data.data?.admin && <option value="manager">{t('Organization manager')}</option>}<option value="remove">{t('Remove access')}</option></select></label>
-          <button className="button secondary" disabled={busy}>{t('Save')}</button>
-        </form>}
-      </section>
-      <section className="panel universe-card">
-        <h2>{t('Course and group discovery')}</h2>
-        <div className="form-stack">
-          {data.data?.courses.map(course=><label key={course.id}>{course.title}
-            <select disabled={busy} value={course.organization_id??''} onChange={e=>void task('/courses/'+course.id+'/organization',{organization:e.target.value||null})}>
-              <option value="">{t('No organization')}</option>{catalog.filter(row=>!row.archived||row.id===course.organization_id).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
-            </select></label>)}
-          {data.data?.groups.map(group=><label key={group.id}>{group.course} · {group.name}
-            <select value={group.visibility} disabled={busy} onChange={e=>void task('/groups/'+group.id+'/discovery',{visibility:e.target.value})}>
-              <option value="private">{t('Private group')}</option><option value="closed">{t('Enrollment closed')}</option>
-              <option value="open">{t('Accept enrollment requests')}</option></select></label>)}
-        </div>
-      </section>
-    </div>
-  </div>
-}
-
 export function StudentLive() {
   const {t}=useTranslation()
   const source=useResource<{quizzes:{id:string;title:string;guests:number}[];rooms:{id:string;title:string;pin:string;phase:string;host:number}[]}>('/student/live')

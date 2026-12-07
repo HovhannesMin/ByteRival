@@ -1,11 +1,12 @@
 import { devices, expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { once } from 'node:events'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import { io, type Socket } from 'socket.io-client'
+import { totpAt } from '../server/control-auth'
 import { animatedFixture } from '../scripts/media-fixture'
 import type { IntegrityReport } from '../shared/integrity'
 import type { GuestCatalog, GuestState } from '../shared/guest'
@@ -36,6 +37,10 @@ let dir: string
 let backend: ChildProcess | undefined
 let lecturerPassword: string
 const postgresTest = process.env.QA_TEST_POSTGRES === '1'
+const controlKey = randomBytes(32).toString('hex')
+const controlOwner = {email:'owner@control-fixture.invalid', password:'Fictional owner passphrase 42'}
+let ownerCookie: Awaited<ReturnType<BrowserContext['cookies']>>[number] | undefined
+let ownerSeed:Buffer
 const testSchema = `qa_browser_${randomUUID().replaceAll('-', '')}`
 function databaseEnv() {
   if (postgresTest && !process.env.DATABASE_URL_UNPOOLED && !process.env.DATABASE_URL) throw new Error('Set a PostgreSQL test URL.')
@@ -70,6 +75,7 @@ async function startBackend(editable = false) {
       QA_EMAIL_OUTBOX: join(dir, 'emails.jsonl'),
       BYTERIVAL_INDEPENDENT_REGISTRATION:'1',
       BYTERIVAL_LECTURER_APPLICATIONS:'1',
+      BYTERIVAL_CONTROL_KEY:controlKey,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -108,6 +114,58 @@ async function read<T>(request: APIRequestContext, path: string): Promise<T> {
   const response = await request.get(`${origin}/api${path}`)
   expect(response.ok(), `${path} ${await response.text()}`).toBe(true)
   return response.json()
+}
+function fixtureSeed(secret:string) {
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  return Buffer.from((Array.from(secret,char=>alphabet.indexOf(char).toString(2).padStart(5,'0')).join('').match(/.{1,8}/g)??[])
+    .map(value=>Number.parseInt(value,2)))
+}
+const currentTotp=(value:Buffer)=>totpAt(value,Math.floor(Date.now()/30_000))
+async function controlRequest(context:BrowserContext,action:string,payload:object) {
+  return context.request.post(origin+'/api/admin/changes',{headers,data:{action,payload,confirm:true,reason:'Fictional verification of platform permissions.'}})
+}
+async function setupOwner(context:BrowserContext,page?:Page) {
+  if(ownerCookie) {
+    await context.addCookies([ownerCookie])
+    const auth=await read<{user:{recent:boolean}|null}>(context.request,'/admin/auth')
+    if(auth.user&&!auth.user.recent) {
+      const response=await context.request.post(origin+'/api/admin/reauthenticate',{headers,
+        data:{password:controlOwner.password,code:currentTotp(ownerSeed)}})
+      expect(response.status()).toBe(204)
+      ownerCookie=(await context.cookies()).find(cookie=>cookie.name==='br_control')
+    }
+    return
+  }
+  const operatorCode=randomBytes(16).toString('hex')
+  const path=join(dir,'operator.fixture')
+  writeFileSync(path,operatorCode,{mode:0o600})
+  execFileSync(process.execPath,['--import','tsx','server/control-provision.ts',controlOwner.email,path,'--confirm'],
+    {env:{...process.env,...databaseEnv(),NODE_ENV:'test',PUBLIC_ORIGIN:origin,QA_EMAIL_OUTBOX:join(dir,'emails.jsonl'),
+      BYTERIVAL_CONTROL_KEY:controlKey,BYTERIVAL_CONFIRM_PRODUCTION_ADMIN:'yes'},encoding:'utf8'})
+  const link=await emailLink(controlOwner.email,'admin-setup')
+  const token=emailToken(link)
+  const {secret}=await write<{secret:string}>(context.request,'/admin/setup/prepare',{token,operatorCode})
+  ownerSeed=fixtureSeed(secret)
+  const password=controlOwner.password
+  if(page) {
+    await page.goto(link)
+    await page.getByLabel('Private setup code').fill(operatorCode)
+    await page.getByRole('button',{name:'Continue',exact:true}).click()
+    await expect(page.getByRole('img',{name:'Authenticator setup QR code'})).toBeVisible()
+    await page.getByLabel('Password',{exact:true}).fill(password)
+    await page.getByLabel('Repeat password').fill(password)
+    await page.getByLabel('Authenticator code',{exact:true}).fill(currentTotp(ownerSeed))
+    await page.getByRole('button',{name:'Complete setup',exact:true}).click()
+    await expect(page.getByRole('heading',{name:'Recovery codes'})).toBeVisible()
+    await page.getByRole('button',{name:'Open Control Center'}).click()
+    await expect(page.getByRole('heading',{name:'ByteRival Control Center'})).toBeVisible()
+  } else {
+    const result=await write<{recovery:string[]}>(context.request,'/admin/setup/finish',
+      {token,operatorCode,password,confirmPassword:password,code:currentTotp(ownerSeed)})
+    expect(result.recovery).toHaveLength(10)
+  }
+  ownerCookie=(await context.cookies()).find(cookie=>cookie.name==='br_control')
+  expect(ownerCookie?.httpOnly).toBe(true)
 }
 async function observeSocket(
   context: BrowserContext,
@@ -2010,6 +2068,95 @@ test('publishes a frozen quiz and manages classroom, student and guest access at
   } finally { await Promise.all([staff.close(),student.close(),guest.close(),outsider.close(),otherStaff.close()]) }
 })
 
+test('Control Center protects owner access and manages live resources across the platform', async ({browser}, info) => {
+  const operator=await browser.newContext()
+  const staff=await browser.newContext()
+  const stranger=await browser.newContext()
+  const page=await operator.newPage()
+  try {
+    await write(staff.request,'/login',{email:'teacher@test.invalid',password:lecturerPassword})
+    const lecturer=(await read<{user:{id:string}}>(staff.request,'/auth')).user
+    expect((await staff.request.get(origin+'/api/admin/overview')).status()).toBe(401)
+    expect((await stranger.request.get(origin+'/api/admin/overview')).status()).toBe(401)
+    expect((await staff.request.get(origin+'/api/platform/applications')).status()).toBe(410)
+    await setupOwner(operator,page)
+    await page.screenshot({path:info.outputPath('control-center-overview.png'),fullPage:true})
+    await page.getByRole('link',{name:'Organizations',exact:true}).click()
+    await page.getByRole('button',{name:'Create organization',exact:true}).click()
+    const editor=page.getByRole('dialog')
+    await editor.getByLabel('Organization name').fill('Control Center Fictional Lab')
+    await editor.getByLabel('Description').fill('Organization for the fictional browser acceptance test.')
+    await editor.getByLabel('Visibility').selectOption('public')
+    await editor.getByLabel('Allow enrollment').check()
+    await editor.getByLabel('Administrative reason').fill('Provision a fictional testing organization.')
+    await editor.getByLabel('I confirm this administrative action').check()
+    await editor.getByRole('button',{name:'Confirm',exact:true}).click()
+    await expect(page.getByRole('row').filter({hasText:'Control Center Fictional Lab'})).toBeVisible()
+    await page.screenshot({path:info.outputPath('control-center-organizations.png'),fullPage:true})
+    const directory=await read<{rows:{id:string;name:string}[]}>(operator.request,'/admin/list/organizations?q=Control%20Center%20Fictional%20Lab')
+    const organization=directory.rows[0].id
+    expect((await controlRequest(staff,'assignment',{id:organization,lecturer:lecturer.id,assigned:true})).status()).toBe(401)
+    expect((await operator.request.post(origin+'/api/admin/changes',{headers:{Origin:'https://invalid.example'},
+      data:{action:'assignment',payload:{id:organization,lecturer:lecturer.id,assigned:true},confirm:true,reason:'Invalid origin'}})).status()).toBe(403)
+    expect((await controlRequest(operator,'assignment',{id:organization,lecturer:lecturer.id,assigned:true,role:'manager'})).status()).toBe(422)
+    expect((await controlRequest(operator,'assignment',{id:organization,lecturer:lecturer.id,assigned:true})).status()).toBe(204)
+    const logo=await operator.request.put(origin+'/api/admin/organizations/'+organization+'/logo',{headers:{...headers,'Content-Type':'image/png',
+      'X-Admin-Reason':encodeURIComponent('Fictional test logo.'),'X-Admin-Confirm':'true'},data:readFileSync('public/brand/byterival-email-logo.png')})
+    expect(logo.status()).toBe(204)
+    expect((await operator.request.get(origin+'/api/admin/organizations/'+organization+'/logo')).headers()['content-type']).toContain('image/webp')
+    expect((await stranger.request.get(origin+'/api/admin/organizations/'+organization+'/logo')).status()).toBe(401)
+    const course=(await (await controlRequest(operator,'course',{data:{title:'Control Fixture Course',description:'',color:'#6954b9',
+      lecturer:lecturer.id,organization,archived:false}})).json()).id as string
+    const group=(await (await controlRequest(operator,'group',{data:{name:'Control Fixture Group',description:'',color:'#6954b9',
+      course,visibility:'open',archived:false}})).json()).id as string
+    const staffGroups=await read<{id:string}[]>(staff.request,'/groups')
+    expect(staffGroups.some(row=>row.id===group)).toBe(true)
+    const quiz=await write<{id:string}>(staff.request,'/quizzes',{course_id:course,title:'Control Fixture Quiz',questions:[{
+      id:'control-q',text:'Example?',type:'single',seconds:10,points:1000,mode:'accuracy',shuffle:false,code:'',explanation:'',
+      answers:[{id:'a',text:'Yes',correct:true},{id:'b',text:'No',correct:false}],
+    }]})
+    await write(staff.request,'/quizzes/'+quiz.id+'/publish',{published:true,access:{official:true,registeredSolo:true,guest:true,
+      groups:[],studentLive:{enabled:true,guests:true}}},'PATCH')
+    const assignment=await write<{id:string}>(staff.request,'/quizzes/'+quiz.id+'/assign',{group_id:group})
+    const room=await write<{id:string;pin:string}>(staff.request,'/games',{assignment_id:assignment.id,ranked:false,guests:true})
+    expect((await read<{rows:{id:string}[]}>(operator.request,'/admin/rooms')).rows.some(row=>row.id===room.id)).toBe(true)
+    await expectSocketError(await observeSocket(operator,room.id,'host'),/Room|sign|access|connect|not available/i)
+    const settings=await read<Record<string,unknown>>(operator.request,'/admin/settings')
+    expect((await controlRequest(operator,'settings',{...settings,maintenance:true})).status()).toBe(409)
+    expect((await controlRequest(operator,'room',{id:room.id})).status()).toBe(204)
+    expect((await controlRequest(operator,'room',{id:room.id})).status()).toBe(409)
+    expect((await controlRequest(operator,'quiz',{id:quiz.id,change:'restrict'})).status()).toBe(204)
+    const quizRows=await read<{rows:{guests:number;student_live:number}[]}>(operator.request,'/admin/list/quizzes?q=Control%20Fixture%20Quiz')
+    expect(quizRows.rows[0]).toMatchObject({guests:0,student_live:0})
+    const changed=await controlRequest(operator,'settings',{...settings,guests:false})
+    expect(changed.status()).toBe(204)
+    expect((await stranger.request.post(origin+'/api/guest/session',{headers})).status()).toBe(403)
+    expect((await controlRequest(operator,'settings',settings)).status()).toBe(204)
+    const announce={title:'Fictional announcement',title_hy:'',message:'<img src=x onerror=alert(1)>',message_hy:'',
+      audience:'organization',organization,publishAt:Date.now()-1000,archived:false}
+    const announcement=await controlRequest(operator,'announcement',{data:announce})
+    expect(announcement.status()).toBe(200)
+    const id=(await announcement.json()).id
+    expect(await read<unknown[]>(stranger.request,'/announcements?context=lecturer')).toEqual([])
+    expect(await read<unknown[]>(staff.request,'/announcements?context=lecturer')).toContainEqual(expect.objectContaining({id,title:announce.title}))
+    const announcementPage=await staff.newPage()
+    await announcementPage.goto('/courses')
+    await expect(announcementPage.getByText(announce.message,{exact:true})).toBeVisible()
+    await expect(announcementPage.locator('.platform-notices img')).toHaveCount(0)
+    await announcementPage.close()
+    expect((await controlRequest(operator,'announcement',{id,data:{...announce,archived:true}})).status()).toBe(200)
+    const audit=await read<{rows:{action:string;success:number}[]}>(operator.request,'/admin/events/audit')
+    expect(audit.rows).toContainEqual(expect.objectContaining({action:'room-emergency-terminated',success:1}))
+    expect(audit.rows).toContainEqual(expect.objectContaining({action:'room-emergency-terminated',success:0}))
+    await page.setViewportSize({width:390,height:844})
+    await page.getByRole('button',{name:'Menu',exact:true}).click()
+    await page.getByRole('link',{name:'Overview',exact:true}).click()
+    await expect(page.getByRole('heading',{name:'ByteRival Control Center'})).toBeVisible()
+    await expectNoOverflow(page)
+    await page.screenshot({path:info.outputPath('control-center-mobile.png'),fullPage:true})
+  } finally {await Promise.all([operator.close(),staff.close(),stranger.close()])}
+})
+
 test('approves a lecturer, activates a roster student and revokes old sessions', async ({ browser }, testInfo) => {
   const operator = await browser.newContext()
   const applicant = await browser.newContext({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true })
@@ -2033,12 +2180,9 @@ test('approves a lecturer, activates a roster student and revokes old sessions',
     const operatorPassword = /^Password +([^\s]+)$/m.exec(provisioned)?.[1]
     expect(operatorPassword).toHaveLength(24)
     await write(operator.request,'/login',{email:operatorEmail,password:operatorPassword})
-    execFileSync(process.execPath,['--import','tsx','server/provision-admin.ts',operatorEmail,'--confirm'],{
-      env:{...process.env,...databaseEnv(),BYTERIVAL_CONFIRM_PRODUCTION_ADMIN:'yes'},encoding:'utf8',
-    })
-    expect(await status(operator,'/platform/applications')).toBe(401)
-    await write(operator.request,'/login',{email:operatorEmail,password:operatorPassword})
-    expect(await status(other,'/platform/applications')).toBe(401)
+    expect(await status(operator,'/admin/list/applications')).toBe(401)
+    await setupOwner(operator)
+    expect(await status(other,'/admin/list/applications')).toBe(401)
     await web.goto('/account/lecturer/apply')
     await expect(web.getByRole('heading',{level:1})).toHaveText('Your ByteRival account')
     await expect(web.getByText('Guest Mode',{exact:true})).toHaveCount(0)
@@ -2065,14 +2209,18 @@ test('approves a lecturer, activates a roster student and revokes old sessions',
     await expect(web.getByRole('status')).toContainText('awaiting administrator approval')
     expect(await status(applicant,'/account/verify/lecturer',{token,password})).toBe(400)
     expect(await status(applicant,'/login',{email,password})).toBe(401)
-    await admin.goto('/platform-admin')
-    const application = admin.getByRole('listitem').filter({hasText:'Mariam Fixture'})
-    await application.getByRole('button',{name:'Approve',exact:true}).click()
+    await admin.goto('/admin/lecturers')
+    const application = admin.getByRole('row').filter({hasText:'Mariam Fixture'}).filter({hasText:'Fictional Institute'})
+    await application.getByRole('button',{name:'Approve application',exact:true}).click()
+    const dialog=admin.getByRole('dialog')
+    await dialog.getByLabel('Administrative reason').fill('Approved fictional lecturer.')
+    await dialog.getByLabel('I confirm this administrative action').check()
+    await dialog.getByRole('button',{name:'Confirm',exact:true}).click()
     await expect(application).toContainText('approved')
     await write(applicant.request,'/login',{email,password})
     const signedIn = await read<{user:{id:string;platformAdmin:boolean}}>(applicant.request,'/auth')
     expect(signedIn.user.platformAdmin).toBe(false)
-    expect(await status(applicant,'/platform/applications')).toBe(403)
+    expect(await status(applicant,'/admin/list/applications')).toBe(401)
     const [course] = (await read<Dashboard>(applicant.request,'/dashboard')).courses
     const [foreignCourse] = (await read<Dashboard>(operator.request,'/dashboard')).courses
     expect(await status(applicant,'/courses/'+foreignCourse.id)).toBe(404)
@@ -2130,10 +2278,10 @@ test('approves a lecturer, activates a roster student and revokes old sessions',
     expect(await status(student,'/student/logout',{})).toBe(204)
     expect(await status(student,'/student/home')).toBe(401)
 
-    expect(await status(operator,'/platform/accounts/lecturer/'+signedIn.user.id,{blocked:true},'PATCH')).toBe(204)
+    expect((await controlRequest(operator,'account',{role:'lecturer',id:signedIn.user.id,change:'suspend'})).status()).toBe(204)
     expect(await status(applicant,'/dashboard')).toBe(401)
     expect(await status(applicant,'/login',{email,password})).toBe(401)
-    expect(await status(operator,'/platform/accounts/lecturer/'+signedIn.user.id,{blocked:false},'PATCH')).toBe(204)
+    expect((await controlRequest(operator,'account',{role:'lecturer',id:signedIn.user.id,change:'restore'})).status()).toBe(204)
     expect(await status(applicant,'/login',{email,password})).toBe(200)
     expect(await status(applicant,'/account/forgot/lecturer',{email})).toBe(202)
     const lecturerReset = emailToken(await emailLink(email,'lecturer-reset'))
@@ -2160,14 +2308,18 @@ test('verified enrollment preserves the existing roster and student hosting isol
     context.request.fetch(origin+'/api'+path,{ headers,method,data })
   try {
     await write(staff.request,'/login',{email:'teacher@test.invalid',password:lecturerPassword})
-    execFileSync(process.execPath,['--import','tsx','server/provision-admin.ts','teacher@test.invalid','--confirm'],
-      {env:{...process.env,...databaseEnv(),BYTERIVAL_CONFIRM_PRODUCTION_ADMIN:'yes'},encoding:'utf8'})
-    await write(staff.request,'/login',{email:'teacher@test.invalid',password:lecturerPassword})
+    await setupOwner(staff)
     const course=(await read<Dashboard>(staff.request,'/dashboard')).courses[0]
     const group=await write<{id:string}>(staff.request,'/groups',{course_id:course.id,name:'Enrollment fixture group',color:'#6356b7'})
     const record=await write<{id:string}>(staff.request,'/students',{first_name:'Nare',last_name:'Fixture',group_id:group.id})
-    const organization=await write<{id:string}>(staff.request,'/organization-management',{name:'Example Learning Lab',description:'Fictional test organization'})
-    expect((await call(staff,'/courses/'+course.id+'/organization',{organization:organization.id},'PUT')).status()).toBe(204)
+    const created=await controlRequest(staff,'organization',{data:{name:'Example Learning Lab',description:'Fictional test organization',
+      website:null,visibility:'public',enrollment:true,suspended:false,archived:false}})
+    expect(created.status()).toBe(200)
+    const organization=await created.json() as { id:string }
+    const lecturer=(await read<{user:{id:string}}>(staff.request,'/auth')).user
+    expect((await controlRequest(staff,'assignment',{id:organization.id,lecturer:lecturer.id,assigned:true})).status()).toBe(204)
+    expect((await controlRequest(staff,'course',{id:course.id,data:{title:course.title,description:'',color:course.color,
+      archived:false,lecturer:lecturer.id,organization:organization.id}})).status()).toBe(200)
     expect((await call(staff,'/groups/'+group.id+'/discovery',{visibility:'closed'},'PUT')).status()).toBe(204)
     const signup={email,password,confirmPassword:password,first_name:'Nare',last_name:'Fixture'}
     expect((await call(learner,'/student/register/email',signup)).status()).toBe(202)
@@ -2177,9 +2329,18 @@ test('verified enrollment preserves the existing roster and student hosting isol
     await studentPage.goto(link)
     await expect(studentPage.getByLabel('Registration password')).toBeVisible()
     await studentPage.reload()
-    await studentPage.getByLabel('Registration password').fill(password)
-    await studentPage.getByRole('button',{name:'Verify email',exact:true}).click()
-    await studentPage.getByRole('link',{name:'Open Student Portal'}).click()
+    await expect(studentPage.getByLabel('Code from your verification email')).toHaveCount(0)
+    const phoneFallback=await learner.newPage()
+    await phoneFallback.goto('/account/verify/student-registration')
+    await phoneFallback.getByLabel('Code from your verification email').fill(token)
+    await phoneFallback.getByLabel('Registration password').fill('Wrong fictional password')
+    await phoneFallback.getByRole('button',{name:'Verify email',exact:true}).click()
+    await expect(phoneFallback.getByRole('alert')).toContainText('invalid or expired')
+    await phoneFallback.getByLabel('Registration password').fill(password)
+    await phoneFallback.getByRole('button',{name:'Verify email',exact:true}).click()
+    await expect(phoneFallback.getByRole('status')).toContainText('Email verified')
+    await phoneFallback.close()
+    await studentPage.goto('/student/enrollment')
     expect((await call(stranger,'/student/register/email/verify',{token,password})).status()).toBe(400)
     expect((await call(learner,'/student/enrollment/requests',{group:group.id})).status()).toBe(404)
     expect((await call(staff,'/groups/'+group.id+'/discovery',{visibility:'open'},'PUT')).status()).toBe(204)

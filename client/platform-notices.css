@@ -1,0 +1,5 @@
+.platform-notices {display:grid;gap:6px;padding:8px clamp(12px,3vw,36px);background:var(--panel);}
+.platform-notices article {display:flex;gap:12px;align-items:start;padding:8px 12px;border-radius:10px;
+  background:color-mix(in srgb,#958cff 12%,var(--panel));overflow-wrap:anywhere;}
+.platform-notices article>svg {flex:none;margin-top:2px}
+.platform-notices p {margin:2px 0 0;font-size:.92rem;white-space:pre-line;}

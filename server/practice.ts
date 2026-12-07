@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { playerQuestion, publicQuestion } from './answer-order'
+import { allowNewRooms, controlSettings } from './control-policy'
 import { hash, id, Problem, required, type DB } from './db'
 import { scoreAnswer, quizIssue, quizSchema, questionAssets, type Question } from '../shared/model'
 import { lightningTimes, type PracticeKind, type PracticeMode, type PracticeQuiz, type PracticeStanding, type PracticeState } from '../shared/practice'
@@ -186,6 +187,7 @@ export class Practice {
   }
   async create(user: StudentAccount, input: NewRoom, rematch?: string) {
     return this.db.transaction(async () => {
+      await allowNewRooms(this.db)
       const previous = rematch ? await this.room(user, rematch) : undefined
       if (previous && (previous.host_id !== user.id || previous.phase !== 'completed'))
         throw new Problem(403, 'Only the host of a completed session can start its rematch.')
@@ -248,7 +250,8 @@ export class Practice {
       if (await this.db.one('SELECT 1 FROM practice_players WHERE room_id=? AND student_id=?', room.id, user.id)) return room.id
       if (room.phase !== 'lobby' || room.version_id !== room.granted_version) throw new Problem(409, 'This room is no longer accepting participants.')
       const count = await this.db.one<{ total: number }>('SELECT count(*) AS total FROM practice_players WHERE room_id=?', room.id)
-      if ((count?.total ?? 0) >= 60) throw new Problem(409, 'This practice room is full.')
+      if ((count?.total ?? 0) >= Math.min(60,(await controlSettings(this.db)).roomPlayers))
+        throw new Problem(409,'This practice room is full.')
       await this.addPlayer(room.id, user)
       return room.id
     })

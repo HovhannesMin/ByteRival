@@ -1,7 +1,7 @@
 import type { RequestHandler, Response, Router } from 'express'
 import { z } from 'zod'
 import { rateLimit } from 'express-rate-limit'
-import { gameIdSchema, identifiers, textField } from '../shared/model'
+import { gameIdSchema, identifiers } from '../shared/model'
 import { hash, type DB, Problem, required } from './db'
 import type { GameEngine } from './game'
 import { body } from './http'
@@ -10,9 +10,9 @@ import { guestPermissionList, setGuestPermission } from './guest-practice'
 import { setPracticePermission, setPublicPracticePermission } from './practice'
 import { linkLearner, unlinkLearner } from './learner-registration'
 import { issueActivation, revokeActivation } from './student-auth'
-import { invitationUrl, isPlatformAdmin } from './account-lifecycle'
+import { invitationUrl } from './account-lifecycle'
 import { discoveryModes, lecturerRequests, reviewEnrollment } from './enrollment'
-import { organizationList, saveOrganization, setCourseOrganization, setGroupDiscovery, setOrganizationLecturer } from './organizations'
+import { setGroupDiscovery } from './organizations'
 import { requireAccountEmail, sendAccountEmail } from './account-email'
 import { consumeAccountToken } from './account-tokens'
 import { accountEmail, capability } from './credentials'
@@ -27,27 +27,6 @@ export function studentStaffRoutes(staff: Router, db: DB, games: GameEngine, own
       linkCode: capability.optional(), reason: z.string().trim().max(300).optional(),
     }), req.body)
     await reviewEnrollment(db, owner(res), body(identifiers, req.params.id), review)
-    res.sendStatus(204)
-  })
-  const organizationInput = z.strictObject({ name: textField(100), description: z.string().trim().max(300), archived: z.boolean().default(false) })
-  staff.get('/organization-management', async (_req, res) => {
-    res.json(await organizationList(db, owner(res), await isPlatformAdmin(db, owner(res))))
-  })
-  staff.post('/organization-management', access, async (req, res) => {
-    res.status(201).json({ id: await saveOrganization(db, owner(res), await isPlatformAdmin(db, owner(res)), body(organizationInput, req.body)) })
-  })
-  staff.put('/organization-management/:id', access, async (req, res) => {
-    await saveOrganization(db, owner(res), await isPlatformAdmin(db, owner(res)), body(organizationInput, req.body), body(identifiers, req.params.id))
-    res.sendStatus(204)
-  })
-  staff.put('/organization-management/:id/lecturers', access, async (req, res) => {
-    const { email, role } = body(z.strictObject({ email: accountEmail, role: z.enum(['manager','lecturer','remove']) }), req.body)
-    await setOrganizationLecturer(db, owner(res), await isPlatformAdmin(db, owner(res)), body(identifiers, req.params.id), email, role)
-    res.sendStatus(204)
-  })
-  staff.put('/courses/:id/organization', access, async (req, res) => {
-    await setCourseOrganization(db, owner(res), body(identifiers, req.params.id),
-      body(z.strictObject({ organization: identifiers.nullable() }), req.body).organization)
     res.sendStatus(204)
   })
   staff.put('/groups/:id/discovery', access, async (req, res) => {

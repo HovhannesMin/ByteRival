@@ -6,7 +6,8 @@ import { resolve } from 'node:path'
 import { Server } from 'socket.io'
 import { z } from 'zod'
 import { hash, openDatabase, Problem } from './db'
-import { checkGmailStartup } from './account-email'
+import { checkGmailStartup, observeEmailDelivery } from './account-email'
+import { controlAudit } from './control-auth'
 import { answerInput, type AnswerReceipt } from '../shared/answer-policy'
 import { GameEngine } from './game'
 import { Practice } from './practice'
@@ -378,7 +379,13 @@ practiceSockets.on('connection', (socket) => {
   })
 })
 
-app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers, practice, signalPractice, guests, (room) => pulses.get(room) ?? new Map()))
+observeEmailDelivery((event,success)=>{ void controlAudit(db,'email',event,success).catch(()=>{}) })
+app.use('/api', buildApi(db, games, broadcast, allowedJoin, onlinePlayers, practice, signalPractice, guests,
+  room => pulses.get(room) ?? new Map(), () => ({
+    sockets:io.engine.clientsCount,
+    players:[...connections.keys()].reduce((count,room)=>count+onlinePlayers(room).size,0)+practiceSockets.sockets.size,
+    connected:room=>onlinePlayers(room).size+(practiceSockets.adapter.rooms.get(room)?.size??0),
+  })))
 app.get('/media/:id', async (req, res) => {
   await media(db, games, req, res, practice, guests)
 })

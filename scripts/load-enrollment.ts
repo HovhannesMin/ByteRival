@@ -8,7 +8,8 @@ import { hash, openDatabase, required } from '../server/db'
 import { requestEnrollment, reviewEnrollment } from '../server/enrollment'
 import { GameEngine } from '../server/game'
 import { setupLoadMetrics } from '../server/load-metrics'
-import { saveOrganization, setCourseOrganization, setGroupDiscovery } from '../server/organizations'
+import { setGroupDiscovery } from '../server/organizations'
+import { manageOrganization, setLecturerAssignment } from '../server/control-data'
 import { studentLogin, studentSession } from '../server/student-auth'
 import { createStudentLive, setStudentLivePermission } from '../server/student-live'
 import { requestStudentRegistration, verifyStudentLink } from '../server/student-registration-links'
@@ -45,8 +46,10 @@ try {
   await db.run("INSERT INTO lecturers(id,email,name,password) VALUES ('load-owner','staff@example.invalid','Fictional staff','fixture')")
   await db.run("INSERT INTO courses(id,owner,title,color,artwork) VALUES ('load-course','load-owner','Load Course','#38428f','code')")
   await db.run("INSERT INTO groups(id,course_id,name,color) VALUES ('load-group','load-course','Load Group','#38428f')")
-  const organization = await saveOrganization(db,'load-owner',true,{ name:'Fictional organization',description:'',archived:false })
-  await setCourseOrganization(db,'load-owner','load-course',organization)
+  const organization = await manageOrganization(db,{name:'Fictional organization',description:'',website:null,
+    visibility:'public',enrollment:true,suspended:false,archived:false})
+  await setLecturerAssignment(db,organization,'load-owner',true)
+  await db.run("INSERT INTO course_organizations VALUES ('load-course',?)",organization)
   await setGroupDiscovery(db,'load-owner','load-group','open')
   const password = 'Fictional load verification password'
   const inputs = Array.from({length:50}, (_, index) => ({

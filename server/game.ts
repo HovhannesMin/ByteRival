@@ -17,6 +17,7 @@ import { lightningTimes, type PracticeMode } from '../shared/practice'
 import { selectPracticeQuestions } from './practice'
 import { freezeQuizVersion, publicationJoins, publishedCourse, publishedDescription, publishedQuestions, publishedRanking, publishedTitle } from './quiz-publication'
 import { publicQuestion, playerQuestion } from './answer-order'
+import { allowNewRooms, controlSettings } from './control-policy'
 import { buildAchievements } from './achievements'
 import { questionForRanking, rankSession } from './ranking'
 import type { RankingMode } from '../shared/ranking'
@@ -163,6 +164,8 @@ export class GameEngine {
     options: { mode?: PracticeMode; lightningSeconds?: number; accountOnly?: boolean; rankingMode?: RankingMode;
       studentHost?: { account: string; audience: 'registered' | 'guest' } } = {}) {
     return (await this.db.transaction(async () => {
+      const settings=await allowNewRooms(this.db)
+      if (guests && !settings.guests) throw new Problem(403,'Guest access is disabled.')
       const quiz = required(
         (await this.db.one<{ id: string; title: string; questions: string; status: string; ranking_mode: RankingMode; official: number; guest: number }>(
           `SELECT q.id,${publishedTitle} AS title,${publishedQuestions} AS questions,q.status,
@@ -251,14 +254,16 @@ export class GameEngine {
   async admission(pin: string) {
     const game = await this.gameByPin(pin)
     if (game.student_host && !game.live_enabled) throw new Problem(404, 'This PIN is unavailable or the game has ended.')
-    return { mode: admissionMode(game), answerPolicy: game.answer_policy }
+    const settings=await controlSettings(this.db)
+    return { mode:settings.guests?admissionMode(game):'account' as const, answerPolicy: game.answer_policy }
   }
 
   private async joinMany(pin: string, requests: JoinRequest[]) {
     return this.db.transaction(async () => {
       const game = await this.gameByPin(pin)
       if (game.student_host && !game.live_enabled) throw new Problem(404, 'This PIN is unavailable or the game has ended.')
-      const mode = admissionMode(game)
+      const settings=await controlSettings(this.db)
+      const mode = settings.guests?admissionMode(game):'account'
       const codeHashes = [...new Set(requests.flatMap(({ input }) => input.code ? [normalizedCode(input.code)] : []))]
       const students = codeHashes.length
         ? await this.db.all<{ id: string; display_name: string; avatar: number; code_hash: string }>(
@@ -343,7 +348,8 @@ export class GameEngine {
           }
           if (!prior && (game.phase !== 'LOBBY' || game.locked))
             throw new Problem(409, 'The room is no longer accepting new players.')
-          if (game.student_host && !prior && activeCount + added.size >= 60) throw new Problem(409, 'This practice room is full.')
+          if (!prior && activeCount + added.size >= (game.student_host ? Math.min(60,settings.roomPlayers) : settings.roomPlayers))
+            throw new Problem(409,'This room is full.')
           if (!student && nickname && !prior && nicknames.has(normalizeName(nickname)))
             throw new Problem(409, 'That nickname is already in use in this room.')
           const raw = token()

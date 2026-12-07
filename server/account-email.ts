@@ -3,9 +3,10 @@ import { hash, Problem } from './db'
 import { accountEmail } from './credentials'
 import { GmailDeliveryError, gmailLogoId, gmailSender, type GmailConfig } from './gmail-email'
 
-type EmailKind = 'student-registration' | 'student-activation' | 'student-invitation' | 'lecturer-verification' | 'lecturer-approved' | 'student-reset' | 'lecturer-reset' | 'password-changed'
+type EmailKind = 'admin-setup' | 'student-registration' | 'student-activation' | 'student-invitation' | 'lecturer-verification' | 'lecturer-approved' | 'student-reset' | 'lecturer-reset' | 'password-changed'
 const unavailable = 'Account email is temporarily unavailable.'
 const subject: Record<EmailKind, [string,string]> = {
+  'admin-setup': ['Set up your Super Admin account', 'Կարգավորեք գլխավոր ադմինիստրատորի հաշիվը'],
   'student-registration': ['Verify your email', 'Հաստատեք ձեր էլ․ հասցեն'],
   'student-activation': ['Verify your student email', 'Հաստատեք ուսանողական էլ․ հասցեն'],
   'student-invitation': ['Your student account invitation', 'Ուսանողական հաշվի հրավեր'],
@@ -42,6 +43,8 @@ function providerConfig(): Provider | undefined {
 }
 
 let gmail: { key: string; send: ReturnType<typeof gmailSender> } | undefined
+let emailObserver: undefined | ((event:string,success:boolean)=>void)
+export function observeEmailDelivery(observer:(event:string,success:boolean)=>void) { emailObserver=observer }
 
 function configuredGmail(config: GmailConfig) {
   const key = hash(JSON.stringify(config))
@@ -55,8 +58,10 @@ export async function checkGmailStartup() {
   try {
     if (provider?.provider !== 'gmail_api') throw new GmailDeliveryError('rejected')
     await configuredGmail(provider.config).authorize()
+    emailObserver?.('gmail-oauth-ready',true)
     console.info(JSON.stringify({ event: 'gmail_oauth_ready' }))
   } catch (error) {
+    emailObserver?.('gmail-oauth-unavailable',false)
     console.warn(JSON.stringify({ event: 'gmail_oauth_unavailable',
       reason: error instanceof GmailDeliveryError ? error.reason : 'rejected' }))
   }
@@ -80,7 +85,7 @@ function sendQueuedEmail() {
     .finally(() => { activeAccountEmails--; sendQueuedEmail() })
 }
 export function queueAccountEmail(deliver: () => Promise<void>) {
-  if (emailQueue.length >= 128) return false
+  if (emailQueue.length >= 128) { emailObserver?.('queue-capacity',false);return false }
   emailQueue.push(deliver)
   sendQueuedEmail()
   return true
@@ -119,9 +124,13 @@ export async function sendAccountEmail(email: string, kind: EmailKind, link?: st
     ? ['Confirm your email address to finish setting up your ByteRival account.', 'ByteRival-ի հաշվի կարգավորումն ավարտելու համար հաստատեք ձեր էլ․ հասցեն։'] as const
     : undefined
   const validity = expires ? 'Valid until / Վավեր է մինչև ' + emailDate.format(expires) : ''
-  const text = [title, message?.join('\n'), link && action.join(' / ') + ': ' + link, validity && validity + ' (UTC+4)', securityNote.join('\n')]
-    .filter(Boolean).join('\n\n')
-  await send(email, title, text, (logo) => markup({ heading: [english, armenian], message, link, validity, action, logo }),
+  const manual = link && (kind === 'student-registration' || kind === 'admin-setup')
+    ? { page:link.split('#')[0], code:new URLSearchParams(new URL(link).hash.slice(1)).get('token') ?? '' }
+    : undefined
+  const text = [title, message?.join('\n'), link && action.join(' / ') + ': ' + link,
+    manual && 'If the button does not open, visit / Եթե կոճակը չի բացվում, բացեք ' + manual.page + '\nCode / Կոդ: ' + manual.code,
+    validity && validity + ' (UTC+4)', securityNote.join('\n')].filter(Boolean).join('\n\n')
+  await send(email, title, text, (logo) => markup({ heading: [english, armenian], message, link, validity, action, logo, manual }),
     { kind, link, expires })
 }
 const emailDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Yerevan', dateStyle: 'medium', timeStyle: 'short' })
@@ -132,8 +141,9 @@ const securityNote = [
 const emailLogoPath = 'brand/byterival-email-logo.png'
 const logoUrl = () => publicAccountOrigin() + '/' + emailLogoPath
 type Bilingual = readonly [english: string, armenian: string]
-function markup({ heading, message, link, validity, action, logo }: {
+function markup({ heading, message, link, validity, action, logo, manual }: {
   heading: Bilingual; message?: Bilingual; link?: string; validity?: string; action?: Bilingual; logo: string
+  manual?: {page:string;code:string}
 }) {
   const url = link && escaped(link)
   return `<div style="margin:0;background:#efedfa;padding:20px 12px;color:#1d193b;font:16px/1.6 Arial,sans-serif">
@@ -150,6 +160,11 @@ function markup({ heading, message, link, validity, action, logo }: {
             ${escaped(action[0])}<br><span lang="hy" style="font-size:14px">${escaped(action[1])}</span>
           </a></p>
           <p style="margin:0 0 12px;font-size:14px"><a href="${url}" style="color:#5142a1">Open the link directly / Բացել հղումը</a></p>` : ''}
+        ${manual ? `<div style="margin:0 0 16px;padding:12px 14px;background:#efedfa;border-radius:8px;font-size:14px">
+          If the button does not open, visit the verification page and paste your code.<br>
+          <span lang="hy">Եթե կոճակը չի բացվում, բացեք հաստատման էջը և տեղադրեք կոդը։</span><br>
+          <a href="${escaped(manual.page)}" style="color:#5142a1;word-break:break-all">${escaped(manual.page)}</a><br>
+          <strong style="word-break:break-all;overflow-wrap:anywhere">${escaped(manual.code)}</strong></div>` : ''}
         ${validity ? `<p style="color:#4c4765;font-size:14px;margin:0 0 18px">${escaped(validity)} (UTC+4)</p>` : ''}
         <p style="margin:0;padding-top:16px;border-top:1px solid #e5e0f4;color:#4c4765;font-size:13px">${escaped(securityNote[0])}
           <br><span lang="hy">${escaped(securityNote[1])}</span></p>
@@ -165,7 +180,17 @@ export async function sendRegistrationCode(email: string, code: string, expires:
     { kind:'registration-code', code, expires })
 }
 let gmailLogo: Promise<Buffer | undefined> | undefined
-async function send(email: string, subject: string, text: string, renderHtml: (logo: string) => string, fixture: object) {
+type EmailFixture = { kind: string; link?: string; code?: string; expires?: number }
+async function send(email: string, subject: string, text: string, renderHtml: (logo: string) => string, fixture: EmailFixture) {
+  try {
+    await deliver(email,subject,text,renderHtml,fixture)
+    if(!outbox()) emailObserver?.('send-'+fixture.kind,true)
+  } catch(error) {
+    emailObserver?.('send-'+fixture.kind,false)
+    throw error
+  }
+}
+async function deliver(email: string, subject: string, text: string, renderHtml: (logo: string) => string, fixture: EmailFixture) {
   const local = outbox()
   if (local) {
     await appendFile(local, JSON.stringify({ email, ...fixture }) + '\n', { mode: 0o600 })
@@ -180,6 +205,7 @@ async function send(email: string, subject: string, text: string, renderHtml: (l
     try { await configuredGmail(config.config)({ to: email, subject, text, html, logo }) }
     catch (error) {
       const reason = error instanceof GmailDeliveryError ? error.reason : 'rejected'
+      emailObserver?.('gmail-'+reason,false)
       console.warn(JSON.stringify({ event: 'gmail_send_failed', reason }))
       throw new EmailDeliveryProblem(reason === 'unconfirmed')
     }

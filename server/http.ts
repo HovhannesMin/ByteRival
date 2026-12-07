@@ -26,7 +26,10 @@ import {
 import { hash, id, Problem, required, token, type DB } from './db'
 import { accountEmail, currentPassword, matchesPassword, passwordFields, samePassword } from './credentials'
 import { changeAccountPassword, eligibleAccount } from './account-lifecycle'
-import { accountRoutes, platformRoutes } from './platform-routes'
+import { accountRoutes } from './platform-routes'
+import { controlRouter, observeControl, publicAnnouncements } from './control-routes'
+import type { ControlDeps } from './control-ops'
+import { allowNewRooms, controlSettings } from './control-policy'
 import {
   artStyles,
   coverField,
@@ -102,7 +105,6 @@ type LecturerRow = Omit<Lecturer, 'preferences' | 'demo'> & {
   preferences: string
   demo: number
   password: string
-  platform_admin: number
 }
 function lecturer(row: LecturerRow): Lecturer {
   return {
@@ -110,7 +112,7 @@ function lecturer(row: LecturerRow): Lecturer {
     email: row.email,
     name: row.name,
     demo: Boolean(row.demo),
-    platformAdmin: Boolean(row.platform_admin),
+    platformAdmin: false,
     preferences: preferencesSchema.parse(JSON.parse(row.preferences)),
   }
 }
@@ -118,8 +120,7 @@ export async function signedIn(db: DB, header?: string) {
   const raw = appCookie(header, authCookie)
   return raw
     ? (await db.one<LecturerRow>(
-        `SELECT l.*, CASE WHEN p.lecturer_id IS NULL THEN 0 ELSE 1 END AS platform_admin
-        FROM lecturers l JOIN auth_sessions a ON a.lecturer_id=l.id LEFT JOIN platform_admins p ON p.lecturer_id=l.id
+        `SELECT l.* FROM lecturers l JOIN auth_sessions a ON a.lecturer_id=l.id
         WHERE a.token=? AND a.expires>? AND l.id<>? AND (?=0 OR l.demo=0)
         AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='lecturer' AND b.account_id=l.id)`,
         hash(raw),
@@ -383,8 +384,10 @@ function exportCsv(res: Response, file: string, rows: (string | number | null | 
     .send('\ufeff' + csv(rows))
 }
 
-export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set(), practice = new Practice(db), practiceNotify: (room: string) => void = () => {}, guests = new GuestPractice(db), pulses: (room: string) => ReadonlyMap<string, MonitorPulse> = () => new Map()) {
+export function buildApi(db: DB, games: GameEngine, notify: (room: string) => void, sharedOrigin?: string, online: (room: string) => ReadonlySet<string> = () => new Set(), practice = new Practice(db), practiceNotify: (room: string) => void = () => {}, guests = new GuestPractice(db), pulses: (room: string) => ReadonlyMap<string, MonitorPulse> = () => new Map(),
+  controlConnections: ControlDeps['connections'] = () => ({sockets:0,players:0,connected:()=>0})) {
   const api = express.Router()
+  api.use(observeControl(db))
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (
@@ -397,7 +400,14 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   api.use(express.json({ limit: '4mb' }))
   api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))
   api.use('/account', accountRoutes(db))
-  api.use('/platform', platformRoutes(db, (header) => signedIn(db, header)))
+  api.use('/admin',controlRouter(db,{games,notify,practiceNotify,connections:controlConnections}))
+  api.use('/platform',(_req,res)=>res.status(410).json({error:'Use the ByteRival Control Center.'}))
+  api.get('/announcements',limit(60,60_000,'Too many requests.'),async(req,res)=>{
+    const {context}=body(z.object({context:z.enum(['student','lecturer','guest']).default('guest')}),req.query)
+    const user=context==='student'?await studentSession(db,studentToken(req.headers.cookie)):
+      context==='lecturer'?await signedIn(db,req.headers.cookie):undefined
+    res.json(await publicAnnouncements(db,user?context:'guest',user?.id))
+  })
   api.get('/health', async (_req, res) => {
     try { await db.one('SELECT 1 AS ok'); res.json({ ok: true }) }
     catch { res.status(503).json({ ok: false }) }
@@ -418,8 +428,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const profile = await db.transaction(async () => {
       const active = await eligibleAccount(db,'lecturer',user.id)
       if (active?.password !== user.password) throw new Problem(401, 'Email or password is incorrect.')
-      const row = required(await db.one<LecturerRow>(`SELECT l.*,CASE WHEN p.lecturer_id IS NULL THEN 0 ELSE 1 END AS platform_admin
-        FROM lecturers l LEFT JOIN platform_admins p ON p.lecturer_id=l.id WHERE l.id=?`,user.id))
+      const row = required(await db.one<LecturerRow>('SELECT * FROM lecturers WHERE id=?',user.id))
       await makeAuth(db,res,user.id,appCookie(req.headers.cookie,authCookie))
       return lecturer(row)
     })
@@ -430,7 +439,8 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   const guestTraffic = limit(1200, 60_000, 'Too many guest requests. Try again shortly.')
   const sessionTraffic = limit(100, 60_000, 'Too many guest requests. Try again shortly.')
   guestAccess.get('/session', (_req, res) => res.json({ active: guests.authenticated(guestToken(_req.headers.cookie)) }))
-  guestAccess.post('/session', sessionTraffic, (req, res) => {
+  guestAccess.post('/session', sessionTraffic, async (req, res) => {
+    if (!(await allowNewRooms(db)).guests) throw new Problem(403,'Guest access is disabled.')
     const session = guests.open(guestToken(req.headers.cookie))
     if (session.created) setCookie(res, guestCookie, session.raw, guestSessionMs)
     res.status(session.created ? 201 : 200).json({ active: true })
@@ -448,6 +458,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     next()
   })
   guestAccess.get('/library', async (req, res) => {
+    if (!(await controlSettings(db)).guests) throw new Problem(403,'Guest access is disabled.')
     const filters = body(z.object({
       search: z.string().trim().max(100).optional(), topic: z.string().trim().max(120).optional(),
       difficulty: z.enum(guestDifficulties).optional(), page: z.coerce.number().int().min(1).max(100).default(1),
@@ -458,6 +469,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     res.json(await guests.quiz(guestToken(req.headers.cookie), body(identifiers, req.params.quiz)))
   })
   guestAccess.post('/solo', async (req, res) => {
+    if (!(await allowNewRooms(db)).guests) throw new Problem(403,'Guest access is disabled.')
     const settings = body(z.strictObject({ quiz: identifiers, mode: z.enum(practiceModes), seconds: z.number().int().optional() }), req.body)
     res.status(201).json(await guests.start(guestToken(req.headers.cookie), settings))
   })
@@ -707,6 +719,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       sessions: (await sessions(db, owner(res), group.id)),
       leaders: (await leaderboard(db, group.id)),
       difficulty: (await difficultQuestions(db, group.id)),
+      discovery:(await db.one<{visibility:string}>('SELECT visibility FROM group_discovery WHERE group_id=?',group.id))?.visibility??'private',
     })
   })
   staff.put('/groups/:id', async (req, res) => {

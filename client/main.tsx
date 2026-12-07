@@ -38,7 +38,6 @@ const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
 const SharedLeaderboard = lazy(() => import('./leaderboard-share').then((m) => ({ default: m.SharedLeaderboard })))
 const Join = lazy(() => import('./arena-entry').then((m) => ({ default: m.Join })))
 const Enrollment = lazy(() => import('./enrollment').then(m => ({ default: m.Enrollment })))
-const Organizations = lazy(() => import('./enrollment').then(m => ({ default: m.Organizations })))
 const StudentRequests = lazy(() => import('./enrollment').then(m => ({ default: m.StudentRequests })))
 const StudentLive = lazy(() => import('./enrollment').then(m => ({ default: m.StudentLive })))
 
@@ -56,7 +55,8 @@ const StudentLeaderboard = lazy(() => import('./student').then((m) => ({ default
 const StudentSettings = lazy(() => import('./student').then((m) => ({ default: m.StudentSettings })))
 const StudentRoom = lazy(() => import('./practice-room').then((m) => ({ default: m.StudentPracticeRoom })))
 const AccountEntry = lazy(() => import('./account-entry').then((m) => ({ default:m.AccountEntry })))
-const PlatformAdmin = lazy(() => import('./account-entry').then((m) => ({ default:m.PlatformAdmin })))
+const ControlCenter = lazy(() => import('./control-center').then((m) => ({ default:m.ControlCenter })))
+const PlatformNotices = lazy(() => import('./platform-notices').then((m) => ({ default:m.PlatformNotices })))
 const StudentAccounts = lazy(() => import('./student-staff').then((m) => ({ default: m.StudentAccounts })))
 const PracticePermissions = lazy(() => import('./student-staff').then((m) => ({ default: m.PracticePermissions })))
 const PracticeRooms = lazy(() => import('./student-staff').then((m) => ({ default: m.PracticeRooms })))
@@ -80,6 +80,7 @@ function App() {
           <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
         }
       >
+        <PlatformNotices />
         <Routes>
           <Route path="/leaderboard/share/:token" element={<SharedLeaderboard />} />
           <Route path="/join" element={<Join />} />
@@ -93,7 +94,8 @@ function App() {
           <Route path="/account/reset/lecturer" element={<AccountEntry />} />
           <Route path="/account/reset/student" element={<AccountEntry />} />
           <Route path="/account/change/lecturer" element={<AccountEntry />} />
-          <Route path="/platform-admin" element={<PlatformAdmin />} />
+          <Route path="/platform-admin" element={<Navigate to="/admin" replace />} />
+          <Route path="/admin/*" element={<ControlCenter />} />
           <Route path="/guest/join" element={<GuestJoinRedirect />} />
           <Route path="/play/:id" element={<Arena role="student" />} />
           <Route path="/host/:id" element={<Arena role="host" />} />
@@ -121,7 +123,6 @@ function App() {
           <Route element={<Admin />}>
             <Route path="/student-accounts" element={<StudentAccounts />} />
             <Route path="/student-requests" element={<StudentRequests />} />
-            <Route path="/organizations" element={<Organizations />} />
             <Route path="/practice-permissions" element={<PracticePermissions />} />
             <Route path="/practice-rooms" element={<PracticeRooms />} />
             <Route path="/monthly-leaderboard" element={<StaffMonthly />} />

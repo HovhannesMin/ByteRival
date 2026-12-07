@@ -1,4 +1,5 @@
 import { id, Problem, required, type DB } from './db'
+import { allowNewRooms, controlSettings } from './control-policy'
 import type { GameEngine } from './game'
 import { learnerOwner, provisionPublicPractice, publicPracticeGroup } from './learner-registration'
 import { freezeQuizVersion, publicationJoins, publishedCourse, publishedQuestions, publishedTitle } from './quiz-publication'
@@ -12,7 +13,8 @@ export function verifiedLiveStudent(db: DB, account: string) {
     AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='student' AND b.account_id=a.student_id)`, account)
 }
 export async function liveCatalog(db: DB, account: string) {
-  const quizzes = await verifiedLiveStudent(db, account) ? await db.all(
+  const settings=await controlSettings(db)
+  const quizzes = settings.studentLive && !settings.maintenance && await verifiedLiveStudent(db, account) ? await db.all(
     `SELECT q.id,v.title,p.guests ${available} ORDER BY v.title,q.id LIMIT 250`) : []
   const rooms = await db.all(`SELECT g.id,v.title,g.pin,g.phase,
     CASE WHEN sr.host_id=? THEN 1 ELSE 0 END AS host FROM games g JOIN student_live_rooms sr ON sr.game_id=g.id
@@ -23,13 +25,15 @@ export async function liveCatalog(db: DB, account: string) {
 }
 export async function createStudentLive(db: DB, games: GameEngine, account: string, quiz: string, audience: 'registered' | 'guest') {
   return db.transaction(async () => {
+    const settings=await allowNewRooms(db)
+    if (!settings.studentLive) throw new Problem(403,'Student live hosting is disabled.')
     if (!await verifiedLiveStudent(db, account)) throw new Problem(403, 'Verify your email before hosting.')
     const permission = required(await db.one<{ guests: number }>(`SELECT p.guests ${available} AND q.id=?`, quiz),
       'This quiz is unavailable for student hosting.')
     if (audience==='guest' && !permission.guests) throw new Problem(403, 'The quiz owner has restricted guest access.')
     const active = await db.one<{ count: number }>(`SELECT count(*) AS count FROM student_live_rooms sr JOIN games g ON g.id=sr.game_id
       WHERE sr.host_id=? AND g.phase NOT IN ('COMPLETED','CANCELLED','FINAL_PODIUM') AND g.updated>?`, account, Date.now()-43_200_000)
-    if ((active?.count??0)>=3) throw new Problem(409, 'Close an existing practice room first.')
+    if ((active?.count??0)>=settings.studentRooms) throw new Problem(409, 'Close an existing practice room first.')
     await provisionPublicPractice(db)
     await db.run('INSERT INTO assignments VALUES (?,?,?,?,?) ON CONFLICT(group_id,quiz_id,name) DO NOTHING',
       id(),publicPracticeGroup,quiz,'Student live practice',Date.now())

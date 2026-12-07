@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { controlSettings } from './control-policy'
 import { consumeAccountToken } from './account-tokens'
 import { hash, id, Problem, required, token, type DB } from './db'
 import { linkLearner } from './learner-registration'
@@ -7,8 +8,8 @@ export const discoveryModes = ['private', 'closed', 'open'] as const
 const discoverable = `FROM groups g JOIN courses c ON c.id=g.course_id JOIN lecturers l ON l.id=c.owner
  JOIN course_organizations co ON co.course_id=c.id JOIN organizations o ON o.id=co.organization_id
  JOIN organization_lecturers ol ON ol.organization_id=o.id AND ol.lecturer_id=c.owner
- JOIN group_discovery d ON d.group_id=g.id`
-const activeGroup = 'g.archived=0 AND c.archived=0 AND o.archived=0 AND l.demo=0'
+ JOIN group_discovery d ON d.group_id=g.id LEFT JOIN control_organization_settings os ON os.organization_id=o.id`
+const activeGroup = 'g.archived=0 AND c.archived=0 AND o.archived=0 AND l.demo=0 AND COALESCE(os.suspended,0)=0'
 const requests = `FROM student_enrollment_requests er JOIN groups g ON g.id=er.group_id
  JOIN courses c ON c.id=g.course_id LEFT JOIN course_organizations co ON co.course_id=c.id
  LEFT JOIN organizations o ON o.id=co.organization_id`
@@ -21,10 +22,11 @@ function verified(db: DB, account: string) {
     AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='student' AND b.account_id=a.student_id)`, account)
 }
 export async function enrollmentOptions(db: DB, account: string) {
-  if (!await verified(db, account)) return []
+  if (!(await controlSettings(db)).discovery || !await verified(db, account)) return []
   return db.all(`SELECT o.id AS organization_id,o.name AS organization,c.id AS course_id,c.title AS course,
-    g.id AS group_id,g.name AS group_name,d.visibility ${discoverable}
-    WHERE ${activeGroup} AND d.visibility IN ('open','closed') ORDER BY o.name,c.title,g.name,g.id LIMIT 1000`)
+    g.id AS group_id,g.name AS group_name,
+    CASE WHEN COALESCE(os.enrollment,1)=0 THEN 'closed' ELSE d.visibility END AS visibility ${discoverable}
+    WHERE ${activeGroup} AND COALESCE(os.visibility,'public')='public' AND d.visibility IN ('open','closed') ORDER BY o.name,c.title,g.name,g.id LIMIT 1000`)
 }
 export function studentRequests(db: DB, account: string) {
   return db.all(summaries+' '+requests+' WHERE er.account_id=? ORDER BY er.created DESC LIMIT 200', account)
@@ -35,9 +37,11 @@ function existingRoster(db: DB, account: string, owner: string) {
 }
 export async function requestEnrollment(db: DB, account: string, group: string) {
   return db.transaction(async () => {
+    const settings=await controlSettings(db)
+    if (!settings.discovery || !settings.enrollment || settings.maintenance) throw new Problem(403,'Enrollment is currently closed.')
     if (!await verified(db, account)) throw new Problem(403, 'Verify your email to request enrollment.')
     const target = required(await db.one<{ owner: string }>(
-      `SELECT c.owner ${discoverable} WHERE g.id=? AND ${activeGroup} AND d.visibility='open'`, group), 'Enrollment is unavailable for this group.')
+      `SELECT c.owner ${discoverable} WHERE g.id=? AND ${activeGroup} AND COALESCE(os.visibility,'public')='public' AND COALESCE(os.enrollment,1)=1 AND d.visibility='open'`, group), 'Enrollment is unavailable for this group.')
     const roster = await existingRoster(db, account, target.owner)
     if (roster && !roster.archived && await db.one('SELECT 1 FROM memberships WHERE group_id=? AND student_id=? AND archived=0', group, roster.id))
       throw new Problem(409, 'You already belong to this group.')
@@ -87,7 +91,7 @@ async function enrollmentRecord(db: DB, owner: string, student: Student, input: 
   await linkLearner(db, owner, roster, student.id)
   return roster
 }
-export async function reviewEnrollment(db: DB, owner: string, request: string, input: Review) {
+export async function reviewEnrollment(db: DB, owner: string, request: string, input: Review, override=false) {
   await db.transaction(async () => {
     const entry = required(await db.one<{ account_id: string; group_id: string; status: string }>(`
       SELECT er.account_id,er.group_id,er.status FROM student_enrollment_requests er JOIN groups g ON g.id=er.group_id
@@ -98,15 +102,15 @@ export async function reviewEnrollment(db: DB, owner: string, request: string, i
     if (input.decision === 'approve') {
       const student = await verified(db, entry.account_id)
       if (!student) throw new Problem(409, 'This student account is unavailable.')
-      required(await db.one(`SELECT g.id ${discoverable} WHERE g.id=? AND c.owner=? AND ${activeGroup} AND d.visibility='open'`, entry.group_id, owner),
+      required(await db.one(`SELECT g.id ${discoverable} WHERE g.id=? AND c.owner=? AND ${activeGroup} AND ((d.visibility='open' AND COALESCE(os.enrollment,1)=1) OR ?=1)`, entry.group_id, owner,Number(override)),
         'Enrollment is unavailable for this group.')
       const roster = await enrollmentRecord(db, owner, student, input)
       await db.run(`INSERT INTO memberships(group_id,student_id,enrolled,archived) VALUES (?,?,?,0)
         ON CONFLICT(group_id,student_id) DO UPDATE SET archived=0`, entry.group_id, roster, Date.now())
     }
     const changed = await db.run("UPDATE student_enrollment_requests SET status=?,reviewed=?,reviewed_by=?,reason=? WHERE id=? AND status='pending'",
-      status, Date.now(), owner, input.decision === 'reject' ? input.reason || null : null, request)
+      status, Date.now(), override?null:owner, input.decision === 'reject' ? input.reason || null : null, request)
     if (!changed.changes) throw new Problem(409, 'This request has already changed.')
-    await db.run('INSERT INTO audit_logs VALUES (?,?,?,?,?,?)', id(), owner, 'enrollment-' + status, request, '{}', Date.now())
+    if(!override) await db.run('INSERT INTO audit_logs VALUES (?,?,?,?,?,?)', id(), owner, 'enrollment-' + status, request, '{}', Date.now())
   })
 }

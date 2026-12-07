@@ -2,6 +2,12 @@
 
 Updated 2026-12-07.
 
+## Control Center
+
+- Isolated a singleton platform owner and added password, verified invitation, TOTP, recovery, strict sessions and sensitive-operation confirmation. Lecturer-based platform administration and organization manager authority are disabled.
+- Added organization, lecturer, user, academic, quiz, room, email, security and operational controls. Added server-side policy settings and audience-scoped announcements. Added manual student verification for mobile email clients that do not open the link.
+- See the [Armenian Control Center guide](docs/CONTROL_CENTER_HY.md).
+
 ## Student enrollment and live practice
 
 - Added independent email-verified accounts, organization-scoped group discovery, lecturer approval and explicit linking to existing academic records, plus verified student hosting of individually permitted published quizzes.

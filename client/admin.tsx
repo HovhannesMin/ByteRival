@@ -60,7 +60,6 @@ const pages = [
   { title: 'Settings', to: '/settings', icon: Settings2 },
   { title: 'Student Accounts', to: '/student-accounts', icon: GraduationCap },
   { title: 'Student Requests', to: '/student-requests', icon: GraduationCap },
-  { title: 'Organizations', to: '/organizations', icon: Users },
   { title: 'Practice Permissions', to: '/practice-permissions', icon: BookOpen },
   { title: 'Practice Rooms', to: '/practice-rooms', icon: Radio },
   { title: 'Monthly Leaderboard', to: '/monthly-leaderboard', icon: Trophy },
@@ -69,7 +68,7 @@ const pages = [
 ]
 const navigationGroups = [
   { title: 'Quizzes', paths: ['/quizzes/new', '/quizzes', '/question-bank', '/sessions', '/question-analytics'] },
-  { title: 'Student Experience', paths: ['/student-accounts', '/student-requests', '/organizations', '/practice-permissions', '/practice-rooms'] },
+  { title: 'Student Experience', paths: ['/student-accounts', '/student-requests', '/practice-permissions', '/practice-rooms'] },
   { title: 'Analytics', paths: ['/leaderboards', '/monthly-leaderboard', '/reports'] },
   { title: 'Management', paths: ['/archive', '/import-students', '/settings'] },
 ]
@@ -603,7 +602,6 @@ export function Settings() {
     <>
       <div className="universe-tools">
         <Link className="button secondary" to="/account/change/lecturer">{t('Change password')}</Link>
-        {user.platformAdmin && <Link className="button secondary" to="/platform-admin">{t('Platform administration')}</Link>}
       </div>
       <Header
         title={t('Settings')}

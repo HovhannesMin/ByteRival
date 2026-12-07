@@ -45,11 +45,11 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     const user = await studentSession(db, studentToken(req.headers.cookie))
     const preview = process.env.NODE_ENV === 'development' && process.env.DATABASE_BACKEND === 'sqlite'
       && process.env.DATABASE_PATH === studentPreviewDatabase
-    const availability = publicCapabilities()
+    const availability = await publicCapabilities(db)
     res.json({
       user: user ? publicStudent(user) : null,
       ...availability,preview,
-      independent: availability.independent || (preview && independentRegistration() && process.env.BYTERIVAL_LOCAL_EMAIL_PREVIEW==='1'),
+      independent: availability.independent || (preview && await independentRegistration(db) && process.env.BYTERIVAL_LOCAL_EMAIL_PREVIEW==='1'),
     })
   })
   const registrationLimit = limit(120, 60 * 60_000, 'Too many registration attempts.')
@@ -59,7 +59,7 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     message: { error: 'Too many registration attempts.' },
   })
   api.post('/register/email', registrationLimit, registrationPerEmail, async (req, res) => {
-    if (!independentRegistration()) throw new Problem(404, 'Independent student registration is currently closed.')
+    if (!await independentRegistration(db)) throw new Problem(404, 'Independent student registration is currently closed.')
     const input = body(z.strictObject({
       first_name: textField(60), last_name: textField(60), email, password, confirmPassword: password,
     }).refine(data => data.password === data.confirmPassword, 'Passwords do not match.'), req.body)
@@ -67,7 +67,7 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     res.sendStatus(202)
   })
   api.post('/register/email/resend', registrationLimit, registrationPerEmail, async (req, res) => {
-    if (!independentRegistration()) throw new Problem(404, 'Independent student registration is currently closed.')
+    if (!await independentRegistration(db)) throw new Problem(404, 'Independent student registration is currently closed.')
     await requestStudentRegistration(db, body(z.strictObject({ email }), req.body).email)
     res.sendStatus(202)
   })
@@ -77,7 +77,7 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     res.sendStatus(204)
   })
   api.post('/register', registrationLimit, registrationPerEmail, async (req, res) => {
-    if (!independentRegistration()) throw new Problem(404, 'Independent student registration is currently closed.')
+    if (!await independentRegistration(db)) throw new Problem(404, 'Independent student registration is currently closed.')
     const input = body(z.object({
       first_name: textField(60), last_name: textField(60), email, password, confirmPassword: password,
     }).strict().refine((data) => data.password === data.confirmPassword, 'Passwords do not match.'), req.body)
@@ -94,14 +94,14 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     },
     message: { error: 'Too many registration attempts.' },
   }), async (req, res) => {
-    if (!independentRegistration()) throw new Problem(404, 'Independent student registration is currently closed.')
+    if (!await independentRegistration(db)) throw new Problem(404, 'Independent student registration is currently closed.')
     const previous = parseCookie(req.headers.cookie ?? '')[registrationCookieName]
     const { raw, maxAge, previewCode } = await resendLearnerRegistration(db, previous)
     registrationCookie(res, raw, maxAge / 1000)
     res.set('Cache-Control', 'no-store').status(202).json({ previewCode })
   })
   api.post('/register/verify', limit(180, 60_000, 'Too many verification attempts.'), async (req, res) => {
-    if (!independentRegistration()) throw new Problem(404, 'Independent student registration is currently closed.')
+    if (!await independentRegistration(db)) throw new Problem(404, 'Independent student registration is currently closed.')
     const { code } = body(z.object({ code: z.string().regex(/^\d{8}$/) }).strict(), req.body)
     const raw = parseCookie(req.headers.cookie ?? '')[registrationCookieName]
     studentCookie(res, await verifyLearnerRegistration(db, raw, code), true)

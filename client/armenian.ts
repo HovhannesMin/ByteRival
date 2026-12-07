@@ -1,5 +1,8 @@
-// Armenian interface messages keyed by the English source text.
+import { controlArmenian } from './control-armenian'
+
+// Armenian interface messages keyed by the source text.
 export const armenian: Readonly<Record<string, string>> = {
+  ...controlArmenian,
   'Join your classroom': 'Միացիր քո դասարանին',
   'Find a group and request access from its lecturer.': 'Գտիր խումբը և միանալու հայտ ուղարկիր դասախոսին։',
   'Join a Group': 'Միանալ խմբին',

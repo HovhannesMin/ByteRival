@@ -54,6 +54,7 @@ import {
 
 type StudentCode = { id: string; display_name: string; code: string }
 type GroupPageData = {
+  discovery: 'private'|'closed'|'open'
   group: Group
   students: Student[]
   assignments: Assignment[]
@@ -872,7 +873,7 @@ export function GroupPage() {
     ) : (
       <p role="status">{t('Loading group…')}</p>
     )
-  const { group, students, assignments, sessions, leaders, difficulty } = resource.data
+  const { group, students, assignments, sessions, leaders, difficulty, discovery } = resource.data
   const course = data.courses.find((c) => c.id === group.course_id)
   const available = !group.archived && !course?.archived
   const completed = sessions.filter((s) => s.completed)
@@ -1097,6 +1098,19 @@ export function GroupPage() {
               </p>
             </div>
           </div>
+          {available && <label className="field">{t('Group discovery')}
+            <select value={discovery} onChange={async event=>{
+              try {
+                setError('')
+                await api('/groups/'+group.id+'/discovery','PUT',{visibility:event.target.value})
+                resource.refresh()
+              } catch (failure) { setError((failure as Error).message) }
+            }}>
+              <option value="private">{t('Private group')}</option>
+              <option value="closed">{t('Enrollment closed')}</option>
+              <option value="open">{t('Accept enrollment requests')}</option>
+            </select>
+          </label>}
           <div className="header-actions">
             {course && (
               <button className="button secondary" onClick={() => setModal('edit')}>
