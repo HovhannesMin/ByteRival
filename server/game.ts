@@ -42,6 +42,10 @@ type Game = {
   group_archived: number
   course_archived: number
   owner: string
+  quiz_owner: string
+  student_host: string | null
+  live_enabled: number
+  live_audience: 'registered' | 'guest' | null
   questions: string
   pin: string
   phase: Phase
@@ -90,11 +94,17 @@ const guestGrant = `EXISTS (SELECT 1 FROM guest_quiz_permissions gp JOIN quiz_ve
   WHERE gp.quiz_id=q.id AND gv.quiz_id=q.id AND gv.title=${publishedTitle} AND gv.questions=${publishedQuestions}
     AND gp.description=${publishedDescription})`
 const gameQuery = `SELECT x.*,v.title,v.questions,c.title AS course,c.owner,g.id AS group_id,g.name AS group_name,g.archived AS group_archived,c.archived AS course_archived,
+  q.owner AS quiz_owner,sr.host_id AS student_host,sr.audience AS live_audience,
+  CASE WHEN q.status='published' AND lp.version_id=x.version_id AND qc.archived=0 AND
+    v.title=${publishedTitle} AND v.questions=${publishedQuestions} AND (sr.audience='registered' OR lp.guests=1) THEN 1 ELSE 0 END AS live_enabled,
   CASE WHEN q.status='published' AND ${guestGrant} THEN 1 ELSE 0 END AS quiz_guest
   FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
-  JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id JOIN quizzes q ON q.id=a.quiz_id ${publicationJoins}`
+  JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id JOIN quizzes q ON q.id=a.quiz_id ${publicationJoins}
+  LEFT JOIN courses qc ON qc.id=${publishedCourse} LEFT JOIN student_live_rooms sr ON sr.game_id=x.id
+  LEFT JOIN student_live_permissions lp ON lp.quiz_id=q.id`
 const guestPermitted = (game: Game) => Boolean(game.guests && !game.ranked && !game.account_only &&
-  !game.group_archived && !game.course_archived && (game.answer_policy === 1 || game.quiz_guest))
+  !game.group_archived && !game.course_archived && (game.student_host
+    ? game.live_audience==='guest' && game.live_enabled : game.answer_policy === 1 || game.quiz_guest))
 const admissionMode = (game: Game) => guestPermitted(game) ? 'guest' as const
   : game.account_only || game.group_archived || game.course_archived || (game.answer_policy === 2 && !game.ranked)
     ? 'account' as const : 'nickname' as const
@@ -150,7 +160,8 @@ export class GameEngine {
   }
 
   async create(owner: string, assignment: string, ranked: boolean, guests: boolean, theme: ArenaTheme = 'cyberpunk', monitoring: MonitoringMode = 'monitoring', fullscreenMonitoring = false,
-    options: { mode?: PracticeMode; lightningSeconds?: number; accountOnly?: boolean; rankingMode?: RankingMode } = {}) {
+    options: { mode?: PracticeMode; lightningSeconds?: number; accountOnly?: boolean; rankingMode?: RankingMode;
+      studentHost?: { account: string; audience: 'registered' | 'guest' } } = {}) {
     return (await this.db.transaction(async () => {
       const quiz = required(
         (await this.db.one<{ id: string; title: string; questions: string; status: string; ranking_mode: RankingMode; official: number; guest: number }>(
@@ -159,10 +170,9 @@ export class GameEngine {
           CASE WHEN ${guestGrant} THEN 1 ELSE 0 END AS guest
         FROM assignments a JOIN quizzes q ON q.id=a.quiz_id ${publicationJoins} JOIN groups g ON g.id=a.group_id
         JOIN courses c ON c.id=g.course_id JOIN courses qc ON qc.id=${publishedCourse}
-        WHERE a.id=? AND q.owner=? AND c.owner=? AND g.archived=0 AND c.archived=0 AND qc.archived=0`,
-          assignment,
-          owner,
-          owner,
+        WHERE a.id=? AND (q.owner=? OR (?=1 AND g.id='auriqade-public-practice')) AND c.owner=?
+          AND g.archived=0 AND c.archived=0 AND qc.archived=0`,
+          assignment, owner, Number(Boolean(options.studentHost)), owner,
         )),
       )
       if (quiz.status !== 'published') throw new Problem(409, 'Publish the quiz before hosting.')
@@ -182,7 +192,7 @@ export class GameEngine {
       if (issue) throw new Problem(422, issue)
       if (options.accountOnly && guests) throw new Problem(422, 'Verified-account rooms cannot admit guests.')
       if (ranked && guests) throw new Problem(422, 'Guest access is available in practice rooms.')
-      if (guests && this.editableAnswers && !quiz.guest)
+      if (guests && this.editableAnswers && !quiz.guest && !options.studentHost)
         throw new Problem(422, 'Enable Public Guest Access on the published quiz first.')
       const now = this.clock()
       const versionId = await freezeQuizVersion(this.db, { id: quiz.id, title: quiz.title, questions: frozen }, now)
@@ -220,8 +230,10 @@ export class GameEngine {
         theme,
         monitoring,
         Number(fullscreenMonitoring && monitoring !== 'off'),
-        mode, lightningSeconds, Number(Boolean(options.accountOnly)), rankingMode, this.editableAnswers ? 2 : 1, this.editableAnswers ? 2 : 1,
+        mode, lightningSeconds, Number(Boolean(options.accountOnly)), rankingMode, this.editableAnswers || options.studentHost ? 2 : 1, this.editableAnswers ? 2 : 1,
       )
+      if (options.studentHost)
+        await this.db.run('INSERT INTO student_live_rooms VALUES (?,?,?)', gameId, options.studentHost.account, options.studentHost.audience)
       return { id: gameId, pin }
     }))
   }
@@ -238,12 +250,14 @@ export class GameEngine {
 
   async admission(pin: string) {
     const game = await this.gameByPin(pin)
+    if (game.student_host && !game.live_enabled) throw new Problem(404, 'This PIN is unavailable or the game has ended.')
     return { mode: admissionMode(game), answerPolicy: game.answer_policy }
   }
 
   private async joinMany(pin: string, requests: JoinRequest[]) {
     return this.db.transaction(async () => {
       const game = await this.gameByPin(pin)
+      if (game.student_host && !game.live_enabled) throw new Problem(404, 'This PIN is unavailable or the game has ended.')
       const mode = admissionMode(game)
       const codeHashes = [...new Set(requests.flatMap(({ input }) => input.code ? [normalizedCode(input.code)] : []))]
       const students = codeHashes.length
@@ -258,7 +272,13 @@ export class GameEngine {
         : []
       const studentsByCode = new Map(students.map((s) => [s.code_hash, s]))
       const digests = [...new Set(requests.flatMap((request) => request.accountDigest ? [request.accountDigest] : []))]
-      const signedPlayers = digests.length ? await this.db.all<{ digest: string; id: string; display_name: string; avatar: number }>(
+      type SignedPlayer = { digest: string; id: string; display_name: string; avatar: number }
+      const livePlayers = game.student_host && digests.length ? await this.db.all<SignedPlayer>(
+        `SELECT ss.digest,s.id,s.display_name,s.avatar FROM student_sessions ss JOIN student_accounts a ON a.student_id=ss.student_id
+        JOIN students s ON s.id=a.student_id WHERE a.verified_at IS NOT NULL AND s.archived=0 AND ss.expires>?
+        AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='student' AND b.account_id=s.id)
+        AND ss.digest IN (${digests.map(() => '?').join(',')})`, Date.now(), ...digests) : []
+      const signedPlayers = digests.length && !game.student_host ? await this.db.all<SignedPlayer>(
         `SELECT ss.digest,s.id,s.display_name,s.avatar FROM student_sessions ss
           JOIN students account ON account.id=ss.student_id AND account.archived=0
           JOIN memberships m ON m.group_id=? AND m.archived=0
@@ -270,10 +290,16 @@ export class GameEngine {
           AND (s.id=ss.student_id OR EXISTS (SELECT 1 FROM student_account_links l
             WHERE l.student_id=s.id AND l.account_id=ss.student_id AND l.owner=c.owner))`,
         game.group_id, game.owner, Date.now(), ...digests) : []
-      const studentsByAccount = new Map(signedPlayers.map((student) => [student.digest, student]))
+      const studentsByAccount = new Map([...signedPlayers,...livePlayers].map((student) => [student.digest, student]))
       const participants = await this.db.all<Participant>('SELECT * FROM participants WHERE game_id=?', game.id)
+      const existingLive = game.student_host ? await this.db.all<{ account_id:string;participant_id:string }>(
+        'SELECT account_id,participant_id FROM student_live_players WHERE game_id=?',game.id) : []
+      const byId = new Map(participants.map(player=>[player.id,player]))
+      const byLive = new Map(existingLive.map(row=>[row.account_id,byId.get(row.participant_id)!]))
+      const addedLive: [string,string][] = []
       const byStudent = new Map(participants.filter((p) => p.student_id).map((p) => [p.student_id, p]))
       const byToken = new Map(participants.filter((p) => !p.removed).map((p) => [p.token_hash, p]))
+      const activeCount = participants.filter((p) => !p.removed).length
       const nicknames = new Set(participants.filter((p) => !p.removed).map((p) => normalizeName(p.display_name)))
       const added = new Map<string, Participant>()
       const rotated = new Map<string, string>()
@@ -283,17 +309,20 @@ export class GameEngine {
       const changedBindings = new Map<string,string>()
       const bind = (player:string, digest:string) => { bindings.set(player,digest);changedBindings.set(player,digest) }
       const outcomes: Outcome<JoinResult>[] = []
-      for (const { input, existingToken, accountDigest, guestOnly } of requests) {
+      for (const { input, existingToken, accountDigest: requestedAccount, guestOnly } of requests) {
+        let accountDigest = requestedAccount
         try {
           if ((guestOnly && (mode !== 'guest' || accountDigest || input.code)) ||
               (!guestOnly && mode === 'account' && !accountDigest && (!input.code || game.account_only)))
             throw new Problem(403, 'This room requires an authorized student account.')
-          const isGuest = guestOnly || (game.answer_policy === 2 && mode === 'guest' && !accountDigest && !input.code)
           if (input.avatar !== undefined && !characterIsSelectable(input.avatar)) throw new Problem(422, 'Choose a character from the approved collection.')
           const student = accountDigest ? studentsByAccount.get(accountDigest)
             : input.code ? studentsByCode.get(normalizedCode(input.code)) : undefined
-          if ((accountDigest && !student) || (game.account_only && !accountDigest))
+          const fallback = mode === 'guest' && !student && !input.code && Boolean(input.nickname)
+          const isGuest = guestOnly || (game.answer_policy === 2 && mode === 'guest' && !student && !input.code)
+          if ((accountDigest && !student && !fallback) || (game.account_only && !accountDigest))
             throw new Problem(403, 'Sign in with a student account verified for this group.')
+          if (fallback) accountDigest = undefined
           const nickname = input.nickname ?? (game.guests ? input.guest : undefined)
           if (input.code && !student) throw new Problem(403, 'This access code is invalid for the room.')
           if (!student && !nickname) {
@@ -303,8 +332,8 @@ export class GameEngine {
           const priorToken = existingToken?.(game.id)
           const priorHash = priorToken ? hash(priorToken) : undefined
           const cookiePlayer = priorHash ? byToken.get(priorHash) : undefined
-          const prior = student ? byStudent.get(student.id)
-            : isGuest && cookiePlayer?.student_id ? undefined : cookiePlayer
+          const prior = student ? (game.student_host ? byLive.get(student.id) : byStudent.get(student.id))
+            : isGuest && cookiePlayer && (cookiePlayer.student_id || bindings.has(cookiePlayer.id)) ? undefined : cookiePlayer
           if (prior?.removed) throw new Problem(403, 'The lecturer removed this participant.')
           const binding = prior && bindings.get(prior.id)
           if (binding && !accountDigest) throw new Problem(403, 'Sign in with a student account verified for this group.')
@@ -314,7 +343,8 @@ export class GameEngine {
           }
           if (!prior && (game.phase !== 'LOBBY' || game.locked))
             throw new Problem(409, 'The room is no longer accepting new players.')
-          if (!student && input.nickname && !prior && nicknames.has(normalizeName(input.nickname)))
+          if (game.student_host && !prior && activeCount + added.size >= 60) throw new Problem(409, 'This practice room is full.')
+          if (!student && nickname && !prior && nicknames.has(normalizeName(nickname)))
             throw new Problem(409, 'That nickname is already in use in this room.')
           const raw = token()
           const tokenHash = hash(raw)
@@ -326,10 +356,13 @@ export class GameEngine {
             if (accountDigest) bind(prior.id,accountDigest)
           } else {
             const player: Participant = {
-              id: id(), student_id: student?.id ?? null, display_name: student?.display_name ?? nickname!,
+              id: id(), student_id: game.student_host ? null : student?.id ?? null, display_name: student?.display_name ?? nickname!,
               avatar: student?.avatar ?? input.avatar ?? selectableCharacters[randomInt(selectableCharacters.length)], token_hash: tokenHash, removed: 0, guest_workspace: Number(isGuest),
             }
-            if (student) byStudent.set(student.id, player)
+            if (student && game.student_host) {
+              byLive.set(student.id,player)
+              addedLive.push([student.id,player.id])
+            } else if (student) byStudent.set(student.id, player)
             byToken.set(tokenHash, player)
             nicknames.add(normalizeName(player.display_name))
             added.set(player.id, player)
@@ -352,6 +385,8 @@ export class GameEngine {
       }
       for (const [player, digest] of rotated)
         await this.db.run('UPDATE participants SET token_hash=? WHERE id=?', digest, player)
+      for (const [account, participant] of addedLive)
+        await this.db.run('INSERT INTO student_live_players VALUES (?,?,?)',game.id,participant,account)
       if (changedBindings.size) await this.db.run(
         'INSERT INTO participant_account_sessions(game_id,participant_id,digest) VALUES ' +
         [...changedBindings].map(() => '(?,?,?)').join(',') +
@@ -421,11 +456,14 @@ export class GameEngine {
     return changed
   }
 
-  async action(gameId: string, owner: string, action: HostAction, participant?: string) {
+  async action(gameId: string, owner: string, action: HostAction, participant?: string, studentHost = false) {
     this.answerBatch.seal(gameId)
     return (await this.db.transaction(async () => {
       const game = required((await this.game(gameId)))
-      if (game.owner !== owner) throw new Problem(404, 'Room not found.')
+      if (studentHost ? game.student_host !== owner : game.student_host || game.owner !== owner)
+        throw new Problem(404, 'Room not found.')
+      if (studentHost && !game.live_enabled && action !== 'cancel' && action !== 'finish')
+        throw new Problem(409, 'This quiz is unavailable for student hosting.')
       const active = !['COMPLETED', 'CANCELLED', 'FINAL_PODIUM'].includes(game.phase)
       if (action === 'next' && game.phase === 'FINAL_PODIUM') {
         await this.phase(gameId, 'COMPLETED')
@@ -817,8 +855,18 @@ export class GameEngine {
     const draftsById = new Map(drafts.map((draft) => [draft.participant_id, draft]))
     const saved = drafts.filter((draft) => draft.selected !== '[]').length
     const rankById = new Map(rankings.map((r) => [r.id, r]))
+    const mediaForHost = (value: string | null | undefined) =>
+      game.student_host && value?.startsWith('/media/') ? value + '?studentLive=' + game.id : value
+    const hostQuestion = q && visible && game.student_host ? publicQuestion(questionForRanking(q, game.ranking_mode), mediaForHost) : state.question
+    let hostReveal = state.reveal
+    if (game.student_host && hostReveal?.interaction?.kind === 'match') {
+      const { left, right } = hostReveal.interaction
+      const scope = (item: typeof left[number]) => ({ ...item, image: mediaForHost(item.image) })
+      const interaction = { ...hostReveal.interaction, left: left.map(scope), right: right.map(scope) }
+      hostReveal = { ...hostReveal, interaction }
+    }
     return (viewer: Player, joinOrigin?: string): GameState => {
-      if (viewer.role === 'host') return { ...state, saved, pin: game.pin, joinOrigin, guestAccess: guestPermitted(game), rankings: scores }
+      if (viewer.role === 'host') return { ...state, question: hostQuestion, reveal: hostReveal, saved, pin: game.pin, joinOrigin, guestAccess: guestPermitted(game), rankings: scores }
       const me = playersById.get(viewer.id)
       const ownAnswer = answersById.get(viewer.id)
       const ownRank = rankById.get(viewer.id)

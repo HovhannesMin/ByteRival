@@ -41,6 +41,7 @@ export function PasswordFields({ current = false }: { current?:boolean }) {
 export function AccountEntry() {
   const { t } = useTranslation()
   const page = useLocation()
+  const registration = page.pathname === '/account/verify/student-registration'
   const apply = page.pathname.endsWith('/apply')
   const resend = page.pathname === '/account/lecturer/resend'
   const forgot = page.pathname.includes('/forgot/')
@@ -57,8 +58,10 @@ export function AccountEntry() {
   const capabilities = useAccountCapabilities()
   useEffect(() => {
     const raw = new URLSearchParams(page.hash.slice(1)).get('token')
-    setToken(raw ?? '')
-    if (raw) window.history.replaceState(window.history.state,'',page.pathname+page.search)
+    const saved = window.history.state?.byteRivalVerification
+    setToken(raw ?? (saved?.path === page.pathname ? saved.token : ''))
+    if (raw) window.history.replaceState({ ...window.history.state, byteRivalVerification: { path: page.pathname, token: raw } },
+      '', page.pathname + page.search)
     setDone(false)
     setError('')
     setRecipient('')
@@ -82,7 +85,9 @@ export function AccountEntry() {
       else if (forgot) await api('/account/forgot/'+role,'POST',data)
       else if (reset) await api('/account/reset/'+role,'POST',{...data,token})
       else if (change) await api('/password','PUT',data)
+      else if (registration) await api('/student/register/email/verify','POST',{ ...data,token })
       else await api('/account/verify/'+role,'POST',{ ...data,token })
+      if (verify || reset) window.history.replaceState({ ...window.history.state, byteRivalVerification: undefined }, '', page.pathname + page.search)
       setRecipient(String(data.email ?? ''))
       setDone(true)
       event.currentTarget?.reset()
@@ -97,7 +102,7 @@ export function AccountEntry() {
   return <Frame title={title}>
     {done ? <>
       <p role="status">{t(result)}</p>
-      {verify && !lecturer ? <Link className="button primary" to="/student">{t('Open Student Portal')}</Link>
+      {verify && !lecturer ? <Link className="button primary" to={registration ? '/student/enrollment' : '/student'}>{t('Open Student Portal')}</Link>
         : <Link className="button primary" to={signIn(lecturer)}>{t('Sign in')}</Link>}
       {apply && <Link className="button secondary" to="/account/lecturer/resend">{t('Resend verification email')}</Link>}
       {(resend || forgot) && <button className="button secondary" onClick={() => setDone(false)}>{t('Start again or request a new link')}</button>}
@@ -112,7 +117,9 @@ export function AccountEntry() {
           <label>{t('Organization (optional)')}<input name="organization" autoComplete="organization" maxLength={120} /></label>
         </>}
         {(apply || resend || forgot) && <label>{t('Email address')}<input name="email" type="email" autoComplete="email" maxLength={200} defaultValue={recipient} required /></label>}
-        {(apply || reset || change || (verify && !lecturer)) && <PasswordFields current={change} />}
+        {(apply || reset || change || (verify && !lecturer && !registration)) && <PasswordFields current={change} />}
+        {registration && <label>{t('Registration password')}<input name="password" type="password"
+          autoComplete="current-password" minLength={12} maxLength={128} required /></label>}
         {verify && lecturer && <label>{t('Application password')}<input name="password" type="password"
           autoComplete="current-password" maxLength={128} required /></label>}
         {(apply || resend) && capabilities.data && !capabilities.data.lecturerApplications && <Alert>{t(capabilities.data.email ? 'Lecturer registration is currently closed.' : 'Account email is temporarily unavailable.')}</Alert>}
@@ -121,7 +128,7 @@ export function AccountEntry() {
         </button>
       </form>}
       <Alert>{t(error)}</Alert>
-      {(verify || reset) && (missing || error) && <Link className="button secondary" to={reset ? '/account/forgot/'+role : lecturer ? '/account/lecturer/resend' : '/student/activate'}>
+      {(verify || reset) && (missing || error) && <Link className="button secondary" to={reset ? '/account/forgot/'+role : lecturer ? '/account/lecturer/resend' : registration ? '/student/register' : '/student/activate'}>
         {t('Start again or request a new link')}
       </Link>}
       {apply && <Link to="/account/lecturer/resend">{t('Resend verification email')}</Link>}

@@ -40,6 +40,7 @@ export async function writePublication(db: DB, snapshot: QuizSnapshot, official:
 export type PublicationRow = {
   id: string; status: QuizStatus; course_id: string; publication_course: string; version: string | null;
   publication_title: string; publication_ranking: RankingMode; published_at: number | null; official: number; pending: number; guest: number; registered_solo: number;
+  live_guests: number | null;
 }
 export const publicationColumns = `pub.version_id AS version,pub.published AS published_at,
   ${publishedCourse} AS publication_course,${publishedTitle} AS publication_title,${publishedRanking} AS publication_ranking,COALESCE(pub.official,1) AS official,
@@ -49,7 +50,9 @@ export const publicationColumns = `pub.version_id AS version,pub.published AS pu
     WHERE gp.quiz_id=q.id AND gv.quiz_id=q.id AND gv.title=${publishedTitle} AND gv.questions=${publishedQuestions}
     AND gp.description=${publishedDescription}) THEN 1 ELSE 0 END AS guest,
   CASE WHEN EXISTS (SELECT 1 FROM public_practice_permissions pp JOIN quiz_versions rv ON rv.id=pp.version_id
-    WHERE pp.quiz_id=q.id AND rv.quiz_id=q.id AND rv.title=${publishedTitle} AND rv.questions=${publishedQuestions}) THEN 1 ELSE 0 END AS registered_solo`
+    WHERE pp.quiz_id=q.id AND rv.quiz_id=q.id AND rv.title=${publishedTitle} AND rv.questions=${publishedQuestions}) THEN 1 ELSE 0 END AS registered_solo,
+  (SELECT sp.guests FROM student_live_permissions sp JOIN quiz_versions sv ON sv.id=sp.version_id AND sv.quiz_id=q.id
+    WHERE sp.quiz_id=q.id AND sv.title=${publishedTitle} AND sv.questions=${publishedQuestions}) AS live_guests`
 export const publicationGroups = `SELECT p.quiz_id,p.group_id,p.solo,p.multiplayer FROM practice_permissions p
   JOIN quizzes q ON q.id=p.quiz_id ${publicationJoins}
   JOIN quiz_versions v ON v.id=p.version_id AND v.quiz_id=q.id
@@ -63,6 +66,7 @@ export function publicationInfo(row: PublicationRow, groups: readonly Publicatio
     rankingMode: row.publication_ranking, title: row.publication_title, version: row.version, publishedAt: row.published_at, course: row.publication_course,
     official: Boolean(row.official), pending: Boolean(row.pending), guest: Boolean(row.guest),
     registeredSolo: Boolean(row.registered_solo),
+    ...(row.live_guests==null ? {} : { studentLive: { enabled:true,guests:Boolean(row.live_guests) } }),
     groups: groups.map((group) => ({ group: group.group_id, solo: Boolean(group.solo), private: Boolean(group.multiplayer) })),
   }
 }

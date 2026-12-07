@@ -1,6 +1,14 @@
 # ByteRival progress
 
-Updated 2026-12-06.
+Updated 2026-12-07.
+
+## Student enrollment and live practice
+
+- Added independent email-verified accounts, organization-scoped group discovery, lecturer approval and explicit linking to existing academic records, plus verified student hosting of individually permitted published quizzes.
+- Fixed guest admission with stale authentication and separated practice results from academic points. Improved bilingual account emails with the original inline PNG logo and verified the template at desktop and phone widths.
+- Restored a fresh Neon backup into isolated PostgreSQL. Migration 021 preserved all 45 pre-existing tables outside the migration ledger. The recovery rehearsal also checked 46 tables, 444 constraints and 97 indexes before the migration.
+- The isolated 50-student enrollment run passed concurrent sign-in, verification, repeated approvals and three simultaneous student-hosted rooms. Existing Socket.IO load checks passed up to 60 participants locally. These measurements use local PostgreSQL and do not establish production capacity.
+- See the [Armenian user guide](docs/STUDENT_ENROLLMENT_HY.md).
 
 ## Gmail API production release
 

@@ -37,6 +37,10 @@ const ReportPage = lazy(() => import('./reports').then((m) => ({ default: m.Repo
 const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
 const SharedLeaderboard = lazy(() => import('./leaderboard-share').then((m) => ({ default: m.SharedLeaderboard })))
 const Join = lazy(() => import('./arena-entry').then((m) => ({ default: m.Join })))
+const Enrollment = lazy(() => import('./enrollment').then(m => ({ default: m.Enrollment })))
+const Organizations = lazy(() => import('./enrollment').then(m => ({ default: m.Organizations })))
+const StudentRequests = lazy(() => import('./enrollment').then(m => ({ default: m.StudentRequests })))
+const StudentLive = lazy(() => import('./enrollment').then(m => ({ default: m.StudentLive })))
 
 const GuestShell = lazy(() => import('./guest').then((m) => ({ default: m.GuestShell })))
 const GuestWorkspace = lazy(() => import('./guest').then((m) => ({ default: m.GuestWorkspace })))
@@ -83,6 +87,7 @@ function App() {
           <Route path="/account/lecturer/resend" element={<AccountEntry />} />
           <Route path="/account/verify/lecturer" element={<AccountEntry />} />
           <Route path="/account/verify/student" element={<AccountEntry />} />
+          <Route path="/account/verify/student-registration" element={<AccountEntry />} />
           <Route path="/account/forgot/lecturer" element={<AccountEntry />} />
           <Route path="/account/forgot/student" element={<AccountEntry />} />
           <Route path="/account/reset/lecturer" element={<AccountEntry />} />
@@ -92,6 +97,7 @@ function App() {
           <Route path="/guest/join" element={<GuestJoinRedirect />} />
           <Route path="/play/:id" element={<Arena role="student" />} />
           <Route path="/host/:id" element={<Arena role="host" />} />
+          <Route path="/student-host/:id" element={<Arena role="host" studentHost />} />
           <Route path="/guest" element={<GuestShell />}>
             <Route index element={<GuestWorkspace />} />
             <Route path="library" element={<GuestLibrary />} />
@@ -103,6 +109,8 @@ function App() {
             <Route path="activate" element={<StudentHome />} />
             <Route path="register" element={<StudentHome />} />
             <Route path="library" element={<StudentLibrary />} />
+            <Route path="enrollment" element={<Enrollment />} />
+            <Route path="live" element={<StudentLive />} />
             <Route path="practice" element={<StudentLibrary arena />} />
             <Route path="join" element={<StudentJoin />} />
             <Route path="room/:room" element={<StudentRoom />} />
@@ -112,6 +120,8 @@ function App() {
           </Route>
           <Route element={<Admin />}>
             <Route path="/student-accounts" element={<StudentAccounts />} />
+            <Route path="/student-requests" element={<StudentRequests />} />
+            <Route path="/organizations" element={<Organizations />} />
             <Route path="/practice-permissions" element={<PracticePermissions />} />
             <Route path="/practice-rooms" element={<PracticeRooms />} />
             <Route path="/monthly-leaderboard" element={<StaffMonthly />} />

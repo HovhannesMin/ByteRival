@@ -11,69 +11,41 @@ import { useResource, useWorkspace } from './state'
 import { Alert, Copy, Empty, Header, Modal } from './ui'
 import type { Leader } from '../shared/model'
 
-const invitationStates: Record<string,string> = {
-  none:'Not invited', pending:'Invitation pending', verifying:'Email verification pending',
-  active:'Account active', expired:'Invitation expired', revoked:'Invitation revoked',
-}
-type AccountRow = { id:string; name:string; email:string|null; archived:number; verified_account:string|null;
-  invitation_status:string; recipient:string|null }
+type AccountRow = { id:string; name:string; email:string|null; archived:number; verified_account:string|null }
 export function StudentAccounts() {
-  const { t } = useTranslation()
-  const source = useResource<AccountRow[]>('/student-accounts')
-  const [selected,setSelected] = useState<AccountRow>()
-  const [invite,setInvite] = useState<AccountRow>()
-  const [link,setLink] = useState('')
-  const [search,setSearch] = useState('')
-  const [error,setError] = useState('')
-  const [busy,setBusy] = useState(false)
-  const [selection,setSelection] = useState<string[]>([])
-  const [batch,setBatch] = useState(false)
-  const [links,setLinks] = useState<{student:string;link:string}[]>([])
-  function run(work:() => Promise<void>) {
-    if (busy) return
-    setBusy(true)
-    setError('')
-    void work().catch((failure) => setError((failure as Error).message)).finally(() => setBusy(false))
-  }
-  function updateLink(row:AccountRow, data?:object) {
-    run(async () => {
+  const {t}=useTranslation()
+  const source=useResource<AccountRow[]>('/student-accounts')
+  const [selected,setSelected]=useState<AccountRow>()
+  const [search,setSearch]=useState('')
+  const [error,setError]=useState('')
+  const [busy,setBusy]=useState(false)
+  async function updateLink(row:AccountRow,data?:object) {
+    setBusy(true);setError('')
+    try {
       await api('/student-accounts/'+row.id+'/verification',data?'PUT':'DELETE',data)
-      setSelected(undefined)
-      source.refresh()
-    })
+      setSelected(undefined);source.refresh()
+    } catch(failure) {setError((failure as Error).message)}
+    finally{setBusy(false)}
   }
-  function openInvite(row:AccountRow) { setLink(''); setError(''); setInvite(row) }
-  const visible = source.data?.filter((student) => student.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
-  const chosen = (source.data ?? []).filter((student) => selection.includes(student.id))
+  const visible=source.data?.filter(student=>student.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
   return <div className="universe-stack">
-    <Header title={t('Student Accounts')} description={t('Invite students to activate their roster account or link an existing account with their consent.')} />
-    <label>{t('Search')}<input value={search} onChange={(e) => setSearch(e.target.value)} /></label>
-    <Alert>{t((!selected && !invite && !batch && error) || source.error || '')}</Alert>
-    <button className="button secondary" type="button" disabled={!selection.length || selection.length>20}
-      onClick={() => { setError('');setLinks([]);setBatch(true) }}>{t('Create selected invitations')} ({selection.length})</button>
-    <ul className="panel universe-card universe-list">{visible?.map((student) =>
-      <li key={student.id}>
-        <div><strong>{student.name}</strong><small>{student.archived ? t('Archived') : student.verified_account ? t('Verified account') : student.email ?? t(invitationStates[student.invitation_status] ?? 'Not invited')}</small>
-          {student.verified_account && <code>{student.verified_account}</code>}
-        </div>
-        {!student.archived && !student.email && <div className="universe-tools">
-          {student.verified_account ? <button className="button secondary" disabled={busy} onClick={() => {
-            if (window.confirm(t('Remove the account link?'))) updateLink(student)
-          }}>{t('Remove verification')}</button> : <>
-            <label className="checkbox-label"><input type="checkbox" checked={selection.includes(student.id)}
-              aria-label={t('Select student {0}',student.name)}
-              onChange={(event) => setSelection(event.target.checked?[...selection,student.id]:selection.filter((id) => id!==student.id))} />{t('Select')}</label>
-            <button className="button secondary" disabled={busy} onClick={() => openInvite(student)}>
-              {t(student.recipient ? 'Manage invitation' : 'Invite student')}
-            </button>
-            <button className="button primary" disabled={busy} onClick={() => { setError('');setSelected(student) }}>{t('Link student ID')}</button>
-          </>}
-        </div>}
-      </li>)}</ul>
+    <Header title={t('Student Accounts')} description={t('Link an existing account with the student’s consent.')} />
+    <Link className="button secondary" to="/student-requests">{t('Student Requests')}</Link>
+    <label>{t('Search')}<input value={search} onChange={e=>setSearch(e.target.value)}/></label>
+    <Alert>{t((!selected&&error)||source.error||'')}</Alert>
+    <ul className="panel universe-card universe-list">{visible?.map(student=><li key={student.id}>
+      <div><strong>{student.name}</strong><small>{student.archived?t('Archived'):student.verified_account?t('Verified account'):student.email??''}</small>
+      {student.verified_account&&<code>{student.verified_account}</code>}</div>
+      {!student.archived&&!student.email&&(student.verified_account?
+        <button className="button secondary" disabled={busy} onClick={()=>{
+          if(window.confirm(t('Remove the account link?'))) void updateLink(student)
+        }}>{t('Remove verification')}</button>:
+        <button className="button primary" disabled={busy} onClick={()=>{setError('');setSelected(student)}}>{t('Link student ID')}</button>)}
+    </li>)}</ul>
     {selected && <Modal title={t('Link student ID')} close={() => setSelected(undefined)}>
       <form className="form-stack" onSubmit={(event) => {
         event.preventDefault()
-        updateLink(selected,Object.fromEntries(new FormData(event.currentTarget)))
+        void updateLink(selected,Object.fromEntries(new FormData(event.currentTarget)))
       }}>
         <strong>{selected.name}</strong>
         <label>{t('Student account ID')}<input name="accountId" required minLength={36} maxLength={36} autoComplete="off" /></label>
@@ -81,53 +53,6 @@ export function StudentAccounts() {
         <Alert>{t(error)}</Alert>
         <button className="button primary" disabled={busy}>{t('Verify student account')}</button>
       </form>
-    </Modal>}
-    {invite && <Modal title={t('Student invitation')} close={() => setInvite(undefined)}>
-      <strong>{invite.name}</strong>
-      <form className="form-stack" onSubmit={(event) => {
-        event.preventDefault()
-        const data = new FormData(event.currentTarget)
-        const submitter = (event.nativeEvent as SubmitEvent).submitter
-        run(async () => {
-          const result = await api<{link:string;sent:boolean}>('/student-accounts/'+invite.id+'/invitation','POST',
-            {email:data.get('email'),send:submitter?.getAttribute('value')==='send'})
-          setLink(result.link)
-          setInvite({...invite, recipient:String(data.get('email')), invitation_status:'pending'})
-          source.refresh()
-        })
-      }}>
-        <label>{t('Student email address')}<input name="email" type="email" defaultValue={invite.recipient ?? ''} required autoComplete="off" /></label>
-        <div className="universe-tools">
-          <button className="button primary" disabled={busy}>{t('Generate activation link')}</button>
-          <button className="button secondary" value="send" disabled={busy}>{t(invite.recipient ? 'Resend invitation' : 'Send invitation email')}</button>
-        </div>
-      </form>
-      {link && <div className="account-invite"><label>{t('Activation link')}<input readOnly value={link} /></label><Copy value={link} label={t('Copy activation link')} /></div>}
-      {invite.recipient && invite.invitation_status!=='revoked' && <button className="button secondary" disabled={busy} onClick={() => {
-        run(async () => {
-          await api('/student-accounts/'+invite.id+'/invitation','DELETE')
-          setInvite(undefined);source.refresh()
-        })
-      }}>{t('Revoke invitation')}</button>}
-      <Alert>{t(error)}</Alert>
-    </Modal>}
-    {batch && <Modal title={t('Create selected invitations')} close={() => setBatch(false)}>
-      {links.length ? <div className="account-invite">{links.map((row) => <div key={row.student}>
-        <strong>{chosen.find((student) => student.id===row.student)?.name}</strong> <Copy value={row.link} label={t('Copy activation link')} />
-      </div>)}</div> : <form className="form-stack" onSubmit={(event) => {
-        event.preventDefault()
-        const data = new FormData(event.currentTarget)
-        run(async () => {
-          setLinks(await api('/student-accounts/invitations','POST',{
-            invitations:chosen.map((row) => ({student:row.id,email:data.get(row.id)})),
-          }))
-          source.refresh()
-        })
-      }}>
-        {chosen.map((row) => <label key={row.id}>{row.name}<input name={row.id} type="email" defaultValue={row.recipient ?? ''} required /></label>)}
-        <button className="button primary" disabled={busy}>{t('Generate activation links')}</button>
-      </form>}
-      <Alert>{t(error)}</Alert>
     </Modal>}
   </div>
 }

@@ -5,6 +5,7 @@ export const publicationAccessSchema = z.strictObject({
   official: z.boolean(),
   registeredSolo: z.boolean(),
   guest: z.boolean(),
+  studentLive: z.strictObject({ enabled: z.boolean(), guests: z.boolean() }).optional(),
   groups: z.array(z.strictObject({ group: identifiers, solo: z.boolean(), private: z.boolean() }))
     .refine((groups) => new Set(groups.map((group) => group.group)).size === groups.length, 'Choose each group once.'),
 })

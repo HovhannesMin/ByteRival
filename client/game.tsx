@@ -655,12 +655,13 @@ function Lobby({
   )
 }
 
-export function Arena({ role }: { role: 'host' | 'student' }) {
+export function Arena({ role, studentHost = false }: { role: 'host' | 'student'; studentHost?: boolean }) {
   const { t } = useTranslation()
   const { id = '' } = useParams()
   const location = useLocation()
   const { state, connection, error, offset, socket } = useRoom(id, role)
   const host = role === 'host'
+  const hostHome = studentHost ? '/student/live' : '/sessions'
   const upgraded = !host && state?.integrityPolicy === 2
   const mode = host ? 'off' : state?.monitoring ?? 'off'
   const phase = state?.phase ?? ''
@@ -683,7 +684,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
   const sound = useSound(prefs, state)
   const [finalBoard, setFinalBoard] = useState(false)
   const [showFull, setShowFull] = useState(false)
-  const hostAuth = useResource<{ user: Lecturer | null }>(host ? '/auth' : '/health')
+  const hostAuth = useResource<{ user: Lecturer | null }>(host && !studentHost ? '/auth' : '/health')
   useEffect(() => {
     if (host && hostAuth.data?.user) setPrefs(hostAuth.data.user.preferences)
   }, [host, hostAuth.data])
@@ -698,7 +699,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
     setLocalError('')
     setPending(true)
     try {
-      await api(`/games/${id}/action`, 'POST', { action, participant })
+      await api(studentHost ? `/student/live/${id}/action` : `/games/${id}/action`, 'POST', { action, participant })
     } catch (error) {
       setLocalError((error as Error).message)
     } finally {
@@ -826,7 +827,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
         <div className="neural-arrival-pulse"><BrandLogo symbol /></div>
       </div>}
       <header className="arena-top">
-        <Brand to={host ? '/sessions' : '/join'} />
+        <Brand to={host ? hostHome : '/join'} />
         <div className="arena-top-right">
           <LanguageSelector />
           <ThemeControl />
@@ -913,7 +914,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
           <div className="arena-center">
             <h1>{error ? t('Room unavailable') : t('Connecting to the room')}</h1>
             {error && (
-              <Link className="button translucent" to={host ? '/sessions' : '/join'}>
+              <Link className="button translucent" to={host ? hostHome : '/join'}>
                 <ArrowLeft size={17} /> {host ? t('Live sessions') : t('Back to join')}
               </Link>
             )}
@@ -1004,7 +1005,12 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
             </section> : <Podium rankings={state.rankings ?? []} mode={state.rankingMode} />}
             {!state.pollOnly && !host && state.me && <PersonalAwards room={state.id} />}
             <div className="arena-controls">
-              {host ? (
+              {studentHost ? <>
+                <Link className="button arena-primary" to={hostHome}>{t('My Live Rooms')}</Link>
+                {!state.pollOnly && <button className="button translucent" onClick={() => setShowFull(!showFull)}>
+                  {t(showFull ? 'Hide rankings' : 'Show rankings')}
+                </button>}
+              </> : host ? (
                 <>
                   <ShareLeaderboard group={state.groupId} name={state.group} course={state.course} />
                   <Link className="button arena-primary" to={`/reports/${state.id}`}>
@@ -1048,7 +1054,7 @@ export function Arena({ role }: { role: 'host' | 'student' }) {
             <Flag size={38} />
             <h1>{t('Game ended')}</h1>
             <p>{t('This room has closed.')}</p>
-            <Link to={host ? '/sessions' : '/join'} className="button translucent">
+            <Link to={host ? hostHome : '/join'} className="button translucent">
               {t('Return')}
             </Link>
           </div>

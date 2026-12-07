@@ -66,6 +66,8 @@ export function PublishDialog({ quiz, status, publication, groups, write, close,
   const { t } = useTranslation()
   const [official, setOfficial] = useState(publication?.official ?? true)
   const [guest, setGuest] = useState(publication?.guest ?? false)
+  const [live,setLive] = useState(publication?.studentLive?.enabled ?? false)
+  const [liveGuests,setLiveGuests] = useState(publication?.studentLive?.guests ?? false)
   const [registered, setRegistered] = useState(publication?.registeredSolo ?? false)
   const [soloGroups, setSoloGroups] = useState(publication?.groups.filter((g) => g.solo).map((g) => g.group) ?? [])
   const [privateGroups, setPrivateGroups] = useState(publication?.groups.filter((g) => g.private).map((g) => g.group) ?? [])
@@ -116,7 +118,8 @@ export function PublishDialog({ quiz, status, publication, groups, write, close,
       if (publish && privateRoom && !selected.some((row) => row.private))
         throw new Error('Select an eligible group for Student Private Rooms.')
       setState('publishing')
-      setSaved(await write(publish ? { official, guest, registeredSolo: solo && registered, groups: selected } : null))
+      setSaved(await write(publish ? { official, guest, registeredSolo: solo && registered, groups: selected,
+        studentLive:{enabled:live,guests:live && liveGuests} } : null))
       setState('success')
     } catch (failure) {
       setError(uploadOrValidationMessage(failure instanceof TypeError
@@ -164,6 +167,12 @@ export function PublishDialog({ quiz, status, publication, groups, write, close,
           </Permission>
           <Permission name={labels.private} detail="Let verified group members host private practice rooms." checked={privateRoom} toggle={setPrivateRoom} icon={<Users size={20} />}>
             <div className="publication-extra">{groupChoices(privateGroups,setPrivateGroups)}</div>
+          </Permission>
+          <Permission name="Student Live Hosting" detail="Let all verified students host an unranked practice room." checked={live} toggle={setLive} icon={<Users size={20} />}>
+            <div className="publication-extra">
+              <label className="checkbox-label"><input type="checkbox" checked={liveGuests} onChange={e=>setLiveGuests(e.target.checked)} />
+                {t('Allow guests in student-hosted rooms')}</label>
+            </div>
           </Permission>
           <Permission name={labels.guest} detail="List the approved quiz in the public Guest Workspace." checked={guest} toggle={setGuest} icon={<Globe size={20} />}>
             <div className="publication-public-warning">

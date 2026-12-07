@@ -22,7 +22,7 @@ const resendCooldown = 60_000
 const validChallenge = (raw?: string): raw is string => Boolean(raw && /^[A-Za-z0-9_-]{43}$/.test(raw))
 const invalidCode = 'The code is invalid or expired. Request a new code if needed.'
 
-type Registration = { first_name: string; last_name: string; email: string; password: string }
+export type Registration = { first_name: string; last_name: string; email: string; password: string }
 const registrationCode = () => String(randomInt(100_000_000)).padStart(8, '0')
 
 async function deliverRegistrationCode(email: string, code: string, expires: number) {
@@ -91,25 +91,28 @@ export async function verifyLearnerRegistration(db: DB, raw: string | undefined,
     if (!input) return
     await db.run('DELETE FROM student_pending_registrations WHERE challenge=?', challenge)
     if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', input.email)) return null
-    await provisionPublicPractice(db)
-    const account = id()
-    const name = input.first_name + ' ' + input.last_name
-    await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)',
-      account, learnerOwner, input.first_name, input.last_name, name, randomInt(20), hash(token()), 0, Date.now())
-    const now = Date.now()
-    await db.run('INSERT INTO student_accounts(student_id,email,password,created,verified_at) VALUES (?,?,?,?,?)',
-      account, input.email, input.password, now, now)
-    return newStudentSession(db, account)
+    return createIndependentAccount(db, input)
   })
   if (!result) throw new Problem(400, invalidCode)
   return result
+}
+
+export async function createIndependentAccount(db: DB, input: Registration) {
+  await provisionPublicPractice(db)
+  const account = id()
+  const now = Date.now()
+  await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)',
+    account, learnerOwner, input.first_name, input.last_name, input.first_name + ' ' + input.last_name, randomInt(20), hash(token()), 0, now)
+  await db.run('INSERT INTO student_accounts(student_id,email,password,created,verified_at) VALUES (?,?,?,?,?)',
+    account, input.email, input.password, now, now)
+  return newStudentSession(db, account)
 }
 
 export async function linkLearner(db: DB, owner: string, student: string, account: string) {
   await db.transaction(async () => {
     required(await db.one('SELECT id FROM students WHERE id=? AND owner=? AND archived=0', student, owner), 'Active roster student unavailable.')
     required(await db.one(`SELECT a.student_id FROM student_accounts a JOIN students s ON s.id=a.student_id
-      WHERE a.student_id=? AND s.owner=? AND s.archived=0`, account, learnerOwner), 'Student account ID unavailable.')
+      WHERE a.student_id=? AND s.archived=0 AND (s.owner=? OR a.verified_at IS NOT NULL)`, account, learnerOwner), 'Student account ID unavailable.')
     const direct = await db.one('SELECT 1 FROM student_accounts WHERE student_id=?', student)
     if (direct) throw new Problem(409, 'This roster student already has a legacy account.')
     const link = await db.one<{ account_id: string }>('SELECT account_id FROM student_account_links WHERE student_id=?', student)

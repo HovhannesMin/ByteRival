@@ -1,11 +1,12 @@
-import { appendFile } from 'node:fs/promises'
+import { appendFile, readFile } from 'node:fs/promises'
 import { hash, Problem } from './db'
 import { accountEmail } from './credentials'
-import { GmailDeliveryError, gmailSender, type GmailConfig } from './gmail-email'
+import { GmailDeliveryError, gmailLogoId, gmailSender, type GmailConfig } from './gmail-email'
 
-type EmailKind = 'student-activation' | 'student-invitation' | 'lecturer-verification' | 'lecturer-approved' | 'student-reset' | 'lecturer-reset' | 'password-changed'
+type EmailKind = 'student-registration' | 'student-activation' | 'student-invitation' | 'lecturer-verification' | 'lecturer-approved' | 'student-reset' | 'lecturer-reset' | 'password-changed'
 const unavailable = 'Account email is temporarily unavailable.'
 const subject: Record<EmailKind, [string,string]> = {
+  'student-registration': ['Verify your email', 'Հաստատեք ձեր էլ․ հասցեն'],
   'student-activation': ['Verify your student email', 'Հաստատեք ուսանողական էլ․ հասցեն'],
   'student-invitation': ['Your student account invitation', 'Ուսանողական հաշվի հրավեր'],
   'lecturer-verification': ['Verify your lecturer email', 'Հաստատեք դասախոսի էլ․ հասցեն'],
@@ -68,12 +69,20 @@ export class EmailDeliveryProblem extends Problem {
   }
 }
 
-let pendingAccountEmails = 0
+const emailQueue: (() => Promise<void>)[] = []
+let activeAccountEmails = 0
+function sendQueuedEmail() {
+  if (activeAccountEmails >= 2) return
+  const next = emailQueue.shift()
+  if (!next) return
+  activeAccountEmails++
+  void next().catch(() => console.warn(JSON.stringify({ event: 'account_email_delivery_failed' })))
+    .finally(() => { activeAccountEmails--; sendQueuedEmail() })
+}
 export function queueAccountEmail(deliver: () => Promise<void>) {
-  if (pendingAccountEmails >= 32) return false
-  pendingAccountEmails++
-  void deliver().catch(() => console.warn(JSON.stringify({ event: 'account_email_delivery_failed' })))
-    .finally(() => { pendingAccountEmails-- })
+  if (emailQueue.length >= 128) return false
+  emailQueue.push(deliver)
+  sendQueuedEmail()
   return true
 }
 export function publicAccountOrigin() {
@@ -102,27 +111,61 @@ function escaped(input: string) {
 export async function sendAccountEmail(email: string, kind: EmailKind, link?: string, expires?: number) {
   const [english, armenian] = subject[kind]
   const title = 'ByteRival · ' + english + ' / ' + armenian
-  const action = 'Open ByteRival / Բացել ByteRival-ը'
-  const security = 'If you did not request this or do not recognize the change, contact your ByteRival administrator. / Եթե դուք չեք կատարել հարցումը կամ փոփոխությունը, դիմեք ByteRival-ի ադմինիստրատորին։'
-  const validity = expires ? 'Link valid until / Հղումը վավեր է մինչև ' + new Date(expires).toISOString() : ''
-  const text = [title, link && action + ': ' + link, validity, security].filter(Boolean).join('\n\n')
-  await send(email, title, text, markup(english + ' / ' + armenian, security, link, validity), { kind, link, expires })
+  const verification = kind === 'student-registration' || kind === 'student-activation' || kind === 'lecturer-verification'
+  const action = verification ? ['Verify Email Address', 'Հաստատել էլ․ հասցեն'] as const
+    : kind === 'student-reset' || kind === 'lecturer-reset' ? ['Reset password', 'Վերականգնել գաղտնաբառը'] as const
+    : ['Open ByteRival', 'Բացել ByteRival-ը'] as const
+  const message = verification
+    ? ['Confirm your email address to finish setting up your ByteRival account.', 'ByteRival-ի հաշվի կարգավորումն ավարտելու համար հաստատեք ձեր էլ․ հասցեն։'] as const
+    : undefined
+  const validity = expires ? 'Valid until / Վավեր է մինչև ' + emailDate.format(expires) : ''
+  const text = [title, message?.join('\n'), link && action.join(' / ') + ': ' + link, validity && validity + ' (UTC+4)', securityNote.join('\n')]
+    .filter(Boolean).join('\n\n')
+  await send(email, title, text, (logo) => markup({ heading: [english, armenian], message, link, validity, action, logo }),
+    { kind, link, expires })
 }
-function markup(title: string, text: string, link?: string, validity?: string) {
-  return '<div style="background:#f3f0fc;padding:20px"><div style="max-width:560px;margin:auto;background:#fff;padding:24px;border-radius:14px;color:#1d193b;font:16px/1.6 system-ui,sans-serif">'
-    + '<img width="40" height="40" alt="" src="' + escaped(publicAccountOrigin()) + '/brand/byterival-icon-192.png" />'
-    + '<strong style="color:#5343a4"> ByteRival</strong><h1 style="font-size:23px">' + escaped(title) + '</h1>'
-    + (link ? '<p><a style="display:inline-block;padding:10px 16px;background:#5142a1;color:white;border-radius:8px" href="' + escaped(link) + '">Open ByteRival / Բացել ByteRival-ը</a></p>' : '')
-    + (validity ? '<p>' + escaped(validity) + '</p>' : '') + '<p>' + escaped(text) + '</p></div></div>'
+const emailDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Yerevan', dateStyle: 'medium', timeStyle: 'short' })
+const securityNote = [
+  'If you did not request this or do not recognize the change, contact your ByteRival administrator.',
+  'Եթե դուք չեք կատարել հարցումը կամ փոփոխությունը, դիմեք ByteRival-ի ադմինիստրատորին։',
+] as const
+const emailLogoPath = 'brand/byterival-email-logo.png'
+const logoUrl = () => publicAccountOrigin() + '/' + emailLogoPath
+type Bilingual = readonly [english: string, armenian: string]
+function markup({ heading, message, link, validity, action, logo }: {
+  heading: Bilingual; message?: Bilingual; link?: string; validity?: string; action?: Bilingual; logo: string
+}) {
+  const url = link && escaped(link)
+  return `<div style="margin:0;background:#efedfa;padding:20px 12px;color:#1d193b;font:16px/1.6 Arial,sans-serif">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background-color:#fff;border:1px solid #ded9f3;border-radius:20px;overflow:hidden">
+      <tr><td bgcolor="#17162e" style="padding:24px 28px;background-color:#17162e;background-image:linear-gradient(110deg,#17162e,#2d2855);border-bottom:3px solid #75e9c7">
+        <img src="${escaped(logo)}" alt="ByteRival" width="192" height="63" style="display:block;width:192px;max-width:100%;height:auto;color:#f4f0ff;font:bold 26px Arial,sans-serif;border:0">
+      </td></tr>
+      <tr><td style="padding:26px 28px 30px">
+        <h1 style="font-size:28px;line-height:1.23;letter-spacing:-.02em;margin:0 0 6px;color:#1d193b">${escaped(heading[0])}</h1>
+        <p lang="hy" style="font-size:17px;font-weight:bold;color:#5142a1;margin:0 0 18px">${escaped(heading[1])}</p>
+        ${message ? `<p style="margin:0 0 18px">${escaped(message[0])}<br><span lang="hy">${escaped(message[1])}</span></p>` : ''}
+        ${url && action ? `<p style="margin:0 0 16px">
+          <a href="${url}" style="display:inline-block;background-color:#5142a1;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-size:16px;font-weight:bold;line-height:1.4">
+            ${escaped(action[0])}<br><span lang="hy" style="font-size:14px">${escaped(action[1])}</span>
+          </a></p>
+          <p style="margin:0 0 12px;font-size:14px"><a href="${url}" style="color:#5142a1">Open the link directly / Բացել հղումը</a></p>` : ''}
+        ${validity ? `<p style="color:#4c4765;font-size:14px;margin:0 0 18px">${escaped(validity)} (UTC+4)</p>` : ''}
+        <p style="margin:0;padding-top:16px;border-top:1px solid #e5e0f4;color:#4c4765;font-size:13px">${escaped(securityNote[0])}
+          <br><span lang="hy">${escaped(securityNote[1])}</span></p>
+      </td></tr>
+    </table></div>`
 }
 export async function sendRegistrationCode(email: string, code: string, expires: number) {
   const title = 'Your ByteRival verification code / ByteRival-ի հաստատման կոդը'
-  const validity = 'Code valid until / Կոդը վավեր է մինչև ' + new Date(expires).toISOString()
-  const instruction = 'Enter this code in ByteRival / Մուտքագրեք այս կոդը ByteRival-ում։ ' + code
-  await send(email, title, instruction + '\n\n' + validity, markup(title, instruction, undefined, validity),
+  const validity = 'Valid until / Վավեր է մինչև ' + emailDate.format(expires)
+  const instruction = ['Enter this code in ByteRival: ' + code, 'Մուտքագրեք այս կոդը ByteRival-ում։ ' + code] as const
+  await send(email, title, instruction.join('\n') + '\n\n' + validity + ' (UTC+4)',
+    (logo) => markup({ heading:['Your verification code', 'Ձեր հաստատման կոդը'], message:instruction, validity, logo }),
     { kind:'registration-code', code, expires })
 }
-async function send(email: string, subject: string, text: string, html: string, fixture: object) {
+let gmailLogo: Promise<Buffer | undefined> | undefined
+async function send(email: string, subject: string, text: string, renderHtml: (logo: string) => string, fixture: object) {
   const local = outbox()
   if (local) {
     await appendFile(local, JSON.stringify({ email, ...fixture }) + '\n', { mode: 0o600 })
@@ -131,7 +174,10 @@ async function send(email: string, subject: string, text: string, html: string, 
   const config = providerConfig()
   if (!config) throw new Problem(503, unavailable)
   if (config.provider === 'gmail_api') {
-    try { await configuredGmail(config.config)({ to: email, subject, text, html }) }
+    gmailLogo ??= readFile('public/' + emailLogoPath).catch(() => undefined)
+    const logo = await gmailLogo
+    const html = renderHtml(logo ? 'cid:' + gmailLogoId : logoUrl())
+    try { await configuredGmail(config.config)({ to: email, subject, text, html, logo }) }
     catch (error) {
       const reason = error instanceof GmailDeliveryError ? error.reason : 'rejected'
       console.warn(JSON.stringify({ event: 'gmail_send_failed', reason }))
@@ -140,6 +186,7 @@ async function send(email: string, subject: string, text: string, html: string, 
     return
   }
   const brevo = config.provider === 'brevo'
+  const html = renderHtml(logoUrl())
   try {
     const response = await fetch(brevo ? 'https://api.brevo.com/v3/smtp/email' : 'https://api.resend.com/emails', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),

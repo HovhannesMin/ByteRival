@@ -11,7 +11,8 @@ import { answerInput, type AnswerReceipt } from '../shared/answer-policy'
 import { GameEngine } from './game'
 import { Practice } from './practice'
 import { GuestPractice } from './guest-practice'
-import { requireStudentSession, studentToken } from './student-auth'
+import { requireStudentSession, studentSession, studentToken } from './student-auth'
+import { verifiedLiveStudent } from './student-live'
 import { body, buildApi, media, playerToken, signedIn } from './http'
 import { clientIntegrityKinds, integrityV2Kinds, type IntegrityAck } from '../shared/integrity'
 import { integrityRecorder, type MonitorPulse } from './integrity'
@@ -92,10 +93,20 @@ const io = new Server(server, {
 })
 const errorMessage = (error: unknown) =>
   error instanceof Problem ? error.message : 'The room is temporarily unavailable.'
-const identity = async (cookie: string | undefined, room: string, role: 'host' | 'student') => {
+const roomOwner = async (cookie: string | undefined, game: NonNullable<Awaited<ReturnType<GameEngine['game']>>>) => {
+  if (game.student_host) {
+    const student = await studentSession(db, studentToken(cookie))
+    return student?.id === game.student_host && await verifiedLiveStudent(db, student.id) ? student.id : undefined
+  }
+  const lecturer = await signedIn(db,cookie)
+  return lecturer?.id === game.owner ? lecturer.id : undefined
+}
+const identity = async (cookie: string | undefined, room: string, role: 'host' | 'student', integrityView: boolean) => {
   if (role === 'host') {
-    const user = (await signedIn(db, cookie))
-    return user && (await games.game(room))?.owner === user.id ? { id: user.id, role } : undefined
+    const game = await games.game(room)
+    if (!game || integrityView && game.student_host) return
+    const id = await roomOwner(cookie,game)
+    return id ? { id, role } : undefined
   }
   const raw = playerToken(guests, cookie, room)
   const player = raw && await games.socketPlayer(room, raw)
@@ -159,7 +170,7 @@ function broadcast(room: string) {
       }
       const snapshot = await games.snapshot(game)
       const playersByToken = new Map(snapshot.players.filter((player) => player.login_allowed).map((player) => [player.token_hash, player.id]))
-      const hostLogins = new Map<string | undefined, Awaited<ReturnType<typeof signedIn>>>()
+      const hostLogins = new Map<string | undefined, string | undefined>()
       const active = []
       for (const id of [...(connections.get(room) ?? [])]) {
         const socket = io.sockets.sockets.get(id)
@@ -168,9 +179,10 @@ function broadcast(room: string) {
         const raw = playerToken(guests, cookie, room)
         const player = raw ? playersByToken.get(hash(raw)) : undefined
         if (socket.data.role === 'host' && !hostLogins.has(cookie))
-          hostLogins.set(cookie, await signedIn(db, cookie))
+          hostLogins.set(cookie, await roomOwner(cookie, game))
+        const hostId=hostLogins.get(cookie)
         const viewer = socket.data.role === 'host'
-          ? hostLogins.get(cookie)?.id === game.owner ? { id: game.owner, role: 'host' as const } : undefined
+          ? hostId ? { id: hostId, role: 'host' as const } : undefined
           : player ? { id: player, role: 'student' as const } : undefined
         if (!viewer) {
           socket.emit('room:error', 'Your room connection ended. Join again to continue.')
@@ -208,7 +220,7 @@ const authSchema = z.strictObject({ room: gameIdSchema, role: z.enum(['host', 's
 io.use(async (socket, next) => {
   try {
     const auth = body(authSchema, socket.handshake.auth)
-    const viewer = await identity(socket.handshake.headers.cookie, auth.room, auth.role)
+    const viewer = await identity(socket.handshake.headers.cookie, auth.room, auth.role, auth.integrityView === true)
     if (!viewer)
       throw new Problem(403, 'This room connection is unauthorized.')
     socket.data.room = auth.room

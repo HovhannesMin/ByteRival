@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { accountEmail } from './credentials'
 
 export type GmailConfig = { from: string; reply?: string; clientId: string; clientSecret: string; refreshToken: string }
-export type GmailMessage = { to: string; subject: string; text: string; html: string }
+export const gmailLogoId = 'logo@byterival.email'
+export type GmailMessage = { to: string; subject: string; text: string; html: string; logo?: Buffer }
 type Failure = 'oauth_revoked' | 'oauth_unavailable' | 'api_disabled' | 'quota' | 'rejected' | 'unconfirmed' | 'busy'
 
 export class GmailDeliveryError extends Error {
@@ -50,9 +51,17 @@ export function encodeGmailMessage(config: Pick<GmailConfig, 'from' | 'reply'>, 
     'Content-Type: multipart/alternative; boundary="' + boundary + '"',
     '',
   ]
-  for (const [type, body] of [['plain', message.text], ['html', message.html]]) {
-    lines.push('--' + boundary, 'Content-Type: text/' + type + '; charset=UTF-8',
-      'Content-Transfer-Encoding: base64', '', encodeBody(body))
+  lines.push('--' + boundary, 'Content-Type: text/plain; charset=UTF-8',
+    'Content-Transfer-Encoding: base64', '', encodeBody(message.text), '--' + boundary)
+  if (message.logo) {
+    const related = 'byterival-logo-' + randomUUID()
+    lines.push('Content-Type: multipart/related; type="text/html"; boundary="' + related + '"', '', '--' + related)
+    lines.push('Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', encodeBody(message.html))
+    lines.push('--' + related, 'Content-Type: image/png', 'Content-ID: <' + gmailLogoId + '>',
+      'Content-Disposition: inline', 'Content-Transfer-Encoding: base64', '',
+      ...(message.logo.toString('base64').match(/.{1,76}/g) ?? []), '--' + related + '--')
+  } else {
+    lines.push('Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', encodeBody(message.html))
   }
   lines.push('--' + boundary + '--', '')
   return Buffer.from(lines.join(crlf)).toString('base64url')

@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { accountLink, emailReady, sendAccountEmail } from '../server/account-email'
+import { gmailLogoId } from '../server/gmail-email'
 import { matchesPassword } from '../server/credentials'
 import { openDatabase, passwordHash } from '../server/db'
 import { applyLecturer, resendLecturerVerification, verifyLecturerEmail } from '../server/account-lifecycle'
 import { beginLearnerRegistration, resendLearnerRegistration, verifyLearnerRegistration } from '../server/learner-registration'
 import { studentLogin } from '../server/student-auth'
+import { requestStudentRegistration, verifyStudentLink } from '../server/student-registration-links'
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 function setup(provider?: string) {
@@ -40,6 +42,32 @@ async function isolatedAccounts(run: (db: Awaited<ReturnType<typeof openDatabase
 type FixtureMail = { email: string; kind: string; code?: string; link?: string }
 
 describe('account requests and resends', () => {
+  it('expires registration links and atomically verifies a replacement only once', async () => {
+    await isolatedAccounts(async (db, messages) => {
+      const input = { first_name: 'Test', last_name: 'Learner', email: 'link@example.invalid', password: 'Fictional valid password 42' }
+      const token = (link: string) => new URLSearchParams(new URL(link).hash.slice(1)).get('token')!
+      const received = async (count: number) => vi.waitFor(async () => {
+        const mail = await messages()
+        expect(mail).toHaveLength(count)
+        return token(mail[count - 1].link!)
+      })
+      await requestStudentRegistration(db, input.email, input)
+      const first = await received(1)
+      await requestStudentRegistration(db, input.email)
+      expect(await messages()).toHaveLength(1)
+      await db.run('UPDATE student_registration_links SET created=?,expires=? WHERE email=?',1,2,input.email)
+      await expect(verifyStudentLink(db,first,input.password)).rejects.toMatchObject({status:400})
+      await requestStudentRegistration(db,input.email,input)
+      const second = await received(2)
+      await expect(verifyStudentLink(db,second,'wrong password')).rejects.toMatchObject({status:400})
+      const outcomes = await Promise.allSettled(Array.from({length:4}, () => verifyStudentLink(db,second,input.password)))
+      expect(outcomes.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+      expect(await db.one('SELECT count(*) AS count FROM student_accounts')).toMatchObject({count:1})
+      expect(await db.one('SELECT count(*) AS count FROM student_registration_links')).toMatchObject({count:0})
+      await expect(verifyStudentLink(db,second,input.password)).rejects.toMatchObject({status:400})
+      expect(await studentLogin(db,input.email,input.password)).toHaveLength(43)
+    })
+  })
   it('resends an independent student code only to its bound address and keeps existing logins working', async () => {
     await isolatedAccounts(async (db, messages) => {
       const input = { first_name: 'Test', last_name: 'Student', email: 'student@example.invalid', password: 'Fictional valid password 42' }
@@ -120,9 +148,34 @@ describe('account email configuration', () => {
     const [url,options] = send.mock.calls[0]
     expect(String(url)).toMatch(provider==='brevo' ? /api\.brevo\.com/ : /api\.resend\.com/)
     const payload = JSON.parse(String(options?.body))
-    expect((payload.htmlContent || payload.html)).toContain('/brand/byterival-icon-192.png')
+    expect((payload.htmlContent || payload.html)).toContain('/brand/byterival-email-logo.png')
     expect((payload.textContent || payload.text)).toContain(link)
     expect(options?.redirect).toBe('error')
+  })
+  it('embeds the original logo and preserves the verification link in HTML and plain text', async () => {
+    setup()
+    for (const [name, value] of Object.entries({ EMAIL_PROVIDER: 'gmail_api', GMAIL_USER: 'fixture@gmail.com',
+      GOOGLE_CLIENT_ID: 'fixture-client', GOOGLE_CLIENT_SECRET: 'fixture-secret', GOOGLE_REFRESH_TOKEN: 'fixture-refresh' }))
+      vi.stubEnv(name, value)
+    const send = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ access_token:'fixture-access',expires_in:3600 }))
+      .mockResolvedValueOnce(Response.json({ id:'fixture-delivery' }))
+    vi.stubGlobal('fetch',send)
+    const link = accountLink('/account/verify/student-registration','fixture-link-token')
+    await sendAccountEmail('student@example.invalid','student-registration',link,Date.now()+60000)
+    const mime = Buffer.from(JSON.parse(String(send.mock.calls[1][1]?.body)).raw,'base64url').toString()
+    expect(mime).toContain('multipart/related; type="text/html"')
+    expect(mime).toContain('Content-ID: <' + gmailLogoId + '>')
+    const body = (type: string) => {
+      const part = mime.split('Content-Type: ' + type)[1]
+      const encoded = part.split('\r\n\r\n')[1].split('\r\n--')[0]
+      return Buffer.from(encoded, 'base64')
+    }
+    const html = body('text/html; charset=UTF-8').toString()
+    expect(html).toContain('src="cid:' + gmailLogoId + '" alt="ByteRival"')
+    expect(html).toContain('href="' + link + '"')
+    expect(html).toContain('Verify Email Address')
+    expect(body('text/plain; charset=UTF-8').toString()).toContain(link)
+    expect(body('image/png')).toEqual(await readFile('public/brand/byterival-email-logo.png'))
   })
   it('fails closed on provider rejection and an invalid public origin', async () => {
     setup('brevo')

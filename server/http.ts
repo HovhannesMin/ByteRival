@@ -39,7 +39,7 @@ import {
   questionAssets,
   shortColor,
   textField,
-  type Lecturer, type QuizInput, type QuizStatus,
+  type Lecturer, type Question, type QuizInput, type QuizStatus,
 } from '../shared/model'
 import { learnerOwner } from './learner-registration'
 import { accuracyRatio, defaultRankingMode, leaderboardMetrics, rankingModes, type LeaderboardMetric } from '../shared/ranking'
@@ -47,6 +47,7 @@ import { practiceModes } from '../shared/practice'
 import { activeGamePlayer, type GameEngine } from './game'
 import { Practice, setPublicPracticePermission } from './practice'
 import { studentRouter } from './student-routes'
+import { setStudentLivePermission } from './student-live'
 import { studentSession, studentToken } from './student-auth'
 import { currentMonth, monthPeriod } from './student-portal'
 import { planImport } from './student-management'
@@ -394,7 +395,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     next()
   })
   api.use(express.json({ limit: '4mb' }))
-  api.use('/student', studentRouter(db, practice, practiceNotify))
+  api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))
   api.use('/account', accountRoutes(db))
   api.use('/platform', platformRoutes(db, (header) => signedIn(db, header)))
   api.get('/health', async (_req, res) => {
@@ -503,8 +504,10 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     )
     if (input.code && !groupCode.test(input.code.replace(/[\s-]/g, '').toUpperCase()))
       throw new Problem(403, 'This access code is invalid for the room.')
-    const account = input.useAccount ? await studentSession(db, studentToken(req.headers.cookie)) : undefined
-    if (input.useAccount && !account) throw new Problem(401, 'Sign in to your student account.')
+    const account = input.useAccount && !input.guestMode ? await studentSession(db, studentToken(req.headers.cookie)) : undefined
+    if (input.useAccount && !input.guestMode && !account &&
+      (!input.nickname || (await games.admission(input.pin)).mode !== 'guest'))
+      throw new Problem(401, 'Sign in to your student account.')
     const cookie = req.headers.cookie
     const currentGuest = guestToken(cookie)
     if (!account && !input.code && (input.guestMode || guests.authenticated(currentGuest))) {
@@ -1037,6 +1040,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
             quizId, group.group, version, Number(group.solo), Number(group.private))
           await setPublicPracticePermission(db, staffId, quizId, access.registeredSolo)
           await setGuestPermission(db, staffId, quizId, access.guest)
+          if (access.studentLive) await setStudentLivePermission(db, staffId, quizId, access.studentLive.enabled, access.studentLive.guests)
         }
       }
       const quiz = await getQuiz(db, staffId, quizId)
@@ -1306,12 +1310,21 @@ export async function media(db: DB, games: GameEngine, req: Request, res: Respon
       if (!raw) continue
       if (!gameIdSchema.safeParse(gameId).success || !(await games.player(gameId, raw))) continue
       const game = (await games.game(gameId))
-      if (!game || game.owner !== media.owner || game.phase === 'CANCELLED') continue
+      if (!game || game.quiz_owner !== media.owner || game.phase === 'CANCELLED') continue
       const questions = quizSchema.shape.questions.parse(JSON.parse(game.questions))
       allowed = questions
         .slice(0, game.phase === 'QUESTION_INTRO' ? game.question_index : game.question_index + 1)
         .some((q) => questionAssets(q).includes(reference))
       if (allowed) break
+    }
+    if (!allowed && typeof req.query.studentLive === 'string' && gameIdSchema.safeParse(req.query.studentLive).success) {
+      const user = await studentSession(db, studentToken(req.headers.cookie))
+      const game = user && await games.game(req.query.studentLive)
+      if (game?.student_host === user?.id && game?.quiz_owner === media.owner && game.live_enabled && game.phase !== 'CANCELLED') {
+        const questions = JSON.parse(game.questions) as Question[]
+        const reached = ['LOBBY','QUESTION_INTRO'].includes(game.phase) ? game.question_index : game.question_index + 1
+        allowed = questions.slice(0, reached).some(question => questionAssets(question).includes(reference))
+      }
     }
     if (!allowed && typeof req.query.practice === 'string' && gameIdSchema.safeParse(req.query.practice).success) {
       const student = await studentSession(db, studentToken(req.headers.cookie))

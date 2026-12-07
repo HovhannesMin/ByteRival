@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto'
 import type { PublicQuestion, Question } from '../shared/model'
 
-export function publicQuestion(q: Question): PublicQuestion {
+export function publicQuestion(q: Question, media = (value: string | null | undefined) => value): PublicQuestion {
   const { id, text, type, seconds, points, mode, shuffle, code, language, image, imageAlt, caption, answers, interaction } = q
   const items = (rows: { id: string; text: string; image?: string | null; imageAlt?: string }[]) =>
-    rows.map(({ id, text, image, imageAlt }) => ({ id, text, image, imageAlt })).sort((a, b) => a.id.localeCompare(b.id))
+    rows.map(({ id, text, image, imageAlt }) => ({ id, text, image: media(image), imageAlt })).sort((a, b) => a.id.localeCompare(b.id))
   return {
-    id, text, type, seconds, points, mode, shuffle, code, language, image, imageAlt, caption,
+    id, text, type, seconds, points, mode, shuffle, code, language, image: media(image), imageAlt, caption,
     answers: answers.map(({ id, text, code, image, imageAlt, caption }, canonicalIndex) =>
-      ({ id, text, code, image, imageAlt, caption, canonicalIndex })),
+      ({ id, text, code, image: media(image), imageAlt, caption, canonicalIndex })),
     interaction: interaction?.kind === 'puzzle' ? { kind: 'puzzle', items: items(interaction.items) }
       : interaction?.kind === 'match' ? { kind: 'match', left: items(interaction.left), right: items(interaction.right) }
       : interaction?.kind === 'typed' ? { kind: 'typed' } : undefined,

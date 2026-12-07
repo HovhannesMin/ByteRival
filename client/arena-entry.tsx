@@ -71,6 +71,7 @@ export function Join() {
   const [invalid, setInvalid] = useState<'pin' | 'nickname'>()
   const [busy, setBusy] = useState(false)
   const [avatar, setAvatar] = useState<number>()
+  const [nickname, setNickname] = useState('')
   const pending = useRef(false)
   const scene = useRef<HTMLElement>(null)
   const sceneId = useId()
@@ -81,8 +82,8 @@ export function Join() {
   const [joinAs, setJoinAs] = useState<'guest' | 'account'>()
   const [access, setAccess] = useState<{ pin: string; mode: 'guest' | 'account' | 'nickname'; answerPolicy: 1 | 2 }>()
   const admission = access?.pin === pin ? access : undefined
-  const requiresAccount = admission?.answerPolicy === 2 && admission.mode === 'account'
-  const verified = (requiresAccount || joinAs === 'account' || (joinAs !== 'guest' && !guestLink && admission?.mode !== 'guest'))
+  const requiresAccount = admission?.mode === 'account'
+  const verified = (requiresAccount || joinAs === 'account' || (admission?.mode === 'nickname' && joinAs !== 'guest' && !guestLink))
     ? account.data?.user : undefined
   const resume = lastRoom()
   useEffect(() => {
@@ -105,8 +106,7 @@ export function Join() {
     event.preventDefault()
     if (pending.current) return
     const form = event.currentTarget
-    const fields = new FormData(form)
-    const nickname = String(fields.get('nickname') ?? '').trim()
+    const name = nickname.trim()
     clearError()
     if (pin.length !== pinLength) {
       setInvalid('pin')
@@ -115,7 +115,7 @@ export function Join() {
       if (field instanceof HTMLElement) field.focus()
       return
     }
-    if (!verified && !nickname) {
+    if (!verified && !name) {
       setInvalid('nickname')
       setError('Choose a nickname to join.')
       const field = form.elements.namedItem('nickname')
@@ -128,7 +128,7 @@ export function Join() {
     try {
       const guestMode = !verified && (guestLink || admission?.mode === 'guest')
       const result = await api<{ id: string }>('/join', 'POST', {
-        pin, nickname: verified ? undefined : nickname, useAccount: Boolean(verified), avatar: verified ? undefined : avatar, guestMode,
+        pin, nickname: name || undefined, useAccount: Boolean(verified), avatar, guestMode,
       })
       try { localStorage.setItem('qa.lastRoom', result.id) } catch { /* Admission already succeeded. */ }
       navigate('/play/' + result.id, { state: { arenaAdmission: result.id } })
@@ -186,11 +186,12 @@ export function Join() {
                 <UserRound size={19} aria-hidden="true" />
                 <input id={nicknameId} name="nickname" required maxLength={40} autoComplete="nickname"
                   aria-invalid={invalid === 'nickname' || undefined} aria-describedby={invalid === 'nickname' ? errorId : undefined}
-                  onChange={() => { if (error) clearError() }} placeholder={t('Enter your nickname')} />
+                  value={nickname} onChange={event => {setNickname(event.target.value); if (error) clearError() }} placeholder={t('Enter your nickname')} />
               </div>
             </div>
             <ArenaCharacterPicker value={avatar} onChange={setAvatar} />
           </>}
+          {admission?.mode === 'guest' && !verified && <p role="status">{t('No account required. Join using your nickname.')}</p>}
           {account.data?.user && admission?.mode !== 'account' && <button type="button" className="neural-account-switch text-button"
             onClick={() => { setJoinAs(verified ? 'guest' : 'account'); clearError() }}>
             {t(verified ? admission?.mode === 'guest' ? 'Continue as Guest' : 'Join with a nickname' : 'Use my student account')}
@@ -207,7 +208,7 @@ export function Join() {
 
         <div className="neural-alternatives">
           <AccessLink to={studentPath} title="Student Account" description="Courses, practice and results." icon={GraduationCap} />
-          <GuestEntryButton description="No account needed. Explore and play." />
+          {pin.length !== pinLength && <GuestEntryButton description="No account needed. Explore and play." />}
         </div>
         {resume && <Link className="neural-resume" to={'/play/' + resume}>{t('Resume your last game')}</Link>}
       </section>

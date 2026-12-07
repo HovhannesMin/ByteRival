@@ -1,0 +1,12 @@
+.enrollment-hero { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1.25rem; padding:clamp(1.2rem,4vw,2.5rem); background: radial-gradient(ellipse at 88% 0%, color-mix(in srgb, #8384e9 25%, transparent), transparent 75%); }
+.enrollment-hero h1 { margin:.4rem 0; }
+.enrollment-hero p { max-width:55ch; }
+.enrollment-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; align-items:start; }
+.enrollment h2 svg,.enrollment .guest-eyebrow svg { vertical-align:middle; }
+.enrollment-toolbar { display:flex; flex-wrap:wrap; align-items:end; gap:1rem; }
+.enrollment-review { flex-wrap:wrap; }
+.enrollment-review-form { width:100%; flex-basis:100%; padding-block:.9rem; }
+.enrollment-status { display:inline-block; padding:.2rem .65rem; margin-inline-end:.4rem; border-radius:1rem; background:#8e79d62b; white-space:nowrap; }
+.enrollment-status[data-status="approved"] { background:#2aa98c2e; }
+.enrollment-status[data-status="rejected"] { background:#d86c8e26; }
+@media (max-width:720px) { .enrollment-columns { grid-template-columns:1fr; } }

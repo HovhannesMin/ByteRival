@@ -21,7 +21,7 @@ const dependencies: Record<RecordType, [string, string, string][]> = {
   groups: [
     ['Group memberships', 'memberships', 'group_id=?'], ['Assignments', 'assignments', 'group_id=?'],
     ['Shared leaderboard', 'leaderboard_shares', 'group_id=?'], ['Practice permissions', 'practice_permissions', 'group_id=?'],
-    ['Practice sessions', 'practice_rooms', 'group_id=?'],
+    ['Practice sessions', 'practice_rooms', 'group_id=?'], ['Enrollment history', 'student_enrollment_requests', 'group_id=?'],
   ],
   courses: [
     ['Groups', 'groups', 'course_id=?'], ['Quizzes', 'quizzes', 'course_id=?'], ['Bank questions', 'question_bank', 'course_id=?'],
@@ -59,6 +59,8 @@ export async function permanentlyDelete(db: DB, owner: string, kind: RecordType,
   await db.transaction(async () => {
     const item = await checkDeletion(db, owner, kind, key)
     if (!item.allowed) throw new Problem(409, 'This record has dependencies and must remain archived.')
+    if (kind === 'groups') await db.run('DELETE FROM group_discovery WHERE group_id=?', key)
+    if (kind === 'courses') await db.run('DELETE FROM course_organizations WHERE course_id=?', key)
     await db.run(`DELETE FROM ${kind} WHERE id=?`, key)
     await db.run('INSERT INTO audit_logs VALUES (?,?,?,?,?,?)', id(), owner, 'permanent-delete', key, JSON.stringify({ kind }), Date.now())
   })
