@@ -2,6 +2,12 @@
 
 Updated 2026-12-06.
 
+## Gmail API production release
+
+- Render Free and GitHub `main` serve `02d41d011966ce67d46344767dedd0c2df839652`. Live deploy `dep-dcb8io8jo6nc73dq4860` logged `gmail_oauth_ready` and returned HTTP 200 from the health check. Independent student signup and lecturer applications are disabled.
+- The fresh Neon backup restored all 46 tables into an isolated database. After deployment all 45 tables outside the migration ledger still matched the backup. No migration was added or applied.
+- Local verification passed 58 unit/integration tests on each backend and 10 browser scenarios on each backend. The authorized test recipient confirmed the one real email sent from the local Gmail adapter. The live service verified OAuth over HTTPS, guest access, and production configuration. Live inbox delivery via account recovery is pending verification.
+
 ## Gmail API authentication email
 
 - Added a Gmail API sender with a server-side renewal flow, bilingual MIME, explicit provider acknowledgments, safe quota backoff, and an independent OAuth startup check. Existing Brevo and Resend configuration remains available.
