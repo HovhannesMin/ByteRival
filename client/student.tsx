@@ -181,7 +181,8 @@ export function StudentShell() {
           ['Overview', '/student'], ['Quiz Library', '/student/library'], ['Practice Arena', '/student/practice'],
           ['Join a Group', '/student/enrollment'], ['Host a Live Quiz', '/student/live'],
           ['Join private room', '/student/join'], ['Join live class', '/join'], ['Monthly Leaderboard', '/student/leaderboard'],
-          ['My Results', '/student/results'], ...(learning.analytics ? [['Learning Analytics', '/student/analytics']] : []), ['Settings', '/student/settings'],
+          ['My Results', '/student/results'], ...(learning.analytics ? [['Learning Analytics', '/student/analytics']] : []),
+          ...(learning.interview ? [['AI Interview','/student/interview']] : []), ['Settings', '/student/settings'],
         ].map(([label, path]) => <NavLink key={path} to={path} end onClick={() => setNavOpen(false)}>{t(label)}</NavLink>)}
         </nav>
       </div>}

@@ -19,3 +19,6 @@
 .learning-safe-json { margin: 0; padding: .6rem; max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--stroke); border-radius: var(--radius); }
 .learning-notice { border-inline-start: .2rem solid var(--primary); padding: .5rem .8rem; margin: 0; }
 .learning-question { border: 1px solid var(--stroke); }
+.interview-turns { display: grid; gap: .8rem; margin: 0; padding-inline-start: 1.4rem; }
+.interview-turns li { overflow-wrap: anywhere; background: var(--panel); padding: .8rem; border: 1px solid var(--stroke); border-radius: var(--radius); }
+.interview-turns li > p { margin-top: .6rem; white-space: pre-wrap; color: var(--muted); }

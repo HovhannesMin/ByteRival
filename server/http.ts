@@ -1,3 +1,4 @@
+import { interviewRouter } from './learning-interview'
 import { aiProvider } from './learning-ai'
 import { quizGeneration, quizGenerationInput } from './learning-quiz-ai'
 import { verifiedLearner } from './learning-auth'
@@ -426,6 +427,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     if (!staff) throw new Problem(401,'Sign in as a lecturer.')
     res.json(await quizGeneration(db,staff.id,body(quizGenerationInput,req.body)))
   })
+  api.use('/learning/interviews', limit(65,60_000,'Too many requests.'), interviewRouter(db))
   api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))
   api.use('/account', accountRoutes(db))
   api.use('/admin',controlRouter(db,{games,notify,practiceNotify,connections:controlConnections}))
