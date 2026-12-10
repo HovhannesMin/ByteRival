@@ -120,7 +120,7 @@ afterEach(async () => {
 describe('Student Universe', () => {
   it('keeps the previous schema rows intact, gates account claiming, and invalidates old sessions on assisted reset', async () => {
     expect(await db.one('SELECT first_name,last_name,created FROM students WHERE id=?','old')).toEqual({ first_name: 'Ani', last_name: 'Example', created: 123456 })
-    expect(await db.all('SELECT name FROM migrations')).toHaveLength(26)
+    expect(await db.all('SELECT name FROM migrations')).toHaveLength(27)
     expect(await db.all('SELECT id FROM control_owner')).toEqual([])
     expect(await db.one('SELECT name FROM migrations WHERE name=?', '021_student_enrollment.sql')).toBeDefined()
     expect(await db.all('SELECT id FROM organizations')).toEqual([])

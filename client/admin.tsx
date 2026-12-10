@@ -67,7 +67,7 @@ const basePages = [
   { title: 'Import Students', to: '/import-students', icon: FileUp },
 ]
 const navigationGroups = [
-  { title: 'Quizzes', paths: ['/quizzes/new', '/quizzes', '/question-bank', '/sessions', '/question-analytics'] },
+  { title: 'Quizzes', paths: ['/quizzes/new', '/quizzes/ai', '/quizzes', '/question-bank', '/sessions', '/question-analytics'] },
   { title: 'Student Experience', paths: ['/student-accounts', '/student-requests', '/practice-permissions', '/practice-rooms'] },
   { title: 'Analytics', paths: ['/leaderboards', '/monthly-leaderboard', '/reports', '/learning-analytics'] },
   { title: 'Management', paths: ['/archive', '/import-students', '/settings'] },
@@ -218,7 +218,10 @@ function Shell({
 }) {
   const { t } = useTranslation()
   const learning = useLearningFlags()
-  const pages = [...basePages, ...(learning.analytics ? [{ title: 'Learning Analytics', to: '/learning-analytics', icon: ChartNoAxesCombined }] : [])]
+  const pages = [...basePages,
+    ...(learning.analytics ? [{ title: 'Learning Analytics', to: '/learning-analytics', icon: ChartNoAxesCombined }] : []),
+    ...(learning.quizAi ? [{ title: 'AI Quiz Generator', to: '/quizzes/ai', icon: FilePlus2 }] : []),
+  ]
   const { data, error, refresh } = useResource<Dashboard>('/dashboard')
   const [menu, setMenu] = useState(false)
   const [account, setAccount] = useState(false)

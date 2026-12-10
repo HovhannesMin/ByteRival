@@ -1,0 +1,174 @@
+import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
+import Papa from 'papaparse'
+import { api, saveFile } from './api'
+import { useResource } from './state'
+import { Alert, Empty, Header, Modal, QuestionCode } from './ui'
+import { useLearningFlags } from './learning-context'
+import { useTranslation } from './i18n'
+import { difficulties, questionSchema, types, type Course, type Question } from '../shared/model'
+import './learning-workspace.css'
+
+const labels: Record<Question['type'],string> = { single:'Single Choice',boolean:'True or False',multiple:'Multiple Correct',
+  code:'Code Challenge',poll:'Fun Poll',puzzle:'Code Puzzle',typed:'Type the Answer',match:'Match the Pairs' }
+type Provider = 'mock' | 'openai' | 'disabled'
+
+function fileContent(file?: File) {
+  if (!file) return Promise.resolve(undefined)
+  if (file.size > 1_048_576) return Promise.reject(new Error('Upload a file of up to 1 MiB.'))
+  return new Promise<{name:string;content:string}>((resolve,reject)=>{
+    const reader = new FileReader()
+    reader.onload = () => resolve({name:file.name,content:String(reader.result).split(',')[1] ?? ''})
+    reader.onerror = () => reject(new Error('File could not be read.'))
+    reader.readAsDataURL(file)
+  })
+}
+function exportQuestions(questions: Question[]) {
+  return Papa.unparse(questions.map(q=>({
+    question_id:q.id,question:q.text,type:q.type,seconds:q.seconds,points:q.points,topic:q.topic ?? '',subtopic:q.subtopic ?? '',
+    explanation:q.explanation,difficulty:q.difficulty ?? '',language:q.language ?? '',code:q.code,mode:q.mode,shuffle:q.shuffle,
+    interaction_json:q.interaction ? JSON.stringify(q.interaction) : '',tags_json:JSON.stringify(q.tags ?? []),
+    ...Object.fromEntries(q.answers.flatMap((a,index)=>[[`answer_${index+1}`,a.text],[`answer_${index+1}_id`,a.id]])),
+    correct:q.answers.flatMap((a,index)=>a.correct ? [index+1] : []).join('|'),
+  })),{escapeFormulae:true})
+}
+
+export function QuizAI() {
+  const { t } = useTranslation()
+  return useLearningFlags().quizAi ? <Generator /> : <Empty title={t('This module is unavailable.')} />
+}
+
+function Generator() {
+  const { t, language } = useTranslation()
+  const navigate = useNavigate()
+  const courses = useResource<Course[]>('/courses')
+  const status = useResource<{provider:Provider}>('/learning/quiz-ai')
+  const [provider,setProvider] = useState<Provider>()
+  const [topic,setTopic] = useState('')
+  const [prompt,setPrompt] = useState('')
+  const [objectives,setObjectives] = useState('')
+  const [file,setFile] = useState<File>()
+  const [consent,setConsent] = useState(false)
+  const [locale,setLocale] = useState(language)
+  const [difficulty,setDifficulty] = useState<Question['difficulty']>('medium')
+  const [count,setCount] = useState(8)
+  const [seconds,setSeconds] = useState(30)
+  const [points,setPoints] = useState(1000)
+  const [explanations,setExplanations] = useState(true)
+  const [kinds,setKinds] = useState<Question['type'][]>([...types])
+  const [questions,setQuestions] = useState<Question[]>([])
+  const [selection,setSelection] = useState<string[]>([])
+  const [editing,setEditing] = useState<{id:string;json:string}>()
+  const [course,setCourse] = useState('')
+  const [busy,setBusy] = useState(false)
+  const [error,setError] = useState('')
+  const [notice,setNotice] = useState('')
+  const activeCourses = (courses.data ?? []).filter(x=>!x.archived)
+  const courseId = course || activeCourses[0]?.id || ''
+
+  async function generate(replace: string[] = [], force?: Question['type']) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const targets = replace.map(key=>questions.find(q=>q.id===key)!).filter(Boolean)
+      const requested = targets.length ? targets.map(q=>force ?? q.type) : kinds
+      const data = await api<{result:Question[];provider:Provider}>('/learning/quiz-ai','POST',{
+        topic,prompt,objectives,file:await fileContent(file),consent,language:locale,difficulty,kinds:requested,seconds,points,
+        count:targets.length || count,explanations,
+      })
+      const replacements = new Map(targets.map((q,index)=>[q.id,data.result[index]]))
+      setQuestions(targets.length ? questions.map(q=>replacements.get(q.id) ?? q) : data.result)
+      setSelection([]); setProvider(data.provider)
+    } catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  async function save(bank = false) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      if (bank) {
+        const selected = selection.length ? questions.filter(q=>selection.includes(q.id)) : questions
+        await api('/question-bank','POST',selected.map(question=>({course_id:courseId,question})))
+        setNotice('Saved to Question Bank')
+      } else {
+        const saved = await api<{id:string}>('/quizzes','POST',{
+          title:topic.slice(0,120),description:objectives,course_id:courseId,questions,
+        })
+        navigate('/quizzes/'+saved.id+'/edit')
+      }
+    } catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  const mock = (provider ?? status.data?.provider) === 'mock'
+  return <div className="learning-space">
+    <Header title={t('AI Quiz Generator')} description={t('Generate questions, review their answer keys, then save a draft for the Quiz Editor.')} />
+    <Alert>{status.error && t(status.error)}</Alert>
+    {mock && <p className="learning-notice" role="status">{t('Mock provider. These are fictional preview examples.')}</p>}
+    {status.data?.provider === 'disabled' && <p role="status">{t('AI has not been configured.')}</p>}
+    <form className="panel learning-panel" onSubmit={(event:FormEvent) => { event.preventDefault(); void generate() }}>
+      <div className="learning-filters">
+        <label>{t('Course')}<select value={courseId} onChange={e=>setCourse(e.target.value)}>
+          {activeCourses.map(x=><option value={x.id} key={x.id}>{x.title}</option>)}
+        </select></label>
+        <label>{t('Language')}<select value={locale} onChange={e=>setLocale(e.target.value === 'hy' ? 'hy' : 'en')}><option value="en">English</option><option value="hy">Հայերեն</option></select></label>
+        <label>{t('Difficulty')}<select value={difficulty} onChange={e=>setDifficulty(e.target.value as Question['difficulty'])}>
+          {difficulties.map(value=><option key={value} value={value}>{t(value)}</option>)}
+        </select></label>
+        <label>{t('Questions')}<input type="number" min={1} max={12} required value={count} onChange={e=>setCount(Number(e.target.value))}/></label>
+        <label>{t('Seconds')}<input type="number" min={3} max={300} required value={seconds} onChange={e=>setSeconds(Number(e.target.value))}/></label>
+        <label>{t('Points')}<input type="number" min={0} max={10000} required value={points} onChange={e=>setPoints(Number(e.target.value))}/></label>
+      </div>
+      <label>{t('Topics, separated by commas')}<input required minLength={2} maxLength={300} value={topic} onChange={e=>setTopic(e.target.value)}/></label>
+      <label>{t('Prompt or learning material')}<textarea rows={4} maxLength={12_000} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
+      <label>{t('Learning objectives')}<input maxLength={1000} value={objectives} onChange={e=>setObjectives(e.target.value)}/></label>
+      <label>{t('Document or source file (up to 1 MiB)')}<input type="file" accept=".pdf,.docx,.txt,.c,.cc,.h,.cpp,.py,.js,.ts,.java,.go,.rs" onChange={e=>setFile(e.target.files?.[0])}/></label>
+      <fieldset className="learning-filters"><legend>{t('Question types')}</legend>
+        {types.map(key=><label className="learning-checkbox" key={key}><input type="checkbox" checked={kinds.includes(key)}
+          onChange={e=>setKinds(e.target.checked ? [...kinds,key] : kinds.filter(x=>x!==key))}/>{t(labels[key])}</label>)}
+      </fieldset>
+      <label className="learning-checkbox"><input type="checkbox" checked={explanations} onChange={e=>setExplanations(e.target.checked)}/>{t('Include explanations')}</label>
+      <label className="learning-checkbox"><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/>
+        {t('I allow educational text to be processed by the configured AI provider. I removed private student and account information.')}</label>
+      <button className="button primary" disabled={busy || !kinds.length || status.data?.provider === 'disabled'}>{t(busy ? 'Working…' : 'Generate draft')}</button>
+    </form>
+    <Alert>{error && t(error)}</Alert>
+    {notice && <p role="status">{t(notice)}</p>}
+    {questions.length > 0 && <section className="panel learning-panel">
+      <h2>{t('Review draft')}</h2>
+      <p>{t('AI-generated questions and answer keys can contain errors. Review each question before publishing in Quiz Editor.')}</p>
+      <div className="learning-filters">
+        <button className="button secondary" disabled={busy || !selection.length || !consent} onClick={()=>void generate(selection)}>{t('Regenerate selected')}</button>
+        <button className="button secondary" disabled={busy || !courseId} onClick={()=>void save(true)}>{t('Save to Question Bank')}</button>
+        <button className="button secondary" onClick={()=>saveFile('byterival-ai-draft.json',JSON.stringify(questions,null,2),'application/json')}>{t('Export JSON')}</button>
+        <button className="button secondary" onClick={()=>saveFile('byterival-ai-draft.csv',exportQuestions(questions))}>{t('Export CSV')}</button>
+        <button className="button primary" disabled={busy || !courseId} onClick={()=>void save()}>{t('Save Draft')}</button>
+      </div>
+      {questions.map((question,index)=><article className="learning-question panel learning-panel" key={question.id}>
+        <label className="learning-checkbox"><input type="checkbox" checked={selection.includes(question.id)} onChange={e=>
+          setSelection(e.target.checked ? [...selection,question.id] : selection.filter(x=>x!==question.id))}/>{index+1}. {t(labels[question.type])} · {t('AI-generated')}</label>
+        <h3>{question.text}</h3>{question.code && <QuestionCode code={question.code} language={question.language}/>}
+        {question.answers.length > 0 && <ul>{question.answers.map(a=><li key={a.id}>{a.text}{a.correct && ' ✓'}</li>)}</ul>}
+        {question.interaction && <pre className="learning-safe-json">{JSON.stringify(question.interaction,null,2)}</pre>}
+        {question.explanation && <p>{question.explanation}</p>}
+        <div className="learning-filters">
+          <button className="button secondary" onClick={()=>setEditing({id:question.id,json:JSON.stringify(question,null,2)})}>{t('Edit question')}</button>
+          <button className="button secondary" disabled={busy || !consent} onClick={()=>void generate([question.id])}>{t('Regenerate')}</button>
+          <label>{t('Change question type')}<select value={question.type} disabled={busy || !consent} onChange={e=>void generate([question.id],e.target.value as Question['type'])}>
+            {types.map(key=><option key={key} value={key}>{t(labels[key])}</option>)}
+          </select></label>
+          <button className="button secondary" onClick={()=>{setQuestions(questions.filter(q=>q.id!==question.id));setSelection(selection.filter(key=>key!==question.id))}}>{t('Remove')}</button>
+        </div>
+      </article>)}
+    </section>}
+    {editing && <Modal title={t('Edit question')} close={()=>setEditing(undefined)}>
+      <form className="form-stack" onSubmit={e=>{
+        e.preventDefault()
+        try {
+          const next = questionSchema.parse({...JSON.parse(editing.json),id:editing.id})
+          setQuestions(questions.map(q=>q.id===editing.id ? next : q));setEditing(undefined);setError('')
+        } catch {setError('Question configuration does not match its type.')}
+      }}><textarea rows={15} aria-label={t('Question configuration')} value={editing.json} maxLength={24_000}
+        onChange={e=>setEditing({...editing,json:e.target.value})}/><Alert>{error && t(error)}</Alert><button className="button primary">{t('Apply')}</button></form>
+    </Modal>}
+  </div>
+}

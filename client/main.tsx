@@ -69,6 +69,8 @@ const ImportStudents = lazy(() => import('./student-staff').then((m) => ({ defau
 const StudentAnalytics = lazy(() => import('./learning-analytics').then(m => ({ default: m.StudentAnalytics })))
 const LecturerLearningAnalytics = lazy(() => import('./learning-analytics').then(m => ({ default: m.LecturerLearningAnalytics })))
 
+const QuizAI = lazy(() => import('./learning-quiz-ai').then(m => ({ default:m.QuizAI })))
+
 function GuestJoinRedirect() {
   const [params] = useSearchParams()
   const query = new URLSearchParams(params)
@@ -143,6 +145,7 @@ function App() {
             <Route path="/students" element={<Students />} />
             <Route path="/students/:id" element={<StudentPage />} />
             <Route path="/quizzes" element={<QuizLibrary />} />
+            <Route path="/quizzes/ai" element={<QuizAI />} />
             <Route path="/quizzes/new" element={<NewQuiz />} />
             <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
             <Route path="/question-bank" element={<QuestionBank />} />

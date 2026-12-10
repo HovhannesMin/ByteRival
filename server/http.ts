@@ -1,3 +1,5 @@
+import { aiProvider } from './learning-ai'
+import { quizGeneration, quizGenerationInput } from './learning-quiz-ai'
 import { verifiedLearner } from './learning-auth'
 import { groupLearning, learnerAnalytics, learningDates } from './learning-analytics'
 import { requireLearning, learningFlags } from './learning-modules'
@@ -412,6 +414,17 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const staff = await signedIn(db,req.headers.cookie)
     if (!staff) throw new Problem(401, 'Sign in as a lecturer.')
     res.json(await groupLearning(db,staff.id,body(identifiers,req.params.id),body(learningDates,req.query)))
+  })
+  api.get('/learning/quiz-ai', limit(45,60_000,'Too many requests.'), async (req,res) => {
+    await requireLearning(db,'quizAi')
+    if (!await signedIn(db,req.headers.cookie)) throw new Problem(401,'Sign in as a lecturer.')
+    res.json({ provider:aiProvider() })
+  })
+  api.post('/learning/quiz-ai', limit(16,60_000,'Too many AI requests.'), async (req,res) => {
+    await requireLearning(db,'quizAi')
+    const staff = await signedIn(db,req.headers.cookie)
+    if (!staff) throw new Problem(401,'Sign in as a lecturer.')
+    res.json(await quizGeneration(db,staff.id,body(quizGenerationInput,req.body)))
   })
   api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))
   api.use('/account', accountRoutes(db))
