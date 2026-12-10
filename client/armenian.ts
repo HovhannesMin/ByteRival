@@ -1202,6 +1202,8 @@ export const armenian: Readonly<Record<string, string>> = {
   'Individual answers are discarded when the session ends. Only linked scores are saved.': 'Խաղի ավարտից հետո անհատական պատասխանները ջնջվում են։ Պահվում են միայն ուսանողների պրոֆիլներին կապակցված միավորները։',
   'Quiz answers': 'Թեստի պատասխաններ',
   'Quiz question': 'Թեստի հարց',
+  'Question {0}: add interaction_json for this question type. See the CSV template.': 'Հարց {0}․ այս տեսակի համար լրացրեք interaction_json սյունակը։ Տեսեք CSV ձևանմուշը։',
+  'Enter the six digits currently shown in your authenticator app.': 'Մուտքագրեք Authenticator հավելվածում տվյալ պահին ցուցադրվող վեց նիշը։',
   'Student answers': 'Ուսանողների պատասխանները',
   Selected: 'Ընտրված',
   Result: 'Արդյունք',

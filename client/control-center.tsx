@@ -302,7 +302,9 @@ function SignIn({onSuccess,setup,recoveryMode=false}:{onSuccess:()=>void;setup:b
           {!recoveryMode&&<PasswordFields/>}
         </>}
         {((!setup&&!recoveryMode)||enrollment)&&<label>{t(setup||recoveryMode?'Authenticator code':'Authenticator or recovery code')}<input name="code"
-          inputMode={setup||recoveryMode?'numeric':'text'} autoComplete="one-time-code" maxLength={32} required/></label>}
+          inputMode={enrollment?'numeric':'text'} autoComplete="one-time-code" maxLength={enrollment?6:32}
+          pattern={enrollment?'[0-9]{6}':undefined} aria-describedby={enrollment?'control-code-hint':undefined} required/></label>}
+        {enrollment&&<small id="control-code-hint">{t('Enter the six digits currently shown in your authenticator app.')}</small>}
         <Alert>{t(error)}</Alert>
         <button className="button primary" disabled={busy}>{t(busy?'Please wait…':setup||recoveryMode?enrollment?'Complete setup':'Continue':'Sign in')}</button>
       </form>}

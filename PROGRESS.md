@@ -2,6 +2,12 @@
 
 Updated 2026-12-10.
 
+## Public beta audit
+
+- Completed read-only inspection of production and isolated SQLite, PostgreSQL, Chrome, WebKit and load testing. The load tests passed up to 500 classroom players on the local Mac. Render Free capacity is unverified.
+- Added all-eight-type question CSV and improved structured import feedback. Added six-digit MFA enrollment guidance and browser coverage for all Control Center sections and question round trips.
+- Production remains on the previously deployed Control Center release. See [the Armenian audit](docs/audits/BYTERIVAL_PUBLIC_BETA_AUDIT.md).
+
 ## Answer retention
 
 - New classroom and registered practice rooms keep submissions during play for scoring, automatic submission and reconnection. Completion or cancellation clears answer choices, per-answer timing and drafts. Existing room histories and published quiz versions are preserved.

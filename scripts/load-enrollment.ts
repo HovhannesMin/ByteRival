@@ -110,12 +110,14 @@ try {
     assert.deepEqual(answer?.receipt.selected,['right'])
   }))
   await Promise.all(rooms.map(room => games.action(room.id,room.account,'finish',undefined,true)))
-  assert.equal((await db.one<{total:number}>('SELECT count(*) AS total FROM results'))?.total,50)
+  assert.equal((await db.one<{total:number}>('SELECT count(*) AS total FROM results'))?.total,38)
+  assert.equal((await db.one<{total:number}>('SELECT count(*) AS total FROM answers'))?.total,0)
+  assert.equal((await db.one<{total:number}>('SELECT count(*) AS total FROM answer_drafts'))?.total,0)
   assert.equal((await db.one<{total:number}>('SELECT count(*) AS total FROM games WHERE ranked=1'))?.total,0)
   assert.equal((await db.one<{total:number}>('SELECT count(*) AS total FROM participants WHERE student_id IS NOT NULL'))?.total,0)
   const {schema:_schema,...resourceUse} = metrics.snapshot()
   console.log(JSON.stringify({accounts:50, duplicateVerificationsRejected:50, duplicateEnrollmentsPrevented:50,
-    duplicateApprovalsPrevented:50, practiceRooms:3, guests:12, verifiedPlayers:38, academicScoresWritten:0,
+    duplicateApprovalsPrevented:50, practiceRooms:3, guests:12, verifiedPlayers:38, persistedPracticeScores:38, retainedAnswers:0, academicScoresWritten:0,
     outcomes, metrics:resourceUse}))
 } finally {
   await db.close()

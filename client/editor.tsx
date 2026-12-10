@@ -1304,7 +1304,9 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
                 skipEmptyLines: 'greedy',
               })
               if (parsed.errors.length) throw new Error(parsed.errors[0].message)
-              rows = parsed.data.map((row) => {
+              rows = parsed.data.map((row, index) => {
+                if (isInteractive(row.type) && !row.interaction_json?.trim())
+                  throw new Error(t('Question {0}: add interaction_json for this question type. See the CSV template.', index + 1))
                 const correct = new Set(row.correct?.split('|').map(Number))
                 return {
                   ...newQuestion(),
@@ -1350,18 +1352,9 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
         <p>{t('Add questions from a CSV or JSON file. The editor appends them to this quiz.')}</p>
         <a className="text-button" href="/examples/interactive-questions.json" download>{t('Interactive question examples')}</a>
         <div className="header-actions">
-          <button
-            type="button"
-            className="text-button"
-            onClick={() =>
-              saveFile(
-                'quiz-template.csv',
-                'question,type,seconds,points,answer_1,answer_2,answer_3,answer_4,correct,explanation\nWhich type holds true or false?,single,20,1000,Boolean,Number,String,Array,1,Booleans have two values.\n',
-              )
-            }
-          >
+          <a className="text-button" href="/examples/quiz-all-types.csv" download>
             {t('CSV template')}
-          </button>
+          </a>
           <button
             type="button"
             className="text-button"

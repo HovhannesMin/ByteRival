@@ -169,7 +169,12 @@ async function setupOwner(context:BrowserContext,page?:Page) {
     await expect(page.getByRole('img',{name:'Authenticator setup QR code'})).toBeVisible()
     await page.getByLabel('Password',{exact:true}).fill(password)
     await page.getByLabel('Repeat password').fill(password)
-    await page.getByLabel('Authenticator code',{exact:true}).fill(currentTotp(ownerSeed))
+    const codeField=page.getByLabel('Authenticator code',{exact:true})
+    await expect(codeField).toHaveAttribute('maxlength','6')
+    await expect(codeField).toHaveAccessibleDescription('Enter the six digits currently shown in your authenticator app.')
+    await codeField.fill('ABCDEF')
+    expect(await codeField.evaluate((field:HTMLInputElement)=>field.validity.patternMismatch)).toBe(true)
+    await codeField.fill(currentTotp(ownerSeed))
     await page.getByRole('button',{name:'Complete setup',exact:true}).click()
     await expect(page.getByRole('heading',{name:'Recovery codes'})).toBeVisible()
     await page.getByRole('button',{name:'Open Control Center'}).click()
@@ -2104,6 +2109,9 @@ test('Control Center protects owner access and manages live resources across the
     await page.getByRole('link',{name:'Organizations',exact:true}).click()
     await page.getByRole('button',{name:'Create organization',exact:true}).click()
     const editor=page.getByRole('dialog')
+    await expect(editor.getByLabel('Suspend organization')).not.toBeChecked()
+    await expect(editor.getByLabel('Archived')).not.toBeChecked()
+    await expect(editor.getByLabel('Visibility')).toHaveValue('private')
     await editor.getByLabel('Organization name').fill('Control Center Fictional Lab')
     await editor.getByLabel('Description').fill('Organization for the fictional browser acceptance test.')
     await editor.getByLabel('Visibility').selectOption('public')
@@ -2168,6 +2176,23 @@ test('Control Center protects owner access and manages live resources across the
     const audit=await read<{rows:{action:string;success:number}[]}>(operator.request,'/admin/events/audit')
     expect(audit.rows).toContainEqual(expect.objectContaining({action:'room-emergency-terminated',success:1}))
     expect(audit.rows).toContainEqual(expect.objectContaining({action:'room-emergency-terminated',success:0}))
+    const sections = [
+      ['Overview','ByteRival Control Center','/overview'], ['Analytics','Analytics','/overview?days=30'],
+      ['Organizations','Organizations','/list/organizations'], ['Lecturers','Lecturers','/list/lecturers'],
+      ['Users','Users','/list/users'], ['Courses & Groups','Courses & Groups','/list/groups'],
+      ['Enrollment Requests','Enrollment Requests','/list/enrollment'], ['Quizzes','Quizzes','/list/quizzes'],
+      ['Live Rooms','Live Rooms','/rooms'], ['Email Center','Email Center','/email'],
+      ['Announcements','Announcements','/list/announcements'], ['Security','Security','/events/security'],
+      ['Audit Logs','Audit Logs','/events/audit'], ['System Health','System Health','/health'],
+      ['Settings','Settings','/settings'],
+    ]
+    for (const [label, heading, path] of sections) {
+      const navigation = page.getByRole('navigation',{name:'Control Center navigation'})
+      await navigation.getByRole('link',{name:label,exact:true}).click()
+      await expect(page.getByRole('heading',{name:heading,level:1,exact:true})).toBeVisible()
+      expect((await operator.request.get(origin+'/api/admin'+path)).status()).toBe(200)
+      expect((await stranger.request.get(origin+'/api/admin'+path)).status()).toBe(401)
+    }
     await page.setViewportSize({width:390,height:844})
     await page.getByRole('button',{name:'Menu',exact:true}).click()
     await page.getByRole('link',{name:'Overview',exact:true}).click()
@@ -2762,4 +2787,72 @@ test('private integrity streams report departures and preserve editing in every 
       await action('finish',next.id)
     }
   } finally { await Promise.all([host.close(),student.close()]) }
+})
+
+test('imports all eight CSV question types, exports them and imports them again', async ({ browser }, info) => {
+  const teacher = await browser.newContext()
+  try {
+    await write(teacher.request, '/login', { email: 'teacher@test.invalid', password: lecturerPassword })
+    const dashboard = await read<Dashboard>(teacher.request, '/dashboard')
+    const course = dashboard.courses[0]
+    const base: Question = {
+      id: 'csv-baseline', text: 'Fixture prompt', type: 'single', seconds: 20, points: 1000,
+      mode: 'speed', shuffle: false, code: '', explanation: '',
+      answers: [{ id: 'one', text: 'One', correct: true }, { id: 'two', text: 'Two', correct: false }],
+    }
+    const create = (title: string) => write<{ id: string }>(teacher.request, '/quizzes', {
+      course_id: course.id, title, questions: [base],
+    })
+    const first = await create('CSV round trip source')
+    const second = await create('CSV round trip destination')
+    const page = await teacher.newPage()
+    async function openImport() {
+      await page.getByRole('button', { name: 'Import questions', exact: true }).click()
+      return page.getByRole('dialog', { name: 'Import questions' })
+    }
+    await page.goto('/quizzes/' + first.id + '/edit')
+    let dialog = await openImport()
+    await dialog.getByLabel('Questions file').setInputFiles({
+      name: 'missing-interaction.csv', mimeType: 'text/csv',
+      buffer: Buffer.from('question,type\nArrange code,puzzle\n'),
+    })
+    await dialog.getByRole('button', { name: 'Import questions' }).click()
+    await expect(dialog.getByText(/add interaction_json/)).toBeVisible()
+    const templateDownload = page.waitForEvent('download')
+    await dialog.getByRole('link', { name: 'CSV template' }).click()
+    const template = info.outputPath('template.csv')
+    await (await templateDownload).saveAs(template)
+    await dialog.getByLabel('Questions file').setInputFiles(template)
+    await dialog.getByRole('button', { name: 'Import questions' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(async () => (await read<{ questions: Question[] }>(teacher.request, '/quizzes/' + first.id)).questions.length).toBe(9)
+    const source = await read<{ questions: Question[] }>(teacher.request, '/quizzes/' + first.id)
+    expect(source.questions.slice(1).map((q) => q.type)).toEqual(['single','boolean','multiple','code','poll','puzzle','typed','match'])
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export CSV' }).click()
+    const exported = info.outputPath('exported.csv')
+    await (await download).saveAs(exported)
+    await page.goto('/quizzes/' + second.id + '/edit')
+    dialog = await openImport()
+    await dialog.getByLabel('Questions file').setInputFiles(exported)
+    await dialog.getByRole('button', { name: 'Import questions' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(async () => (await read<{ questions: Question[] }>(teacher.request, '/quizzes/' + second.id)).questions.length).toBe(10)
+    const destination = await read<{ questions: Question[] }>(teacher.request, '/quizzes/' + second.id)
+    const contents = (q: Question) => [q.type, q.text, q.code, q.points, q.answers.map((a) => [a.id,a.text,a.correct]), q.interaction]
+    expect(destination.questions.slice(2).map(contents)).toEqual(source.questions.slice(1).map(contents))
+    await page.goto('/quizzes/' + first.id + '/edit')
+    const jsonDownload = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export JSON' }).click()
+    const json = info.outputPath('exported.json')
+    await (await jsonDownload).saveAs(json)
+    await page.goto('/quizzes/' + second.id + '/edit')
+    dialog = await openImport()
+    await dialog.getByLabel('Questions file').setInputFiles(json)
+    await dialog.getByRole('button', { name: 'Import questions' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(async () => (await read<{ questions: Question[] }>(teacher.request, '/quizzes/' + second.id)).questions.length).toBe(19)
+    const jsonRoundTrip = await read<{ questions: Question[] }>(teacher.request, '/quizzes/' + second.id)
+    expect(jsonRoundTrip.questions.slice(11).map(contents)).toEqual(source.questions.slice(1).map(contents))
+  } finally { await teacher.close() }
 })
