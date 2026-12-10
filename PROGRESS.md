@@ -14,6 +14,11 @@ Updated 2026-12-10.
 - Staged a limited PostgreSQL runtime role and verify-only application startup. Rehearsed migrations 023–024 on the prior schema with fictional historical results and confirmed preservation of the existing tables, login, and standings.
 - Added a durable, encrypted queue for authentication challenges. Tested one-time verification and no duplicate delivery after a simulated worker restart in isolated SQLite and PostgreSQL. Delivery tests used only mock outboxes.
 
+## Public beta recovery and Gmail verification
+
+- Verified a fresh read-only Neon backup and recovered it into an empty local database. All 64 tables, 6,078 rows, 573 constraints, and 130 indexes matched. Rehearsed migrations 023–024 on a separate clone and preserved the historic responses and cumulative standings.
+- Gmail accepted one real message sent by the local ByteRival adapter, and the authorized recipient confirmed seeing it. The existing production Render log also confirmed Gmail OAuth readiness. Production Render and GitHub main remained at `66ad541`.
+
 ## Answer retention
 
 - New classroom and registered practice rooms keep submissions during play for scoring, automatic submission and reconnection. Completion or cancellation clears answer choices, per-answer timing and drafts. Existing room histories and published quiz versions are preserved.
