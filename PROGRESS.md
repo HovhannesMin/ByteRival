@@ -4,9 +4,15 @@ Updated 2026-12-10.
 
 ## Public beta audit
 
-- Completed read-only inspection of production and isolated SQLite, PostgreSQL, Chrome, WebKit and load testing. The load tests passed up to 500 classroom players on the local Mac. Render Free capacity is unverified.
+- Completed read-only inspection of production and isolated SQLite, PostgreSQL, Chrome, WebKit and load testing. The load tests passed up to 500 classroom players on the local Mac. That environment does not establish cloud capacity.
 - Added all-eight-type question CSV and improved structured import feedback. Added six-digit MFA enrollment guidance and browser coverage for all Control Center sections and question round trips.
 - Production remains on the previously deployed Control Center release. See [the Armenian audit](docs/audits/BYTERIVAL_PUBLIC_BETA_AUDIT.md).
+
+## Public beta staging
+
+- A separate Render Free service using fictional data passed one private, ranked 10-question room with 50 and 100 simultaneous students from the same client IP. The first 100-student setup encountered a staging restart. The 100-student retry and a separate 21-minute 46-second classroom-paced run each confirmed 1,000 answers and 100 unique results. See [the Armenian staging report](docs/audits/BYTERIVAL_BETA_STAGING_HY.md) for timings, scope, and remaining production checks.
+- Staged a limited PostgreSQL runtime role and verify-only application startup. Rehearsed migrations 023–024 on the prior schema with fictional historical results and confirmed preservation of the existing tables, login, and standings.
+- Added a durable, encrypted queue for authentication challenges. Tested one-time verification and no duplicate delivery after a simulated worker restart in isolated SQLite and PostgreSQL. Delivery tests used only mock outboxes.
 
 ## Answer retention
 

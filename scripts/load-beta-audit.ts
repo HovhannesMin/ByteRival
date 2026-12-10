@@ -17,6 +17,7 @@ const pg = new URL(process.env.DATABASE_URL_UNPOOLED ?? '')
 assert(process.env.NODE_ENV === 'test' && process.env.DATABASE_BACKEND === 'postgres')
 assert.equal(process.env.BIND_HOST, '127.0.0.1')
 const remote = process.env.BYTERIVAL_ISOLATED_STAGING === '1'
+const paced = remote && process.env.QA_BETA_PACED === '1'
 const schema = loadDatabaseIdentity()
 if (remote) {
   requireRemoteStaging(pg, schema, target.origin)
@@ -32,7 +33,7 @@ const password = randomUUID() + randomUUID()
 const questionCount = 10
 const variants = [['a'], ['a', 'b'], ['a', 'b', 'c']]
 const questions: Question[] = Array.from({ length: questionCount }, (_, index) => ({
-  id: 'beta-' + index, text: 'Synthetic audit question ' + (index + 1), type: 'multiple', seconds: 8, points: 1000,
+  id: 'beta-' + index, text: 'Synthetic audit question ' + (index + 1), type: 'multiple', seconds: paced ? 145 : 8, points: 1000,
   mode: 'speed', shuffle: true, code: '', explanation: '', answers: ['a', 'b', 'c', 'd'].map(
     (id) => ({ id, text: id, correct: id !== 'd' })),
 }))
@@ -41,6 +42,7 @@ const tiers = [[1, 10], [1, 50], [1, 60], [1, 100], [5, 50], [10, 50]] as const
 const plan = mixed ? [[1, 50]] as const : tiers
 const selectedTier = process.env.QA_BETA_TIER
 if (remote) assert(selectedTier === 'B' || selectedTier === 'D', 'Remote staging runs one approved 50 or 100 participant tier at a time.')
+if (paced) assert.equal(selectedTier, 'D', 'The paced staging run requires the 100-participant tier.')
 const sideCount = 6
 type Member = { code: string; ip: string }
 type Room = { email: string; id: string; course: string; assignment: string; group: string; students: Member[] }
@@ -106,16 +108,17 @@ async function fixture(rooms: number, count: number, tier: number) {
       await db.run("INSERT INTO quizzes(id,owner,course_id,title,description,cover,questions,status,updated) VALUES (?,?,?,?,?,NULL,?,'published',?)",
         quiz, owner, course, 'Audit quiz', '', JSON.stringify(questions), Date.now())
       await db.run('INSERT INTO assignments VALUES (?,?,?,?,?)', assignment, group, quiz, 'Audit game', Date.now())
-      const students: Member[] = []
-      for (let j = 0; j < count; j++) {
-        const student = randomUUID()
+      const students = Array.from({ length: count }, (_, j) => {
         const code = 'AUDITBETA' + alphabet[i] + alphabet[Math.floor(j / alphabet.length)] + alphabet[j % alphabet.length]
-        await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,?,?)', student, owner, 'Fictional', 'Student ' + j,
-          'Audit Student ' + j, j % 20, hash(code), 0, Date.now())
-        await db.run('INSERT INTO memberships VALUES (?,?,?,0)', group, student, Date.now())
-        students.push({ code, ip: '198.' + (18 + tier) + '.' + (i + 1) + '.' + (j + 1) })
-      }
-      data.push({ email, id: owner, course, assignment, group, students })
+        return { student: randomUUID(), code, ip: '198.' + (18 + tier) + '.' + (i + 1) + '.' + (j + 1) }
+      })
+      const enrolled = Date.now()
+      await db.run('INSERT INTO students VALUES ' + students.map(() => '(?,?,?,?,?,?,?,?,?)').join(','),
+        ...students.flatMap(({ student, code }, j) =>
+          [student, owner, 'Fictional', 'Student ' + j, 'Audit Student ' + j, j % 20, hash(code), 0, enrolled]))
+      await db.run('INSERT INTO memberships VALUES ' + students.map(() => '(?,?,?,0)').join(','),
+        ...students.flatMap(({ student }) => [group, student, enrolled]))
+      data.push({ email, id: owner, course, assignment, group, students: students.map(({ code, ip }) => ({ code, ip })) })
     }
   })
   return data
@@ -159,12 +162,14 @@ async function play(room: Awaited<ReturnType<typeof prepare>>, round: number) {
   if (remote) await sleep(1750)
   assert(players.every((p) => !p.state?.reveal && !p.state?.question?.answers.some((option) => 'correct' in option)))
   await Promise.all(players.map((p) => edit(p, q, round, ['d'], 1)))
+  if (paced) await sleep(60_000)
   await Promise.all(players.map(async (p, i) => {
     const start = performance.now()
     const events = ['hidden', 'visible'].map((kind, j) => ({ id: randomUUID(), sequence: round * 2 + j + 1, question: round, kind }))
     assert.deepEqual(await p.socket.timeout(6000).emitWithAck('room:integrity:batch', { stream: streams[i], events }), ['recorded','recorded'])
     integrity.push(performance.now() - start)
   }))
+  if (paced) await sleep(60_000)
   await Promise.all(players.map((p, i) => edit(p, q, round, variants[i % variants.length], 2)))
   await edit(players[0], q, round, variants[0], 2)
   if (round === 0 || round === questionCount - 1) {
@@ -329,7 +334,7 @@ try {
       "SELECT count(*) AS n FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend'"))!
     const ack = sample(acks)
     const passed = !failure && unexpectedDisconnects === 0 && !requestFailures && !answerFailures && ack.p95 < 500
-    console.log(JSON.stringify({ scenario: mixed ? 'H' : 'ABCDEF'[index], rooms, players, total: rooms * players + (side ? sideCount * 2 : 0), passed, concurrent,
+    console.log(JSON.stringify({ scenario: mixed ? 'H' : 'ABCDEF'[index], rooms, players, total: rooms * players + (side ? sideCount * 2 : 0), passed, paced: paced || undefined, concurrent,
       reason: failure instanceof Error ? staged + ': ' + failure.message.split('\n')[0] : !passed ? 'target exceeded' : undefined,
       joins, joinFailures, unexpectedDisconnects, reconnects, requestFailures, answerFailures, expectedAnswers, finalizedResults,
       lateRejected, loadConnections, ackMs: ack, integrityAckMs: sample(integrity), joinMs: sample(joinTimes),

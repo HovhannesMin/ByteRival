@@ -28,6 +28,16 @@ pg_restore --dbname='service=byterival_restore' \
 
 Check restored table and row counts, keys, indexes, migration history and row fingerprints. Privately verify historical reports and cumulative standings. Keep another encrypted copy of the verified backup. The dump includes uploaded media and must stay private.
 
+## Database and email configuration for the beta candidate
+
+On the isolated recovery database, apply and verify all pending migrations before switching the app to limited runtime credentials. Complete the same checks on production only when the owner authorizes the release.
+
+- Use a separate migration owner for schema changes and `npm run db:migrate`. Verify the intended database and schema before running the command. Keep this credential out of Render.
+- Give the runtime role schema USAGE, table DML required by the app, and sequence USAGE where used. Grant SELECT only on the migration ledger. Verify that CREATE on the schema, table TRUNCATE and TRIGGER, and role creation are denied. Repeat grant checks after every migration. Keep read-only audit credentials separate.
+- Configure `DATABASE_URL_UNPOOLED` in Render with the dedicated runtime role and set `DATABASE_VERIFY_SCHEMA=1` after the owner has applied the migrations. Startup checks the ledger and validates the database without applying DDL.
+- Set `ACCOUNT_EMAIL_QUEUE_KEY` privately in Render to enable the encrypted authentication email queue. Use an independent, randomly generated 32-byte key encoded as 64 hexadecimal characters. Keep it stable across restarts. Let pending jobs drain or expire before replacing it.
+- Verify registered user login, resend behavior, and an authorized inbox verification link before enabling broader registration. An interrupted send with an unknown provider outcome needs an explicit resend from the user.
+
 ## Deploy the exact verified commit
 
 ```bash
@@ -41,7 +51,7 @@ git rev-parse HEAD
 git push origin main
 ```
 
-Select the exact verified SHA in Render's **Manual Deploy**. The app applies pending migrations in one transaction after checking that the production database and schema already contain the classroom tables and migration ledger. Run a rehearsal on the recovered copy before deployment. For student self-registration, set the chosen email provider's credentials privately in Render. Verify inbox delivery from the live runtime before enabling public registration. See the [Gmail release guide](GMAIL_EMAIL_HY.md) for the HTTPS Gmail adapter and its separate OAuth startup check.
+Select the exact verified SHA in Render's **Manual Deploy**. The default startup applies pending migrations after checking that the database and schema already contain the classroom tables and migration ledger. With the beta candidate in verify-only mode, run migrations separately before deploying. Run a rehearsal on the recovered copy before deployment. For student self-registration, set the chosen email provider's credentials privately in Render. Verify inbox delivery from the live runtime before enabling public registration. See the [Gmail release guide](GMAIL_EMAIL_HY.md) for the HTTPS Gmail adapter and its separate OAuth startup check.
 
 Verify `/api/health`, join and QR links, HTTPS, lecturer sign-in, mobile layout, the Socket.IO connection, and cumulative rankings. Verify the Auriqade redirect preserves the path and query. The older QuizArena service remains suspended by its owner. Browser login cookies are bound to the hostname, so users can sign in again at the new address.
 
