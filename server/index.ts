@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { Server } from 'socket.io'
 import { z } from 'zod'
 import { hash, openDatabase, Problem } from './db'
+import { startAccountMailWorker } from './account-mail-queue'
 import { checkGmailStartup, observeEmailDelivery } from './account-email'
 import { controlAudit } from './control-auth'
 import { answerInput, type AnswerReceipt } from '../shared/answer-policy'
@@ -41,7 +42,10 @@ if (allowedJoin && !['http:', 'https:'].includes(new URL(allowedJoin).protocol))
   throw new Error('JOIN_ORIGIN must use HTTP or HTTPS.')
 
 const loadMetrics = setupLoadMetrics()
-const db = await openDatabase(undefined, loadMetrics)
+const staging = process.env.BYTERIVAL_ISOLATED_STAGING === '1'
+if (staging && (!production || !loadMetrics || process.env.DATABASE_VERIFY_SCHEMA !== '1'))
+  throw new Error('Remote staging must be private and verify its prepared schema.')
+const db = await openDatabase(undefined, loadMetrics, process.env.DATABASE_VERIFY_SCHEMA === '1' ? 'verify' : true)
 const editableAnswers = !(process.env.NODE_ENV === 'test' && process.env.QA_LEGACY_ANSWERS === '1')
 const games = new GameEngine(db, Date.now, 3_000, editableAnswers)
 const practice = new Practice(db, Date.now, allowedJoin, editableAnswers)
@@ -56,6 +60,11 @@ app.use((_req, res, next) => {
   next()
 })
 if (loadMetrics) {
+  if (staging) app.get('/api/health', async (_req, res) => {
+    res.set('Cache-Control', 'no-store')
+    try { await db.one('SELECT 1 AS ok'); res.json({ ok: true }) }
+    catch { res.status(503).json({ ok: false }) }
+  })
   app.use((req, res, next) => {
     if (loadMetrics.allowed(req.headers['x-quiz-load-key'])) next()
     else res.sendStatus(404)
@@ -443,6 +452,7 @@ const timer = setInterval(async () => {
   } finally { ticking = false }
 }, 150)
 timer.unref()
+const stopAccountMail = startAccountMailWorker(db)
 server.listen(serverPort, process.env.BIND_HOST || (production ? '0.0.0.0' : '127.0.0.1'), () => {
   if (production) void checkGmailStartup()
   console.log(
@@ -457,7 +467,7 @@ function shutdown() {
   guests.close()
   clearInterval(timer)
   io.close(() => {
-    void db.close().finally(() => process.exit(0))
+    void stopAccountMail().then(() => db.close()).finally(() => process.exit(0))
   })
 }
 process.once('SIGINT', shutdown)

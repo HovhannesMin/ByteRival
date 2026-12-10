@@ -8,7 +8,7 @@ import { setPublicPracticePermission } from '../server/practice'
 import { provisionPublicPractice, publicPracticeGroup } from '../server/learner-registration'
 import { manageOrganization, setLecturerAssignment } from '../server/control-data'
 import { setGroupDiscovery } from '../server/organizations'
-import { loadDatabaseIdentity } from '../server/load-metrics'
+import { loadDatabaseIdentity, requireRemoteStaging } from '../server/load-metrics'
 import { scoreAnswer, type GameState, type Question, type SessionReport } from '../shared/model'
 
 const target = new URL(process.env.QA_LOAD_TARGET ?? '')
@@ -16,12 +16,18 @@ const key = process.env.QA_LOAD_KEY ?? ''
 const pg = new URL(process.env.DATABASE_URL_UNPOOLED ?? '')
 assert(process.env.NODE_ENV === 'test' && process.env.DATABASE_BACKEND === 'postgres')
 assert.equal(process.env.BIND_HOST, '127.0.0.1')
-assert.equal(target.protocol, 'http:')
-assert.equal(target.hostname, '127.0.0.1')
-assert.equal(pg.hostname, '127.0.0.1')
+const remote = process.env.BYTERIVAL_ISOLATED_STAGING === '1'
+const schema = loadDatabaseIdentity()
+if (remote) {
+  requireRemoteStaging(pg, schema, target.origin)
+  assert.equal(target.href, target.origin + '/')
+} else {
+  assert.equal(target.protocol, 'http:')
+  assert.equal(target.hostname, '127.0.0.1')
+  assert.equal(pg.hostname, '127.0.0.1')
+}
 assert.equal(pg.pathname, '/quizarena_loadtest')
 assert(key.length >= 32)
-const schema = loadDatabaseIdentity()
 const password = randomUUID() + randomUUID()
 const questionCount = 10
 const variants = [['a'], ['a', 'b'], ['a', 'b', 'c']]
@@ -31,7 +37,10 @@ const questions: Question[] = Array.from({ length: questionCount }, (_, index) =
     (id) => ({ id, text: id, correct: id !== 'd' })),
 }))
 const mixed = process.env.QA_BETA_MIXED === '1'
-const plan = mixed ? [[1, 50]] as const : [[1, 10], [1, 50], [1, 60], [1, 100], [5, 50], [10, 50]] as const
+const tiers = [[1, 10], [1, 50], [1, 60], [1, 100], [5, 50], [10, 50]] as const
+const plan = mixed ? [[1, 50]] as const : tiers
+const selectedTier = process.env.QA_BETA_TIER
+if (remote) assert(selectedTier === 'B' || selectedTier === 'D', 'Remote staging runs one approved 50 or 100 participant tier at a time.')
 const sideCount = 6
 type Member = { code: string; ip: string }
 type Room = { email: string; id: string; course: string; assignment: string; group: string; students: Member[] }
@@ -147,6 +156,7 @@ async function play(room: Awaited<ReturnType<typeof prepare>>, round: number) {
   const { action, game, players, host, streams, scores } = room
   const q = questions[round]
   await waitFor(() => players.every((p) => p.state?.phase === 'QUESTION_ACTIVE' && p.state.index === round), 'active question')
+  if (remote) await sleep(1750)
   assert(players.every((p) => !p.state?.reveal && !p.state?.question?.answers.some((option) => 'correct' in option)))
   await Promise.all(players.map((p) => edit(p, q, round, ['d'], 1)))
   await Promise.all(players.map(async (p, i) => {
@@ -293,6 +303,7 @@ function reset() {
 try {
   assert.equal((await request<Metrics>('/load-test/metrics')).body.schema, schema)
   for (const [index, [rooms, players]] of plan.entries()) {
+    if (selectedTier && selectedTier !== 'ABCDEF'[index]) continue
     reset()
     const fixtureRooms = await fixture(rooms, players, index)
     const side = mixed ? await prepareMixed(fixtureRooms[0]) : undefined

@@ -1,7 +1,7 @@
 import { controlSettings } from './control-policy'
 import { addOfficialCourses } from './academy'
-import { accountLink, accountNotice, EmailDeliveryProblem, emailReady, publicAccountOrigin, queueAccountEmail,
-  requireAccountEmail, sendAccountEmail } from './account-email'
+import { accountNotice, emailReady, publicAccountOrigin, requireAccountEmail } from './account-email'
+import { prepareAccountMail } from './account-mail-queue'
 import { consumeAccountToken, findAccountToken, issueToken, resetAge, verificationAge } from './account-tokens'
 import { digestPassword, matchesPassword } from './credentials'
 import { hash, id, Problem, required, type DB } from './db'
@@ -28,28 +28,11 @@ export async function accountEvent(db: DB, actor: string | null, role: AccountRo
   await db.run('INSERT INTO platform_account_events(id,actor,target_role,target,action,created) VALUES (?,?,?,?,?,?)',
     id(), actor, role, target, action, Date.now())
 }
-async function deliverToken(db: DB, email: string, kind: 'lecturer-verification'|'student-activation'|'lecturer-reset'|'student-reset',
-  issued: { raw: string; digest: string; expires: number } | undefined, path: string) {
-  if (!issued) return
-  try { await sendAccountEmail(email, kind, accountLink(path, issued.raw), issued.expires) }
-  catch (error) {
-    // A slow failed provider reply must not erase a subsequently issued token.
-    if (!(error instanceof EmailDeliveryProblem && error.uncertain))
-      await db.run('DELETE FROM account_tokens WHERE digest=?', issued.digest)
-    throw error
-  }
-}
-type TokenDelivery = Parameters<typeof deliverToken>
-function queueToken(...args: TokenDelivery) {
-  if (args[3] && !queueAccountEmail(() => deliverToken(...args)))
-    console.warn(JSON.stringify({ event: 'account_email_delivery_capacity' }))
-}
-
 export async function applyLecturer(db: DB, input: { first_name: string; last_name: string; organization: string; email: string; password: string }) {
   if (!await lecturerRegistration(db)) throw new Problem(404, 'Lecturer registration is currently closed.')
   requireAccountEmail()
   const password = await digestPassword(input.password)
-  const issued = await db.transaction(async () => {
+  const deliver = await db.transaction(async () => {
     if (await db.one('SELECT 1 FROM lecturers WHERE email=?', input.email)) return
     const previous = await db.one<LecturerApplication>('SELECT status FROM lecturer_applications WHERE email=?', input.email)
     if (previous && previous.status !== 'unverified') return
@@ -60,20 +43,21 @@ export async function applyLecturer(db: DB, input: { first_name: string; last_na
       VALUES (?,?,?,?,'unverified',?,?) ON CONFLICT(email) DO UPDATE SET
       name=excluded.name,organization=excluded.organization,password=excluded.password,updated=excluded.updated`,
     input.email, input.first_name + ' ' + input.last_name, input.organization, password, now, now)
-    return challenge
+    return prepareAccountMail(db, { ...challenge, email: input.email, kind: 'lecturer-verification' })
   })
-  queueToken(db, input.email, 'lecturer-verification', issued, '/account/verify/lecturer')
+  deliver?.()
 }
 
 export async function resendLecturerVerification(db: DB, email: string, operator=false) {
   if (!operator && !await lecturerRegistration(db)) throw new Problem(404, 'Lecturer registration is currently closed.')
   requireAccountEmail()
-  const issued = await db.transaction(async () => {
+  const deliver = await db.transaction(async () => {
     const application = await db.one<LecturerApplication>('SELECT status FROM lecturer_applications WHERE email=?', email)
     if (application?.status !== 'unverified') return
-    return issueToken(db, 'lecturer-verification', email, email, '', verificationAge())
+    const challenge = await issueToken(db, 'lecturer-verification', email, email, '', verificationAge())
+    if (challenge) return prepareAccountMail(db, { ...challenge, email, kind: 'lecturer-verification' })
   })
-  queueToken(db, email, 'lecturer-verification', issued, '/account/verify/lecturer')
+  deliver?.()
 }
 export async function verifyLecturerEmail(db: DB, raw: string, password: string) {
   const pending = await findAccountToken(db,'lecturer-verification',raw)
@@ -120,14 +104,15 @@ function readInvite(db: DB, digest: string) {
 }
 export async function beginAcademyActivation(db: DB, rawInvite: string, email: string) {
   requireAccountEmail()
-  const issued = await db.transaction(async () => {
+  const deliver = await db.transaction(async () => {
     const invite = await readInvite(db, hash(rawInvite))
     if (!invite?.recipient || invite.recipient !== email) throw new Problem(409, invalidInvite)
     if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', email)) return
-    return issueToken(db, 'student-activation', invite.student_id, email, invite.digest,
+    const challenge = await issueToken(db, 'student-activation', invite.student_id, email, invite.digest,
       Math.min(verificationAge(), invite.expires - Date.now()))
+    if (challenge) return prepareAccountMail(db, { ...challenge, email, kind: 'student-activation' })
   })
-  queueToken(db, email, 'student-activation', issued, '/account/verify/student')
+  deliver?.()
 }
 export async function completeAcademyActivation(db: DB, raw: string, password: string) {
   if (!await findAccountToken(db, 'student-activation', raw)) throw new Problem(400, invalid)
@@ -164,13 +149,13 @@ export function eligibleAccount(db: DB, role: AccountRole, key: string, byEmail 
 export async function beginRecovery(db: DB, role: AccountRole, email: string) {
   requireAccountEmail()
   const purpose = role === 'lecturer' ? 'lecturer-reset' : 'student-reset'
-  const issued = await db.transaction(async () => {
+  const deliver = await db.transaction(async () => {
     const account = await eligibleAccount(db, role, email, true)
     if (!account) return
-    return issueToken(db, purpose, account.id, email, hash(account.password), resetAge())
+    const challenge = await issueToken(db, purpose, account.id, email, hash(account.password), resetAge())
+    if (challenge) return prepareAccountMail(db, { ...challenge, email, kind: purpose })
   })
-  // Keep provider latency and rejections out of public and account-specific responses.
-  queueToken(db, email, purpose, issued, '/account/reset/' + role)
+  deliver?.()
 }
 export async function revokeSessions(db: DB, role: AccountRole, account: string) {
   const statement = role === 'lecturer' ? 'DELETE FROM auth_sessions WHERE lecturer_id=?' : 'DELETE FROM student_sessions WHERE student_id=?'

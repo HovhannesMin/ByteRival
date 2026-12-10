@@ -1,4 +1,5 @@
-import { accountLink, queueAccountEmail, requireAccountEmail, sendAccountEmail } from './account-email'
+import { requireAccountEmail } from './account-email'
+import { prepareAccountMail } from './account-mail-queue'
 import { verificationAge } from './account-tokens'
 import { digestPassword, matchesPassword } from './credentials'
 import { hash, Problem, token, type DB } from './db'
@@ -7,24 +8,18 @@ import { createIndependentAccount, type Registration } from './learner-registrat
 const invalid = 'This link or the registration password is invalid or expired.'
 type Pending = Registration & { digest: string; created: number; expires: number }
 
-function enqueue(email: string, raw: string, expires: number) {
-  if (!queueAccountEmail(() => sendAccountEmail(email, 'student-registration',
-    accountLink('/account/verify/student-registration', raw), expires)))
-    console.warn(JSON.stringify({ event: 'account_email_delivery_capacity' }))
-}
-
 export async function requestStudentRegistration(db: DB, email: string, input?: Registration) {
   requireAccountEmail()
   const password = input && await digestPassword(input.password)
   const raw = token()
   const now = Date.now()
   const expires = now + verificationAge()
-  const issued = await db.transaction(async () => {
-    if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', email)) return false
+  const deliver = await db.transaction(async () => {
+    if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', email)) return
     const previous = await db.one<Pending>('SELECT * FROM student_registration_links WHERE email=?', email)
-    if (previous && previous.created > now - 60_000) return false
+    if (previous && previous.created > now - 60_000) return
     if (!input || !password) {
-      if (!previous || previous.expires <= now) return false
+      if (!previous || previous.expires <= now) return
       await db.run('UPDATE student_registration_links SET digest=?,created=?,expires=? WHERE email=?', hash(raw), now, expires, email)
     } else {
       await db.run('DELETE FROM student_registration_links WHERE expires<=?', now)
@@ -33,9 +28,9 @@ export async function requestStudentRegistration(db: DB, email: string, input?: 
         password=excluded.password,digest=excluded.digest,created=excluded.created,expires=excluded.expires`,
       email, input.first_name, input.last_name, password, hash(raw), now, expires)
     }
-    return true
+    return prepareAccountMail(db, { email, kind: 'student-registration', digest: hash(raw), raw, expires })
   })
-  if (issued) enqueue(email, raw, expires)
+  deliver?.()
 }
 
 export async function verifyStudentLink(db: DB, raw: string, password: string) {

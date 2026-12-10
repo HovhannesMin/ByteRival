@@ -68,7 +68,7 @@ export async function checkGmailStartup() {
 }
 
 export class EmailDeliveryProblem extends Problem {
-  constructor(readonly uncertain: boolean) {
+  constructor(readonly uncertain: boolean, readonly retryable = false) {
     super(503, uncertain ? 'Email delivery could not be confirmed. Check your inbox before requesting another email.'
       : 'Could not send the email. Try again shortly.')
   }
@@ -207,7 +207,7 @@ async function deliver(email: string, subject: string, text: string, renderHtml:
       const reason = error instanceof GmailDeliveryError ? error.reason : 'rejected'
       emailObserver?.('gmail-'+reason,false)
       console.warn(JSON.stringify({ event: 'gmail_send_failed', reason }))
-      throw new EmailDeliveryProblem(reason === 'unconfirmed')
+      throw new EmailDeliveryProblem(reason === 'unconfirmed', ['quota','oauth_unavailable','busy'].includes(reason))
     }
     return
   }

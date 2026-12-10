@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { accountLink, emailReady, sendAccountEmail } from '../server/account-email'
+import { drainOneAccountMail } from '../server/account-mail-queue'
 import { gmailLogoId } from '../server/gmail-email'
 import { matchesPassword } from '../server/credentials'
 import { openDatabase, passwordHash } from '../server/db'
@@ -40,6 +41,50 @@ async function isolatedAccounts(run: (db: Awaited<ReturnType<typeof openDatabase
 }
 
 type FixtureMail = { email: string; kind: string; code?: string; link?: string }
+
+describe('durable account mail', () => {
+  it('queues the challenge and encrypted mail atomically, then resumes a queued job without double sending', async () => {
+    vi.stubEnv('NODE_ENV','test')
+    vi.stubEnv('PUBLIC_ORIGIN','http://localhost:54321')
+    vi.stubEnv('ACCOUNT_EMAIL_QUEUE_KEY','e'.repeat(64))
+    const directory=await mkdtemp(join(tmpdir(),'byterival-mail-restart-'))
+    const outbox=join(directory,'mail.jsonl')
+    vi.stubEnv('QA_EMAIL_OUTBOX',outbox)
+    const file=join(directory,'mail.sqlite')
+    let db=await openDatabase(file)
+    const input={first_name:'Test',last_name:'Mail',email:'restart@example.invalid',password:'Fictional restart password 42'}
+    try {
+      await requestStudentRegistration(db,input.email,input)
+      await expect(readFile(outbox,'utf8')).rejects.toMatchObject({code:'ENOENT'})
+      const pending=await db.one<{sealed:string}>('SELECT sealed FROM account_email_delivery')
+      expect(pending?.sealed).toBeTruthy()
+      expect(pending?.sealed).not.toContain(input.email)
+      await db.close()
+      db=await openDatabase(file)
+      const outcomes=await Promise.all([drainOneAccountMail(db),drainOneAccountMail(db)])
+      expect(outcomes.filter(Boolean)).toHaveLength(1)
+      const [message]= (await readFile(outbox,'utf8')).trim().split('\n').map(line=>JSON.parse(line) as FixtureMail)
+      expect(message.email).toBe(input.email)
+      const token=new URLSearchParams(new URL(message.link!).hash.slice(1)).get('token')!
+      const password=input.password
+      await verifyStudentLink(db,token,password)
+      await expect(verifyStudentLink(db,token,password)).rejects.toMatchObject({status:400})
+      expect(await db.one('SELECT count(*) AS count FROM account_email_delivery')).toEqual({count:0})
+    } finally { await db.close(); await rm(directory,{recursive:true,force:true}) }
+  })
+
+  it('does not resend a job whose provider outcome was interrupted', async () => {
+    vi.stubEnv('ACCOUNT_EMAIL_QUEUE_KEY','f'.repeat(64))
+    await isolatedAccounts(async (db,messages)=>{
+      const input={first_name:'Test',last_name:'Interrupted',email:'uncertain@example.invalid',password:'Fictional restart password 42'}
+      await requestStudentRegistration(db,input.email,input)
+      await db.run('UPDATE account_email_delivery SET started=?',Date.now()-600_000)
+      expect(await drainOneAccountMail(db)).toBe(false)
+      expect(await messages()).toEqual([])
+      expect(await db.one('SELECT count(*) AS count FROM student_registration_links')).toEqual({count:1})
+    })
+  })
+})
 
 describe('account requests and resends', () => {
   it('expires registration links and atomically verifies a replacement only once', async () => {

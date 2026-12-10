@@ -2,7 +2,8 @@ import { randomInt } from 'node:crypto'
 import { hash, id, Problem, required, token, type DB } from './db'
 import { digestStudentPassword, newStudentSession } from './student-auth'
 import { localVerificationPreview, sendVerificationEmail } from './verification-email'
-import { queueAccountEmail, requireAccountEmail } from './account-email'
+import { requireAccountEmail } from './account-email'
+import { prepareAccountMail } from './account-mail-queue'
 import { registrationCodeAge } from './account-tokens'
 
 export const learnerOwner = 'auriqade-independent-learners'
@@ -25,10 +26,10 @@ const invalidCode = 'The code is invalid or expired. Request a new code if neede
 export type Registration = { first_name: string; last_name: string; email: string; password: string }
 const registrationCode = () => String(randomInt(100_000_000)).padStart(8, '0')
 
-async function deliverRegistrationCode(email: string, code: string, expires: number) {
-  if (localVerificationPreview()) return sendVerificationEmail(email, code, expires)
-  if (!queueAccountEmail(async () => { await sendVerificationEmail(email, code, expires) }))
-    console.warn(JSON.stringify({ event: 'account_email_delivery_capacity' }))
+type PreparedCode = { preview?: true; deliver?: () => void }
+async function prepareRegistrationCode(db: DB, email: string, code: string, raw: string, expires: number): Promise<PreparedCode> {
+  if (localVerificationPreview()) return { preview: true }
+  return { deliver: await prepareAccountMail(db, { email, kind: 'registration-code', digest: hash(raw + ':' + code), raw: code, expires }) }
 }
 
 export async function beginLearnerRegistration(db: DB, input: Registration, previous?: string) {
@@ -38,7 +39,7 @@ export async function beginLearnerRegistration(db: DB, input: Registration, prev
   const code = registrationCode()
   const password = await digestStudentPassword(input.password)
   const now = Date.now()
-  const issued = await db.transaction(async () => {
+  const issued = await db.transaction<(PreparedCode & { raw: string; expires: number }) | undefined>(async () => {
     if (await db.one('SELECT 1 FROM student_accounts WHERE email=?', input.email)) return
     const pending = await db.one<{ challenge: string; expires: number }>(
       'SELECT challenge,expires FROM student_pending_registrations WHERE email=? AND expires>?', input.email, now)
@@ -52,9 +53,10 @@ export async function beginLearnerRegistration(db: DB, input: Registration, prev
         first_name=excluded.first_name,last_name=excluded.last_name,password=excluded.password,
         challenge=excluded.challenge,code=excluded.code,expires=excluded.expires,attempts=5`,
       input.email, input.first_name, input.last_name, password, hash(raw), hash(raw + ':' + code), now + age)
-    return { raw, expires: now + age, email: input.email }
+    return { raw, expires: now + age, ...await prepareRegistrationCode(db, input.email, code, raw, now + age) }
   })
-  const previewCode = issued?.email && await deliverRegistrationCode(issued.email, code, issued.expires)
+  issued?.deliver?.()
+  const previewCode = issued?.preview ? await sendVerificationEmail(input.email, code, issued.expires) : undefined
   return { raw: issued?.raw ?? raw, maxAge: age, previewCode }
 }
 
@@ -65,7 +67,7 @@ export async function resendLearnerRegistration(db: DB, raw?: string) {
   const code = registrationCode()
   const now = Date.now()
   const expires = now + age
-  const email = await db.transaction(async () => {
+  const queued = await db.transaction(async () => {
     const challenge = hash(raw)
     const pending = await db.one<{ email: string; expires: number }>(
       'SELECT email,expires FROM student_pending_registrations WHERE challenge=? AND expires>?', challenge, now)
@@ -73,9 +75,10 @@ export async function resendLearnerRegistration(db: DB, raw?: string) {
       await db.one('SELECT 1 FROM student_accounts WHERE email=?', pending.email)) return
     await db.run('UPDATE student_pending_registrations SET code=?,expires=?,attempts=5 WHERE challenge=?',
       hash(raw + ':' + code), expires, challenge)
-    return pending.email
+    return { email: pending.email, ...await prepareRegistrationCode(db, pending.email, code, raw, expires) }
   })
-  return { raw, maxAge: age, previewCode: email && await deliverRegistrationCode(email, code, expires) }
+  queued?.deliver?.()
+  return { raw, maxAge: age, previewCode: queued?.preview ? await sendVerificationEmail(queued.email, code, expires) : undefined }
 }
 
 export async function verifyLearnerRegistration(db: DB, raw: string | undefined, code: string) {

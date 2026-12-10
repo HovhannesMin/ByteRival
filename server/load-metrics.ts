@@ -2,6 +2,15 @@ import { timingSafeEqual } from 'node:crypto'
 import { createHistogram, monitorEventLoopDelay, performance } from 'node:perf_hooks'
 
 const databaseName = 'quizarena_loadtest'
+export const remoteStagingOrigin = /^https:\/\/byterival-beta-staging-[a-z0-9-]+\.onrender\.com$/
+export const remoteStagingDatabaseHost = /^dpg-[a-z0-9-]+(?:\.ohio-postgres\.render\.com)?$/
+
+export function requireRemoteStaging(connection: URL, schema: string, origin: string | undefined) {
+  if (!origin || !remoteStagingOrigin.test(origin) || !remoteStagingDatabaseHost.test(connection.hostname)
+      || connection.pathname !== '/' + databaseName || !/^qa_load_[a-f0-9]{12}$/.test(schema)
+      || (process.env.QA_LOAD_KEY ?? '').length < 32)
+    throw new Error('Remote staging requires its restricted origin, key and dedicated database.')
+}
 
 export function loadDatabaseIdentity() {
   if (process.env.QA_LOAD_LOCAL_SQLITE === '1') {

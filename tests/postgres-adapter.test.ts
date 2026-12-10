@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { openDatabase } from '../server/db'
+import { requireRemoteStaging } from '../server/load-metrics'
 import { postgresMigration, postgresQuery, schemaName } from '../server/postgres-sql'
 
 describe('database adapter and PostgreSQL compatibility', () => {
@@ -11,6 +12,18 @@ describe('database adapter and PostgreSQL compatibility', () => {
       .toBe('SELECT greatest(m.archived,g.archived,c.archived) FROM courses c ORDER BY c.sort_order')
     expect(postgresMigration('001_initial.sql', 'CREATE TABLE x (n INTEGER, b BLOB);')).toContain('n BIGINT, b BYTEA')
     expect(() => schemaName('x; DROP SCHEMA public')).toThrow()
+  })
+  it('rejects remote load settings without dedicated staging identities', () => {
+    const staged=new URL('postgresql://dpg-fictional-a.ohio-postgres.render.com/quizarena_loadtest')
+    const schema='qa_load_123456abcdef'
+    const origin='https://byterival-beta-staging-test.onrender.com'
+    vi.stubEnv('QA_LOAD_KEY','a'.repeat(64))
+    try {
+      expect(()=>requireRemoteStaging(staged,schema,origin)).not.toThrow()
+      expect(()=>requireRemoteStaging(staged,schema,'https://byterival.onrender.com')).toThrow()
+      expect(()=>requireRemoteStaging(staged,'byterival_app',origin)).toThrow()
+      expect(()=>requireRemoteStaging(new URL('postgresql://production.neon.tech/byterival'),schema,origin)).toThrow()
+    } finally { vi.unstubAllEnvs() }
   })
   it('serializes concurrent transactions and rolls back nested failures', async () => {
     const db = await openDatabase(':memory:')

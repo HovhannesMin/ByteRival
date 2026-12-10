@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { PoolClient } from 'pg'
-import type { LoadMetrics } from './load-metrics'
+import { requireRemoteStaging, type LoadMetrics } from './load-metrics'
 import { createStore, type DB } from './async-store'
 import { postgresMigration, postgresQuery, schemaName } from './postgres-sql'
 export type { DB } from './async-store'
@@ -20,7 +20,7 @@ export function verifyPassword(password: string, digest: string) {
   return timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(expected, 'hex'))
 }
 
-export async function openDatabase(path?: string, metrics?: LoadMetrics, migrate = true): Promise<DB> {
+export async function openDatabase(path?: string, metrics?: LoadMetrics, migrate: boolean | 'verify' = true): Promise<DB> {
   // Explicit paths are SQLite test fixtures. Production never falls back.
   const usePostgres = path === undefined && (process.env.DATABASE_BACKEND === 'postgres' || process.env.NODE_ENV === 'production')
   const url = usePostgres ? process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL : undefined
@@ -95,18 +95,28 @@ export async function openDatabase(path?: string, metrics?: LoadMetrics, migrate
   if (!migrate) return db
   try {
     await db.transaction(async () => {
-      if (url && process.env.NODE_ENV === 'production') {
-        const safe = await db.one<{ ready: number }>(`SELECT CASE WHEN current_database()='byterival'
-          AND current_schema()='byterival_app' AND to_regclass('byterival_app.games') IS NOT NULL
-          AND to_regclass('byterival_app.migrations') IS NOT NULL THEN 1 ELSE 0 END AS ready`)
-        if (!safe?.ready) throw new Error('Production database identity or classroom schema could not be verified.')
-        const baseline = await db.one('SELECT name FROM migrations WHERE name=?', '001_initial.sql')
-        if (!baseline) throw new Error('Production migration history could not be verified.')
-      } else if (url) await db.exec(`CREATE SCHEMA IF NOT EXISTS "${schemaName(process.env.PG_SCHEMA || '')}"`)
-      await db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)')
       const directory = resolve('migrations')
-      for (const file of readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()) {
-        if (await db.one('SELECT name FROM migrations WHERE name=?', file)) continue
+      const files = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort()
+      if (url && process.env.NODE_ENV === 'production') {
+        const staging = process.env.BYTERIVAL_ISOLATED_STAGING === '1'
+        const schema = staging ? schemaName(process.env.PG_SCHEMA || '') : 'byterival_app'
+        const expectedDatabase = staging ? 'quizarena_loadtest' : 'byterival'
+        if (staging) {
+          requireRemoteStaging(new URL(url), schema, process.env.PUBLIC_ORIGIN)
+          if (migrate !== 'verify') throw new Error('Staging migrations must run separately from application startup.')
+        }
+        const safe = await db.one<{ ready: number }>(`SELECT CASE WHEN current_database()=?
+          AND current_schema()=? AND to_regclass(?) IS NOT NULL AND to_regclass(?) IS NOT NULL
+          THEN 1 ELSE 0 END AS ready`, expectedDatabase, schema, schema + '.games', schema + '.migrations')
+        if (!safe?.ready) throw new Error('PostgreSQL database identity or classroom schema could not be verified.')
+        const baseline = await db.one('SELECT name FROM migrations WHERE name=?', '001_initial.sql')
+        if (!baseline) throw new Error('PostgreSQL baseline migration could not be verified.')
+      } else if (url && migrate !== 'verify') await db.exec(`CREATE SCHEMA IF NOT EXISTS "${schemaName(process.env.PG_SCHEMA || '')}"`)
+      if (migrate !== 'verify') await db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)')
+      const applied = new Set((await db.all<{ name: string }>('SELECT name FROM migrations')).map((row) => row.name))
+      for (const file of files) {
+        if (applied.has(file)) continue
+        if (migrate === 'verify') throw new Error('Database migration '+file+' must be applied by the migration role.')
         const sql = readFileSync(resolve(directory, file), 'utf8')
         await db.exec(url ? postgresMigration(file, sql) : sql)
         await db.run('INSERT INTO migrations VALUES (?)', file)
