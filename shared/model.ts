@@ -70,6 +70,7 @@ export type PublicInteraction =
 export const isInteractive = (type: string) => type === 'puzzle' || type === 'typed' || type === 'match'
 export const bankMetadata = z.object({
   topic: z.string().trim().max(100).optional(),
+  subtopic: z.string().trim().max(100).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
   difficulty: z.enum(difficulties).optional(),
 })
@@ -313,7 +314,7 @@ export type StudentProfile = {
     streak: number
   }[]
 }
-export type PublicQuestion = Omit<Question, 'answers' | 'explanation' | 'interaction' | 'source' | 'topic' | 'tags' | 'difficulty'> & {
+export type PublicQuestion = Omit<Question, 'answers' | 'explanation' | 'interaction' | 'source' | 'topic' | 'subtopic' | 'tags' | 'difficulty'> & {
   answers: (Omit<Question['answers'][number], 'correct'> & { canonicalIndex: number })[]
   interaction?: PublicInteraction
 }

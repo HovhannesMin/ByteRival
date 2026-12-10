@@ -66,6 +66,9 @@ const StaffMonthly = lazy(() => import('./student-staff').then((m) => ({ default
 const ArchiveTrash = lazy(() => import('./student-staff').then((m) => ({ default: m.ArchiveTrash })))
 const ImportStudents = lazy(() => import('./student-staff').then((m) => ({ default: m.ImportStudents })))
 
+const StudentAnalytics = lazy(() => import('./learning-analytics').then(m => ({ default: m.StudentAnalytics })))
+const LecturerLearningAnalytics = lazy(() => import('./learning-analytics').then(m => ({ default: m.LecturerLearningAnalytics })))
+
 function GuestJoinRedirect() {
   const [params] = useSearchParams()
   const query = new URLSearchParams(params)
@@ -121,6 +124,7 @@ function App() {
             <Route path="room/:room" element={<StudentRoom />} />
             <Route path="leaderboard" element={<StudentLeaderboard />} />
             <Route path="results" element={<StudentHome results />} />
+            <Route path="analytics" element={<StudentAnalytics />} />
             <Route path="settings" element={<StudentSettings />} />
           </Route>
           <Route element={<Admin />}>
@@ -142,6 +146,7 @@ function App() {
             <Route path="/quizzes/new" element={<NewQuiz />} />
             <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
             <Route path="/question-bank" element={<QuestionBank />} />
+            <Route path="/learning-analytics" element={<LecturerLearningAnalytics />} />
             <Route path="/question-analytics" element={<QuestionAnalytics />} />
             <Route path="/sessions" element={<Reports live />} />
             <Route path="/leaderboards/:id?" element={<Leaderboards />} />

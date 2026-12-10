@@ -1,3 +1,4 @@
+import { recordMastery } from './learning-analytics'
 import { characterIsSelectable, selectableCharacters } from '../shared/characters'
 import { randomInt } from 'node:crypto'
 import {
@@ -779,6 +780,14 @@ export class GameEngine {
         'INSERT INTO session_achievements VALUES ' + batch.map(() => '(?,?,?,?)').join(','),
         ...batch.flatMap(({ row, index }) => [game.id, row.id, awards[index].version, JSON.stringify(awards[index])]),
       )
+    }
+    if (game.ranked && !game.student_host && !game.retain_answers) {
+      const subjects = new Map(players.filter(player => !player.removed).map(player =>
+        [player.id, player.student_id ?? player.linked_student_id]))
+      const accepted = new Set(eligible)
+      await recordMastery(this.db, 'classroom', game.id, answers.filter(answer => accepted.has(answer.question_index)).map(answer => ({
+        student: subjects.get(answer.participant_id), question: version[answer.question_index], correct: answer.correct, elapsed: answer.elapsed,
+      })))
     }
     if (!game.retain_answers) await this.discardSubmissions(game)
     const now = this.clock()

@@ -45,7 +45,7 @@ import {
 } from '../shared/model'
 
 type Auth = { user: Lecturer | null }
-const pages = [
+const basePages = [
   { title: 'Overview', to: '/', icon: LayoutDashboard },
   { title: 'Courses', to: '/courses', icon: BookOpen },
   { title: 'My Groups', to: '/groups', icon: Users },
@@ -69,7 +69,7 @@ const pages = [
 const navigationGroups = [
   { title: 'Quizzes', paths: ['/quizzes/new', '/quizzes', '/question-bank', '/sessions', '/question-analytics'] },
   { title: 'Student Experience', paths: ['/student-accounts', '/student-requests', '/practice-permissions', '/practice-rooms'] },
-  { title: 'Analytics', paths: ['/leaderboards', '/monthly-leaderboard', '/reports'] },
+  { title: 'Analytics', paths: ['/leaderboards', '/monthly-leaderboard', '/reports', '/learning-analytics'] },
   { title: 'Management', paths: ['/archive', '/import-students', '/settings'] },
 ]
 
@@ -166,6 +166,8 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
   )
 }
 
+import { useLearningFlags } from './learning-context'
+
 export function Admin() {
   const { t } = useTranslation()
   const auth = useResource<Auth>('/auth')
@@ -215,6 +217,8 @@ function Shell({
   signOut: () => Promise<void>
 }) {
   const { t } = useTranslation()
+  const learning = useLearningFlags()
+  const pages = [...basePages, ...(learning.analytics ? [{ title: 'Learning Analytics', to: '/learning-analytics', icon: ChartNoAxesCombined }] : [])]
   const { data, error, refresh } = useResource<Dashboard>('/dashboard')
   const [menu, setMenu] = useState(false)
   const [account, setAccount] = useState(false)

@@ -1,4 +1,6 @@
-import { learningFlags } from './learning-modules'
+import { verifiedLearner } from './learning-auth'
+import { groupLearning, learnerAnalytics, learningDates } from './learning-analytics'
+import { requireLearning, learningFlags } from './learning-modules'
 import { answerInput } from '../shared/answer-policy'
 import { applyBank, bankEntry, bankFilter, bankInput, bankList, writeBank } from './question-bank'
 import { questionAnalytics, analyticsFilter } from './question-analytics'
@@ -400,6 +402,17 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   })
   api.use(express.json({ limit: '4mb' }))
   api.get('/learning/features', limit(60, 60_000, 'Too many requests.'), async (_req, res) => res.json(await learningFlags(db)))
+  api.get('/learning/me', limit(45, 60_000, 'Too many requests.'), async (req,res) => {
+    await requireLearning(db,'analytics')
+    const learner = await verifiedLearner(db,req.headers.cookie)
+    res.json(await learnerAnalytics(db,learner.id,body(learningDates,req.query)))
+  })
+  api.get('/learning/groups/:id', limit(45, 60_000, 'Too many requests.'), async (req,res) => {
+    await requireLearning(db,'analytics')
+    const staff = await signedIn(db,req.headers.cookie)
+    if (!staff) throw new Problem(401, 'Sign in as a lecturer.')
+    res.json(await groupLearning(db,staff.id,body(identifiers,req.params.id),body(learningDates,req.query)))
+  })
   api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))
   api.use('/account', accountRoutes(db))
   api.use('/admin',controlRouter(db,{games,notify,practiceNotify,connections:controlConnections}))

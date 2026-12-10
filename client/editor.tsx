@@ -983,6 +983,13 @@ function Editor({ quiz }: { quiz: Quiz }) {
                     maxLength={1500}
                   />
                 </label>
+                <div className="learning-filters">
+                  <label>{t('Topic')}<input value={q.topic ?? ''} maxLength={100} onChange={e => update({ ...q, topic: e.target.value })} /></label>
+                  <label>{t('Subtopic')}<input value={q.subtopic ?? ''} maxLength={100} onChange={e => update({ ...q, subtopic: e.target.value })} /></label>
+                  <label>{t('Difficulty')}<select value={q.difficulty ?? ''} onChange={e => update({ ...q, difficulty: (e.target.value || undefined) as Question['difficulty'] })}>
+                    {['','easy','medium','hard'].map(value => <option key={value} value={value}>{t(value || 'Unspecified')}</option>)}
+                  </select></label>
+                </div>
                       <button type="button" className="button secondary" onClick={async () => {
                   try {
                     await api('/question-bank', 'POST', [{ course_id: form.course_id, question: q }])

@@ -28,7 +28,10 @@ const modeDescriptions: Record<PracticeMode, string> = {
 }
 const modeIcons = { classic: BookOpen, lightning: Zap, level: Layers, neural: BrainCircuit }
 
+import { useLearningFlags } from './learning-context'
+
 export function StudentShell() {
+  const learning = useLearningFlags()
   const { t } = useTranslation()
   const auth = useResource<{ user: StudentIdentity | null; preview?: boolean; independent?: boolean }>('/student/auth')
   const location = useLocation()
@@ -178,7 +181,7 @@ export function StudentShell() {
           ['Overview', '/student'], ['Quiz Library', '/student/library'], ['Practice Arena', '/student/practice'],
           ['Join a Group', '/student/enrollment'], ['Host a Live Quiz', '/student/live'],
           ['Join private room', '/student/join'], ['Join live class', '/join'], ['Monthly Leaderboard', '/student/leaderboard'],
-          ['My Results', '/student/results'], ['Settings', '/student/settings'],
+          ['My Results', '/student/results'], ...(learning.analytics ? [['Learning Analytics', '/student/analytics']] : []), ['Settings', '/student/settings'],
         ].map(([label, path]) => <NavLink key={path} to={path} end onClick={() => setNavOpen(false)}>{t(label)}</NavLink>)}
         </nav>
       </div>}

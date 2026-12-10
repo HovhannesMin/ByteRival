@@ -1,3 +1,4 @@
+import { recordMastery } from './learning-analytics'
 import { randomInt } from 'node:crypto'
 import { playerQuestion, publicQuestion } from './answer-order'
 import { allowNewRooms, controlSettings } from './control-policy'
@@ -418,8 +419,11 @@ export class Practice {
     return this.db.all<Answer>('SELECT * FROM practice_answers WHERE room_id=? AND round_index<=?', room, last)
   }
   private async finish(room: Room, questions: Question[]) {
-    const rows = await this.standings(room, questions, await this.players(room.id),
-      await this.answers(room.id, room.round_index), room.round_index, room.host_id)
+    const answers = await this.answers(room.id, room.round_index)
+    const rows = await this.standings(room, questions, await this.players(room.id), answers, room.round_index, room.host_id)
+    if (!room.retain_answers) await recordMastery(this.db, 'practice', room.id, answers.map(answer => ({
+      student: answer.student_id, question: questions[answer.round_index], correct: answer.correct, elapsed: answer.elapsed,
+    })))
     for (const row of rows) {
       await this.db.run('INSERT INTO practice_results VALUES (?,?,?,?,?,?,?)',
         room.id, row.student, row.rank, row.score, row.correct, row.questions, row.streak)
