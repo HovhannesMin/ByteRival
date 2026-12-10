@@ -1,6 +1,13 @@
 # ByteRival progress
 
-Updated 2026-12-07.
+Updated 2026-12-10.
+
+## Answer retention
+
+- New classroom and registered practice rooms keep submissions during play for scoring, automatic submission and reconnection. Completion or cancellation clears answer choices, per-answer timing and drafts. Existing room histories and published quiz versions are preserved.
+- Saved classroom standings include only results associated with an identified student or an authenticated student host participant. Unlinked participants can view the final game standings for up to 15 minutes while the process stays up.
+- Registered practice keeps account-level scores. Review shows the published answer key, and retry by incorrect answer remains available for older rooms with retained submissions.
+- Verified on SQLite and isolated PostgreSQL, including browser flows, score recovery after restart, and the migration against a restored backup with matching history in 54 existing tables.
 
 ## Control Center
 

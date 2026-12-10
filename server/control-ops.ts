@@ -10,6 +10,7 @@ import { saveControlSettings, settingsInput } from './control-policy'
 import { hash, id, Problem, required, type DB } from './db'
 import { reviewEnrollment } from './enrollment'
 import type { GameEngine } from './game'
+import { discardPracticeSubmissions } from './practice'
 
 export const confirmation = {confirm:z.literal(true),reason:z.string().trim().min(5).max(240)}
 const accountType=z.enum(['lecturer','student'])
@@ -116,7 +117,7 @@ export async function changeControl(db:DB,deps:ControlDeps,session:ControlSessio
           const closed=await db.run(`UPDATE practice_rooms SET phase='cancelled',deadline=NULL WHERE id=? AND kind='private'
             AND phase IN ('lobby','question','reveal') AND expires>?`,payload.id,Date.now())
           if(!closed.changes) throw new Problem(404,'Active room unavailable.')
-          await db.run('DELETE FROM practice_answer_drafts WHERE room_id=?',payload.id)
+          await discardPracticeSubmissions(db, payload.id)
           after=()=>deps.practiceNotify(payload.id)
         }
         return

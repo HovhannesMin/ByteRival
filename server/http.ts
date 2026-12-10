@@ -574,6 +574,8 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const room = body(gameIdSchema, req.params.room)
     const raw = playerToken(guests, req.headers.cookie, room)
     if (!raw) throw new Problem(403, 'This player session is unavailable.')
+    const temporary = await games.temporaryPlayerResult(room, raw)
+    if (temporary) { res.json(temporary); return }
     const result = required(await db.one<{
       name: string; avatar: number; rank: number; score: number; correct: number; questions: number; rankingMode: import('../shared/ranking').RankingMode; snapshot?: string
     }>(`SELECT p.display_name AS name,p.avatar,coalesce(r.shared_rank,r.rank) AS rank,r.score,r.correct,r.questions,g.ranking_mode AS "rankingMode",a.snapshot
@@ -1186,16 +1188,17 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       ['Rank', 'Student', 'Points', 'Correct', 'Answered', 'Correct response time (ms)', 'Eligible questions', 'Accuracy (%)'],
       ...result.rankings.map((r) => [r.rank, r.name, r.score, r.correct, r.answered, r.correctTime, r.questions,
         r.questions ? (accuracyRatio(r.correct, r.questions) * 100).toFixed(2) : '']),
-      [],
-      ['Student', 'Question', 'Selected', 'Correct', 'Points', 'Response time (ms)'],
-      ...result.answers.map((a) => [
-        a.name,
-        a.question,
-        a.selected.join(' / '),
-        a.skipped ? 'Skipped' : a.correct ? 'Yes' : 'No',
-        a.points,
-        a.elapsed,
-      ]),
+      ...(result.retainedAnswers ? [[],
+        ['Student', 'Question', 'Selected', 'Correct', 'Points', 'Response time (ms)'],
+        ...result.answers.map((a) => [
+          a.name,
+          a.question,
+          a.selected.join(' / '),
+          a.skipped ? 'Skipped' : a.correct ? 'Yes' : 'No',
+          a.points,
+          a.elapsed,
+        ]),
+      ] : []),
     ])
   })
   staff.get('/reports/:id', async (req, res) => {
@@ -1220,6 +1223,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
         }>(
           `SELECT p.id,p.display_name,p.student_id,p.linked_student_id,p.guest_workspace,s.display_name AS linked_name
           FROM participants p JOIN results r ON r.game_id=p.game_id AND r.participant_id=p.id
+          JOIN games x ON x.id=p.game_id AND x.retain_answers=1
           LEFT JOIN students s ON s.id=p.linked_student_id
           WHERE p.game_id=? AND p.id=? AND p.removed=0`,
           session.id,

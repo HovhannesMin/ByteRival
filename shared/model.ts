@@ -269,6 +269,7 @@ export type PersonalResult = {
   performance?: AchievementSnapshot
 }
 export type SessionReport = {
+  retainedAnswers: boolean
   session: SessionSummary
   rankings: (Ranking & { linkedStudentName: string | null; guestWorkspace: number; performance?: AchievementSnapshot })[]
   questions: {

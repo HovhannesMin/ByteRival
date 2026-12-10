@@ -38,7 +38,7 @@ const mean = (values: number[]) => values.length ? values.reduce((sum, value) =>
 const limit = 60
 export async function questionAnalytics(db: DB, owner: string, filters: z.infer<typeof analyticsFilter>) {
   const bind: (string | number)[] = [owner]
-  let where = "c.owner=? AND x.completed IS NOT NULL AND x.phase IN ('FINAL_PODIUM','COMPLETED')"
+  let where = "c.owner=? AND x.completed IS NOT NULL AND x.retain_answers=1 AND x.phase IN ('FINAL_PODIUM','COMPLETED')"
   for (const [predicate, value] of [['c.id=?', filters.course], ['g.id=?', filters.group], ['a.quiz_id=?', filters.quiz],
     ['x.id=?', filters.session], ['x.completed>=?', filters.from], ['x.completed<=?', filters.to]] as const) {
     if (value !== undefined) { where += ' AND ' + predicate; bind.push(value) }

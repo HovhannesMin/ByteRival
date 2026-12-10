@@ -164,7 +164,7 @@ export function ReportPage() {
     ) : (
       <p role="status">{t('Loading session report…')}</p>
     )
-  const { session, rankings, questions, answers } = result.data
+  const { session, rankings, questions, answers, retainedAnswers } = result.data
   const pollOnly = questions.length > 0 && questions.every((q) => q.poll)
   const linkingResult = rankings.find((row) => row.id === linking)
   const scores = rankings.map((row) => row.score)
@@ -224,6 +224,7 @@ export function ReportPage() {
           <button className="button primary" disabled={rematchBusy}>{t('Create room')}</button>
         </form>
       </Modal>}
+      {!retainedAnswers && <p className="muted">{t('Individual answers are discarded when the session ends. Only linked scores are saved.')}</p>}
       {pollOnly ? (
         <section className="panel">
           <h2>{t('Poll session complete')}</h2>
@@ -231,7 +232,7 @@ export function ReportPage() {
         </section>
       ) : <>
       <LecturerAwards report={result.data} />
-      <details className="panel">
+      {retainedAnswers && <details className="panel">
         <summary>{t('Private performance insights')}</summary>
         <ul>
           {(() => {
@@ -258,7 +259,7 @@ export function ReportPage() {
             </>
           })()}
         </ul>
-      </details>
+      </details>}
       <section className="panel">
         <div className="stat-line">
           {[
@@ -324,7 +325,7 @@ export function ReportPage() {
                         </Link>
                       )}
                       {Boolean(r.guestWorkspace) && <span>{t('Guest practice')}</span>}
-                      {!r.guestWorkspace && (!r.student || r.linkedStudentName !== null) && (
+                      {retainedAnswers && !r.guestWorkspace && (!r.student || r.linkedStudentName !== null) && (
                         <button
                           type="button"
                           className="text-button"
@@ -353,7 +354,7 @@ export function ReportPage() {
           </table>
         </div>
       </section>
-      <section className="section analytics-grid">
+      {retainedAnswers && <section className="section analytics-grid">
         <BarChart
           title={t('Most difficult questions')}
           rows={difficult.map((q) => ({
@@ -371,10 +372,10 @@ export function ReportPage() {
             detail: t('{0} votes', o.count),
           }))}
         />
-      </section>
+      </section>}
       </>}
       <section className="section panel">
-        <h2>{t('Question performance')}</h2>
+        <h2>{t(retainedAnswers ? 'Question performance' : 'Quiz answers')}</h2>
         <div className="report-questions">
           {questions.map((q) => {
             const votes = q.options.reduce((total, option) => total + option.count, 0)
@@ -383,7 +384,7 @@ export function ReportPage() {
               <summary>
                 {q.index + 1}. {q.text}
                 <Badge tone={q.skipped ? 'neutral' : 'purple'}>
-                  {q.skipped ? t('Skipped') : q.poll ? t('Fun Poll') : percent(q.accuracy)}
+                  {q.skipped ? t('Skipped') : q.poll ? t('Fun Poll') : retainedAnswers ? percent(q.accuracy) : t('Quiz question')}
                 </Badge>
               </summary>
               {q.image && <QuizMedia src={q.image} alt={q.imageAlt || t('Question illustration')} caption={q.caption} />}
@@ -395,10 +396,10 @@ export function ReportPage() {
                     <span className="report-option-symbol" aria-hidden="true">{shapes[index]}</span>
                     {o.text} {o.code && <QuestionCode code={o.code} language={q.language} inline />} {o.correct && <Badge tone="live">{t('Correct')}</Badge>}
                     {o.image && <QuizMedia src={o.image} alt={o.imageAlt || t('Answer illustration')} caption={o.caption} />}
-                    <strong>
+                    {retainedAnswers && <strong>
                       {o.count} {t(o.count === 1 ? 'vote' : 'votes')}
                       {q.poll && <> · {percent(votes ? o.count / votes : 0)}</>}
-                    </strong>
+                    </strong>}
                   </li>
                 ))}
               </ul>
@@ -407,7 +408,7 @@ export function ReportPage() {
           })}
         </div>
       </section>
-      {!pollOnly && <section className="section panel">
+      {!pollOnly && retainedAnswers && <section className="section panel">
         <h2>{t('Student answers')}</h2>
         <div className="table-scroll">
           <table>

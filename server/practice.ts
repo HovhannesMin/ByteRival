@@ -19,7 +19,7 @@ type Room = {
   kind: PracticeKind; mode: PracticeMode; seconds: number | null; phase: PracticeState['phase']
   round_index: number; question_ids: string; created: number; started: number | null
   deadline: number | null; expires: number; quiz_id: string; title: string
-  questions: string; group_name: string; owner: string; granted_version: string; answer_policy: 1 | 2
+  questions: string; group_name: string; owner: string; granted_version: string; answer_policy: 1 | 2; retain_answers: 0 | 1
 }
 type Grant = {
   quiz_id: string; group_id: string; version_id: string; title: string; questions: string
@@ -145,6 +145,12 @@ export async function setPublicPracticePermission(db: DB, owner: string, quiz: s
       ON CONFLICT(quiz_id) DO UPDATE SET version_id=excluded.version_id`, quiz, version)
   })
 }
+export async function discardPracticeSubmissions(db: DB, room: string) {
+  await db.run('DELETE FROM practice_answer_drafts WHERE room_id=?', room)
+  await db.run(`DELETE FROM practice_answers WHERE room_id=? AND EXISTS
+    (SELECT 1 FROM practice_rooms WHERE id=? AND retain_answers=0)`, room, room)
+}
+
 export class Practice {
   private readonly draftBatch: ReturnType<typeof roomBatch<PracticeDraftRequest, AnswerReceipt>>
   constructor(private readonly db: DB, private readonly clock = Date.now, private readonly joinOrigin?: string, private readonly editableAnswers = true) {
@@ -210,7 +216,7 @@ export class Practice {
       let selection = all.filter((q) => !input.topic || q.topic === input.topic)
       if (input.retry) {
         const source = await this.room(user, input.retry)
-        if (source.phase !== 'completed' || source.version_id !== grant.version_id || source.group_id !== grant.group_id)
+        if (!source.retain_answers || source.phase !== 'completed' || source.version_id !== grant.version_id || source.group_id !== grant.group_id)
           throw new Problem(409, 'Incorrect questions are unavailable for retry.')
         const correct = await this.db.all<{ round_index: number }>(
           'SELECT round_index FROM practice_answers WHERE room_id=? AND student_id=? AND correct=1', source.id, user.id)
@@ -227,8 +233,8 @@ export class Practice {
       if ((ongoing?.total ?? 0) >= 5) throw new Problem(409, 'Close an existing practice room first.')
       const room = id()
       await this.db.run(`INSERT INTO practice_rooms
-        (id,group_id,version_id,host_id,kind,mode,seconds,question_ids,pin,phase,created,expires,rematch_of,answer_policy)
-        VALUES (?,?,?,?,?,?,?,?,?,'lobby',?,?,?,?)`, room, grant.group_id, grant.version_id, user.id, input.kind, input.mode,
+        (id,group_id,version_id,host_id,kind,mode,seconds,question_ids,pin,phase,created,expires,rematch_of,answer_policy,retain_answers)
+        VALUES (?,?,?,?,?,?,?,?,?,'lobby',?,?,?,?,0)`, room, grant.group_id, grant.version_id, user.id, input.kind, input.mode,
         seconds, JSON.stringify(chosen.map((q) => q.id)), input.kind === 'private' ? await this.pin() : null,
         now, now + lifetime, previous?.id ?? null, this.editableAnswers ? 2 : 1)
       await this.addPlayer(room, user)
@@ -270,7 +276,7 @@ export class Practice {
         throw new Problem(409, 'This practice session has ended.')
       if (index !== room.round_index) throw new Problem(409, 'This round has already changed.')
       if (action === 'close') {
-        if (room.answer_policy === 2) await this.db.run('DELETE FROM practice_answer_drafts WHERE room_id=?', roomId)
+        await discardPracticeSubmissions(this.db, roomId)
         await this.db.run("UPDATE practice_rooms SET phase='cancelled',deadline=NULL WHERE id=?", roomId)
         return
       }
@@ -418,7 +424,18 @@ export class Practice {
       await this.db.run('INSERT INTO practice_results VALUES (?,?,?,?,?,?,?)',
         room.id, row.student, row.rank, row.score, row.correct, row.questions, row.streak)
     }
+    if (!room.retain_answers) await discardPracticeSubmissions(this.db, room.id)
     await this.db.run("UPDATE practice_rooms SET phase='completed',completed=?,deadline=NULL WHERE id=?", this.clock(), room.id)
+  }
+  private async completedStandings(room: string, viewer: string) {
+    const rows = await this.db.all<Pick<PracticeStanding, 'name' | 'avatar' | 'rank' | 'score' | 'correct' | 'questions' | 'streak'> & { student: string }>(
+      `SELECT p.student_id AS student,p.name,p.avatar,r.rank,r.score,r.correct,r.questions,r.streak
+       FROM practice_results r JOIN practice_players p ON p.room_id=r.room_id AND p.student_id=r.student_id
+       WHERE r.room_id=? ORDER BY r.rank,p.student_id`, room)
+    return rows.map((row) => ({
+      ...row, id: hash(room + row.student).slice(0, 24), you: row.student === viewer,
+      time: 0, currentStreak: 0, nodes: [], stages: [],
+    }))
   }
   async advance() {
     const now = this.clock()
@@ -431,7 +448,7 @@ export class Practice {
         const room = await this.db.one<Room>('SELECT r.*,v.questions FROM practice_rooms r JOIN quiz_versions v ON v.id=r.version_id WHERE r.id=?', id)
         if (!room || room.phase === 'completed' || room.phase === 'cancelled') continue
         if (room.expires <= now) {
-          if (room.answer_policy === 2) await this.db.run('DELETE FROM practice_answer_drafts WHERE room_id=?', id)
+          await discardPracticeSubmissions(this.db, id)
           await this.db.run("UPDATE practice_rooms SET phase='cancelled',deadline=NULL WHERE id=?", id)
         } else if (room.phase === 'question' && now >= (room.deadline ?? Infinity))
           await this.lockRound(room, this.questions(room)[room.round_index])
@@ -454,13 +471,16 @@ export class Practice {
       const reveal = phase === 'reveal'
       const visible = phase === 'question' || reveal
       const q = visible ? questions[room.round_index] : undefined
-      const answers = q || phase === 'completed' ? await this.answers(room.id, room.round_index) : []
+      const completed = phase === 'completed'
+      const answers = q || (completed && room.retain_answers) ? await this.answers(room.id, room.round_index) : []
       const own = q && answers.find((a) => a.student_id === user.id && a.round_index === room.round_index)
       const draft = room.answer_policy === 2 && phase === 'question' ? await this.db.one<DraftRow>(
         'SELECT selected,revision,elapsed FROM practice_answer_drafts WHERE room_id=? AND round_index=? AND student_id=?',
         room.id,room.round_index,user.id) : undefined
-      const standings = reveal || phase === 'completed' || (visible && room.round_index > 0)
-        ? await this.standings(room, questions, players, answers, room.round_index - Number(phase === 'question'), user.id) : []
+      const standings = completed && !room.retain_answers
+        ? await this.completedStandings(room.id, user.id)
+        : reveal || completed || (visible && room.round_index > 0)
+          ? this.standings(room, questions, players, answers, room.round_index - Number(phase === 'question'), user.id) : []
       const progress = room.mode === 'level' && room.round_index >= 0
         ? practiceProgress(questions, room.round_index, phase) : undefined
       const safe = ({ student: _student, time: _time, ...row }: typeof standings[number]): PracticeStanding => row
@@ -485,7 +505,8 @@ export class Practice {
         } : undefined,
         me: personal ? safe(personal) : undefined,
         standings: reveal || phase === 'completed' ? (questions.every((q) => q.type === 'poll') ? [] : standings.map(safe)) : undefined,
-        rematch: match?.id ?? null, canReview: phase === 'completed' && room.version_id === room.granted_version,
+        rematch: match?.id ?? null, canReview: completed && room.version_id === room.granted_version,
+        canRetry: completed && Boolean(room.retain_answers) && room.version_id === room.granted_version,
       }
     })
   }
@@ -496,7 +517,7 @@ export class Practice {
     const room = await this.room(user, roomId)
     if (room.phase !== 'completed' || room.granted_version !== room.version_id)
       throw new Problem(403, 'Review is unavailable for this quiz version.')
-    const own = new Map((await this.answers(room.id, room.round_index)).filter((a) => a.student_id === user.id).map((a) => [a.round_index, a]))
+    const own = new Map((room.retain_answers ? await this.answers(room.id, room.round_index) : []).filter((a) => a.student_id === user.id).map((a) => [a.round_index, a]))
     return this.questions(room).map((q, index) => ({
       question: playerQuestion(publicQuestion(q), room.id, user.id),
       selected: own.get(index) ? JSON.parse(own.get(index)!.selected) as string[] : [],

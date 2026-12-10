@@ -20,6 +20,12 @@ The arena and Guest Workspace share a visibility-aware motion controller, resolu
 - Each WebSocket connection authenticates for a single room and role. Participant tokens can be rotated by a verified rejoin. During a question, a player snapshot includes only that player's saved draft and the score from completed rounds. Correct flags and explanations stay server-side until reveal.
 - Uploads accept authenticated PNG, JPEG, WebP and GIF with signature, decode and resource limits. Private media reads require workspace ownership or a verified player in a room that has reached the question. Vite excludes server files, secrets, repository internals and databases from local network serving.
 
+## Answer retention
+
+Migration `023_answer_retention.sql` marks existing rooms as retaining their historical details. New room creation sets the policy to discard participant submissions. Submission rows and drafts are temporary PostgreSQL or SQLite state while a game is open. Finalization saves the eligible results and deletes the submission rows in the same transaction. Cancelling or expiring a room also clears its temporary submissions. Published quiz versions keep their answer keys.
+
+Classroom results persist for roster-linked participants and verified accounts in student-hosted rooms. Registered practice persists account-associated scores and aggregate standings. Brief, bounded in-memory podiums display final rankings for unlinked players without persisting their scores. Reports keep existing historical detail and exclude new rooms from per-question response analytics.
+
 ## Game state and results
 
 The engine stores phase, timing, frozen quiz content, participants, rounds and answers through the database adapter. A six-digit PIN is unique among active games. Snapshots use stable answer IDs and a deterministic room shuffle. The countdown uses the server's recorded start and deadline. The authoritative server clock rejects late submissions. Duplicate answers are constrained by game, participant and round.
@@ -36,7 +42,7 @@ A Multiple Correct question awards a fraction of its timed full score equal to t
 
 Cumulative results select the first eligible completed ranked attempt per assignment and student across history. The separate accuracy board divides total correct answers by total eligible questions over these sessions. Group and date filters apply to those credited attempts. If the earliest session is excluded, the next eligible attempt can take its place. Invalidation and restoration are audited. Group standings, reports and achievements are calculated from durable historical rows.
 
-The lecturer can link a nickname result to an active student in the same group after a game. The link supplies the student identity for profile history and cumulative results. It leaves the participant's sign-in identity, nickname and saved score intact. A unique database index limits each student to one result per game, including verified participants. Link changes and removals are audited.
+For historical rooms that retained all standings, the lecturer can link a nickname result to an active student in the same group after a game. The link supplies the student identity for profile history and cumulative results. It leaves the participant's sign-in identity, nickname and saved score intact. A unique database index limits each student to one result per game, including verified participants. Link changes and removals are audited.
 
 ## Guest Workspace and anonymous practice
 

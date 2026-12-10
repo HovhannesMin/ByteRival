@@ -264,8 +264,8 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
   const session = required((await sessions(db, owner, undefined, game))[0])
   if (!session.completed) throw new Error('Reports are available after the game.')
   const version = required(
-    (await db.one<{ questions: string }>(
-      'SELECT v.questions FROM games x JOIN quiz_versions v ON v.id=x.version_id WHERE x.id=?',
+    (await db.one<{ questions: string; retain_answers: number }>(
+      'SELECT v.questions,x.retain_answers FROM games x JOIN quiz_versions v ON v.id=x.version_id WHERE x.id=?',
       game,
     )),
   )
@@ -283,7 +283,7 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
   const rankings = resultRows.map(({ award_snapshot, ...row }) => ({
     ...row, performance: award_snapshot ? JSON.parse(award_snapshot) as NonNullable<SessionReport['rankings'][number]['performance']> : undefined,
   }))
-  const answers = (await db.all<{
+  const answers = version.retain_answers ? await db.all<{
     name: string
     question_index: number
     selected: string
@@ -293,13 +293,14 @@ export async function report(db: DB, owner: string, game: string): Promise<Sessi
   }>(
     'SELECT p.display_name AS name,a.* FROM answers a JOIN participants p ON p.id=a.participant_id WHERE a.game_id=? ORDER BY a.question_index,p.display_name',
     game,
-  ))
+  ) : []
   const rounds = (await db.all<{ question_index: number; skipped: number }>(
     'SELECT question_index,skipped FROM rounds WHERE game_id=? ORDER BY question_index',
     game,
   ))
   const skipped = new Set(rounds.filter((round) => round.skipped).map((round) => round.question_index))
   return {
+    retainedAnswers: Boolean(version.retain_answers),
     session,
     rankings,
     questions: rounds.map((round) => {
@@ -362,9 +363,11 @@ export async function studentProfile(db: DB, owner: string, studentId: string): 
     studentId,
     owner,
   ))
-  const history = (await db.all<StudentProfile['history'][number] & { participant: string }>(
+  const history = (await db.all<StudentProfile['history'][number] & { participant: string; snapshot: string | null }>(
     `SELECT x.id,v.title,a.group_id,g.name AS "group",x.completed,
-    r.score,coalesce(r.shared_rank,r.rank) AS rank,r.correct,r.questions,x.ranking_mode AS "rankingMode",p.id AS participant,0 AS streak FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
+    r.score,coalesce(r.shared_rank,r.rank) AS rank,r.correct,r.questions,x.ranking_mode AS "rankingMode",p.id AS participant,0 AS streak,
+    (SELECT sa.snapshot FROM session_achievements sa WHERE sa.game_id=r.game_id AND sa.participant_id=r.participant_id) AS snapshot
+    FROM participants p JOIN results r ON r.participant_id=p.id AND r.game_id=p.game_id
     JOIN games x ON x.id=r.game_id JOIN quiz_versions v ON v.id=x.version_id JOIN assignments a ON a.id=x.assignment_id
     JOIN groups g ON g.id=a.group_id WHERE coalesce(p.student_id,p.linked_student_id)=? AND x.completed IS NOT NULL ORDER BY x.completed DESC`,
     studentId,
@@ -375,7 +378,8 @@ export async function studentProfile(db: DB, owner: string, studentId: string): 
       const entry = (await leaderboard(db, g.id)).find((row) => row.id === studentId)
       return { ...g, rank: entry?.rank, total: entry?.score ?? 0 }
     })),
-    history: await Promise.all(history.map(async ({ participant, ...entry }) => {
+    history: await Promise.all(history.map(async ({ participant, snapshot, ...entry }) => {
+      if (snapshot) return { ...entry, streak: (JSON.parse(snapshot) as { longestStreak: number }).longestStreak }
       const rounds = (await db.all<{ correct: number | null }>(
         `SELECT a.correct FROM rounds r LEFT JOIN answers a ON a.game_id=r.game_id
       AND a.question_index=r.question_index AND a.participant_id=? WHERE r.game_id=? AND r.skipped=0 AND r.is_poll=0 ORDER BY r.question_index`,
@@ -400,7 +404,7 @@ export async function difficultQuestions(db: DB, groupId: string) {
     (SELECT count(*) FROM results r WHERE r.game_id=x.id) AS players
     FROM games x JOIN quiz_versions v ON v.id=x.version_id JOIN assignments qa ON qa.id=x.assignment_id
     JOIN rounds rd ON rd.game_id=x.id LEFT JOIN answers a ON a.game_id=x.id AND a.question_index=rd.question_index
-    WHERE qa.group_id=? AND x.completed IS NOT NULL AND x.invalidated=0 AND rd.skipped=0 AND rd.is_poll=0
+    WHERE qa.group_id=? AND x.completed IS NOT NULL AND x.retain_answers=1 AND x.invalidated=0 AND rd.skipped=0 AND rd.is_poll=0
     GROUP BY x.id,v.questions,rd.question_index`,
     groupId,
   ))

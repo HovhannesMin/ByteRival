@@ -120,7 +120,7 @@ afterEach(async () => {
 describe('Student Universe', () => {
   it('keeps the previous schema rows intact, gates account claiming, and invalidates old sessions on assisted reset', async () => {
     expect(await db.one('SELECT first_name,last_name,created FROM students WHERE id=?','old')).toEqual({ first_name: 'Ani', last_name: 'Example', created: 123456 })
-    expect(await db.all('SELECT name FROM migrations')).toHaveLength(22)
+    expect(await db.all('SELECT name FROM migrations')).toHaveLength(23)
     expect(await db.all('SELECT id FROM control_owner')).toEqual([])
     expect(await db.one('SELECT name FROM migrations WHERE name=?', '021_student_enrollment.sql')).toBeDefined()
     expect(await db.all('SELECT id FROM organizations')).toEqual([])
@@ -205,7 +205,10 @@ describe('Student Universe', () => {
     db = await open()
     practice = new Practice(db, () => now, undefined, false)
     expect((await practice.state(user('host'), room)).standings?.map((row) => row.correct)).toEqual([3,2])
-    expect((await db.all('SELECT * FROM practice_answers')).length).toBe(6)
+    expect(await db.all('SELECT * FROM practice_answers WHERE room_id=?', room)).toEqual([])
+    expect(await practice.review(user('host'), room)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ selected: [], correct: ['one'] }),
+    ]))
     expect((await db.all('SELECT * FROM practice_results')).length).toBe(2)
     expect(await leaderboard(db, 'group-a')).toEqual(baseline)
     expect(await leaderboard(db, 'group-a', null, null, 'accuracy')).toEqual(baselineAccuracy)
@@ -241,7 +244,9 @@ describe('Student Universe', () => {
     expect(await newPractice.state(user('host'), room)).toMatchObject({ phase: 'reveal', me: { score: 667, correct: 0, streak: 0 },
       reveal: { partial: { selectedCorrect: 2, totalCorrect: 3 } } })
     await newPractice.action(user('host'), room, 'next', 0)
-    expect(await db.all('SELECT * FROM practice_answers WHERE room_id=?', room)).toHaveLength(2)
+    expect(await db.all('SELECT * FROM practice_answers WHERE room_id=?', room)).toEqual([])
+    expect(await db.all('SELECT * FROM practice_answer_drafts WHERE room_id=?', room)).toEqual([])
+    expect((await newPractice.state(user('host'), room)).me).toMatchObject({ score: 667, questions: 1 })
     await setGuestPermission(db, 'teacher', 'quiz', true)
     const guest = new GuestPractice(db, () => now)
     try {
@@ -276,11 +281,11 @@ describe('Student Universe', () => {
       const state = await practice.state(user('host'), level)
       expect(state.difficulty).toBe(stage)
       await practice.answer(user('host'), level, state.question!.id, [index === 1 ? 'two' : 'one'], now)
+      if (index === 2) expect((await practice.state(user('host'), level)).me?.stages.map((row) => row.correct)).toEqual([1,0,1])
       await practice.action(user('host'), level, 'next', index)
     }
-    expect((await practice.state(user('host'), level)).me?.stages.map((row) => row.correct)).toEqual([1,0,1])
-    const retry = await practice.create(user('host'), { ...input, mode: 'classic', retry: level })
-    expect((await practice.state(user('host'), retry)).total).toBe(1)
+    expect(await practice.state(user('host'), level)).toMatchObject({ canRetry: false, me: { correct: 2, questions: 3 } })
+    await expect(practice.create(user('host'), { ...input, mode: 'classic', retry: level })).rejects.toMatchObject({ status: 409 })
     expect(monthPeriod('2026-12','Asia/Yerevan')[0]).toBe(Date.parse('2026-11-30T20:00:00Z'))
     expect(monthPeriod('2026-03','America/New_York')[1]).toBe(Date.parse('2026-04-01T04:00:00Z'))
   })

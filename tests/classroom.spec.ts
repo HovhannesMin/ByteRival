@@ -47,6 +47,21 @@ function databaseEnv() {
   return { DATABASE_BACKEND: postgresTest ? 'postgres' : 'sqlite', PG_SCHEMA: testSchema, DATABASE_PATH: join(dir, 'browser.sqlite') }
 }
 
+async function useHistoricalAnswerPolicy(game: string) {
+  if (postgresTest) {
+    const { default: pg } = await import('pg')
+    const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL })
+    await client.connect()
+    try { await client.query(`UPDATE "${testSchema}".games SET retain_answers=1 WHERE id=$1`, [game]) }
+    finally { await client.end() }
+  } else {
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(join(dir, 'browser.sqlite'))
+    try { db.prepare('UPDATE games SET retain_answers=1 WHERE id=?').run(game) }
+    finally { db.close() }
+  }
+}
+
 async function emailField(email: string, kind: string, field: 'code' | 'link') {
   let value: string | undefined
   await expect.poll(() => {
@@ -459,6 +474,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     await expect(host.getByRole('heading', { name: quizName, exact: true })).toBeVisible()
     await expect(host).toHaveURL(/\/host\/[a-f0-9-]+$/)
     const game = host.url().split('/').at(-1)!
+    await useHistoricalAnswerPolicy(game)
     const pin = (await host.getByTestId('room-pin').textContent())!
     expect(pin).toMatch(/^\d{6}$/)
     await expect(host.getByRole('img', { name: 'Scan the QR code to join' })).toBeVisible()
@@ -535,11 +551,13 @@ test('one lecturer and five students complete a persistent ranked game', async (
       el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))).toBe(true)
     expect(await pages[0].getByRole('button', { name: correct, exact: true }).evaluate((el) =>
       el.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))).toBe(false)
-    await pages[0].evaluate(() => {
+    expect(await pages[0].evaluate(() => {
       window.getSelection()?.removeAllRanges()
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    })
-    await pages[0].keyboard.press('Control+x')
+      return document.body.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'x', ctrlKey: true, bubbles: true, cancelable: true,
+      }))
+    })).toBe(false)
     await expect(pages[0].getByText('Copying questions and answer choices is disabled on this screen.')).toBeVisible()
     await expect.poll(attemptKinds).toEqual(['copy', 'cut'])
     await pages[0].getByRole('button', { name: 'Dismiss', exact: true }).click()
@@ -727,6 +745,7 @@ test('one lecturer and five students complete a persistent ranked game', async (
     const nextGame = await write<{ id: string; pin: string }>(teacher.request, '/games', {
       assignment_id: followUp.id,
     })
+    await useHistoricalAnswerPolicy(nextGame.id)
     await joinByNicknameInArmenian(pages[4], nextGame.pin, 'A Different Nickname')
     await write(teacher.request, `/games/${nextGame.id}/action`, { action: 'start' })
     await expect(pages[4].getByRole('heading', { name: questionText })).toBeVisible()
@@ -901,6 +920,7 @@ test('interactive gameplay, private fair play, bank and analytics', async ({ bro
     const room = await write<{ id: string; pin: string }>(staff.request, '/games', {
       assignment_id: assignment.id, monitoring: 'strict', fullscreenMonitoring: true,
     })
+    await useHistoricalAnswerPolicy(room.id)
     await host.goto(origin + '/host/' + room.id)
     await write(phone.request, '/join', { pin: room.pin, nickname: 'Interactive Guest', avatar: 36 })
     await student.goto(origin + '/play/' + room.id)
@@ -1605,8 +1625,8 @@ test('Guest Workspace animates accessibly and isolates anonymous quiz and room a
       expect(await socket.timeout(4500).emitWithAck('room:answer', { question: questions[0].id, selected: ['right'] })).toEqual({ ok: true })
       await write(host.request, '/games/' + friends.id + '/action', { action: 'finish' })
       const report = await read<SessionReport>(host.request, '/reports/' + friends.id)
-      expect(report.rankings[0]).toMatchObject({ score: 1000, student: null, guestWorkspace: 1 })
-      expect(await status(host, '/reports/' + friends.id + '/participants/' + report.rankings[0].id + '/student', { studentId: roster.id }, 'PUT')).toBe(403)
+      expect(report).toMatchObject({ retainedAnswers: false, answers: [], rankings: [] })
+      expect(await read(phone.request, '/player/' + friends.id + '/results')).toMatchObject({ score: 1000 })
       expect((await phone.request.delete(origin + '/api/guest/session', { headers })).status()).toBe(204)
       await expectSocketError(await observeSocket(phone, friends.id), /unauthorized/i)
     } finally { socket.close() }
@@ -2543,8 +2563,8 @@ test('editable live answers and public room admission work with stale and active
     await expect(page.getByLabel('Your answer')).toHaveValue('exact')
     await write(host.request, '/games/' + open.id + '/action', { action: 'finish' })
     const report = await read<SessionReport>(host.request, '/reports/' + open.id)
-    expect(report.rankings.find((row) => row.name === 'Anonymous PIN')).toMatchObject({ score: 1667, correct: 1, student: null, guestWorkspace: 1 })
-    expect(report.rankings).toHaveLength(4)
+    expect(report).toMatchObject({ retainedAnswers: false, answers: [], rankings: [] })
+    expect(await read(page.request, '/player/' + open.id + '/results')).toMatchObject({ score: 1667, correct: 1 })
     const countsAfter = await read<Dashboard>(host.request, '/dashboard')
     expect(countsAfter.metrics.students).toBe(countsBefore.metrics.students)
 

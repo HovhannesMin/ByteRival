@@ -58,6 +58,7 @@ type Game = {
   deadline: number | null
   updated: number
   answer_policy: 1 | 2
+  retain_answers: 0 | 1
   integrity_policy: 1 | 2
   paused_at: number | null
   paused_ms: number
@@ -66,6 +67,7 @@ type Game = {
 type Participant = {
   id: string
   student_id: string | null
+  linked_student_id?: string | null
   display_name: string
   avatar: number
   token_hash: string
@@ -117,8 +119,13 @@ export const activeGamePlayer = `NOT EXISTS (
       AND NOT EXISTS (SELECT 1 FROM account_blocks b WHERE b.role='student' AND b.account_id=ss.student_id))
 )`
 const idleExpiry = 12 * 60 * 60 * 1000
+const podiumLifetime = 15 * 60_000
+const podiumLimit = 100
+type FinalRanking = ReturnType<GameEngine['rankAnswers']>[number]
+type FinalPodium = { rankings: FinalRanking[]; awards: ReturnType<typeof buildAchievements>; rankingMode: RankingMode; expires: number }
 
 export class GameEngine {
+  private readonly podiums = new Map<string, FinalPodium>()
   private readonly joinBatch: (pin: string, input: JoinRequest) => Promise<JoinResult>
   private readonly answerBatch: ReturnType<typeof roomBatch<AnswerRequest, AnswerResult>>
   private readonly socketBatch: (game: string, digest: string) => Promise<string | undefined>
@@ -160,6 +167,22 @@ export class GameEngine {
     ))
   }
 
+  private podium(gameId: string) {
+    const podium = this.podiums.get(gameId)
+    return podium && podium.expires > this.clock() ? podium : undefined
+  }
+
+  async temporaryPlayerResult(gameId: string, raw: string) {
+    const podium = this.podium(gameId)
+    if (!podium) return undefined
+    const player = await this.player(gameId, raw)
+    const index = podium.rankings.findIndex((row) => row.id === player?.id)
+    const row = podium.rankings[index]
+    if (!row) return undefined
+    const { name, avatar, rank, score, correct, questions } = row
+    return { name, avatar, rank, score, correct, questions, rankingMode: podium.rankingMode, performance: podium.awards[index] }
+  }
+
   async create(owner: string, assignment: string, ranked: boolean, guests: boolean, theme: ArenaTheme = 'cyberpunk', monitoring: MonitoringMode = 'monitoring', fullscreenMonitoring = false,
     options: { mode?: PracticeMode; lightningSeconds?: number; accountOnly?: boolean; rankingMode?: RankingMode;
       studentHost?: { account: string; audience: 'registered' | 'guest' } } = {}) {
@@ -199,6 +222,10 @@ export class GameEngine {
         throw new Problem(422, 'Enable Public Guest Access on the published quiz first.')
       const now = this.clock()
       const versionId = await freezeQuizVersion(this.db, { id: quiz.id, title: quiz.title, questions: frozen }, now)
+      await this.db.run(`DELETE FROM answers WHERE game_id IN (
+        SELECT id FROM games WHERE retain_answers=0 AND completed IS NULL AND phase!='CANCELLED' AND updated<=?)`, now - idleExpiry)
+      await this.db.run(`DELETE FROM answer_drafts WHERE game_id IN (
+        SELECT id FROM games WHERE completed IS NULL AND phase!='CANCELLED' AND updated<=?)`, now - idleExpiry)
       await this.db.run(
         `UPDATE games SET phase='CANCELLED',deadline=NULL,updated=? WHERE completed IS NULL
         AND phase!='CANCELLED' AND updated<=?`,
@@ -221,7 +248,7 @@ export class GameEngine {
       if (!pin) throw new Problem(503, 'No game PINs are available. Try again.')
       const gameId = id()
       await this.db.run(
-        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring,game_mode,lightning_seconds,account_only,ranking_mode,answer_policy,integrity_policy) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO games(id,assignment_id,version_id,pin,phase,ranked,guests,created,updated,arena_theme,monitoring,fullscreen_monitoring,game_mode,lightning_seconds,account_only,ranking_mode,answer_policy,integrity_policy,retain_answers) VALUES (?,?,?,?,'LOBBY',?,?,?,?,?,?,?,?,?,?,?,?,?,0)`,
         gameId,
         assignment,
         versionId,
@@ -421,6 +448,7 @@ export class GameEngine {
 
   async advance() {
     const now = this.clock()
+    for (const [id, podium] of this.podiums) if (podium.expires <= now) this.podiums.delete(id)
     const changed = new Set<string>()
     const games = (await this.db.all<{ id: string }>(
       `SELECT id FROM games WHERE (paused_at IS NULL AND deadline<=? AND phase IN
@@ -432,8 +460,8 @@ export class GameEngine {
       await this.db.transaction(async () => {
         const game = (await this.game(gameId))
         if (!game) return
-        if (game.updated <= now - idleExpiry) {
-          await this.clearDrafts(game)
+        if (game.phase !== 'FINAL_PODIUM' && game.phase !== 'COMPLETED' && game.phase !== 'CANCELLED' && game.updated <= now - idleExpiry) {
+          await this.discardSubmissions(game)
           await this.phase(gameId, 'CANCELLED')
         } else if (game.paused_at === null && game.deadline !== null && now >= game.deadline) {
           if (game.phase === 'QUESTION_INTRO') {
@@ -464,7 +492,7 @@ export class GameEngine {
 
   async action(gameId: string, owner: string, action: HostAction, participant?: string, studentHost = false) {
     this.answerBatch.seal(gameId)
-    return (await this.db.transaction(async () => {
+    const podium = await this.db.transaction(async () => {
       const game = required((await this.game(gameId)))
       if (studentHost ? game.student_host !== owner : game.student_host || game.owner !== owner)
         throw new Problem(404, 'Room not found.')
@@ -482,7 +510,7 @@ export class GameEngine {
       } else if (action === 'remove' && game.phase === 'LOBBY' && participant) {
         await this.db.run('UPDATE participants SET removed=1 WHERE game_id=? AND id=?', gameId, participant)
       } else if (action === 'cancel') {
-        await this.clearDrafts(game)
+        await this.discardSubmissions(game)
         await this.phase(gameId, 'CANCELLED')
       } else if ((action === 'pause' || action === 'resume') && game.phase === 'QUESTION_ACTIVE' && game.answer_policy === 2) {
         const now = this.clock()
@@ -503,7 +531,7 @@ export class GameEngine {
             gameId,
             game.question_index,
           )
-        await this.finalize(game)
+        return this.finalize(game)
       } else if (action === 'start' && game.phase === 'LOBBY') {
         if (!(await this.participants(gameId)).length)
           throw new Problem(409, 'Wait for at least one player to join.')
@@ -526,14 +554,26 @@ export class GameEngine {
         const questions = JSON.parse(game.questions) as Question[]
         if (questions[game.question_index].type !== 'poll') await this.phase(gameId, 'ROUND_LEADERBOARD')
         else if (game.question_index + 1 < questions.length) await this.intro(gameId, game.question_index + 1)
-        else await this.finalize(game)
+        else return this.finalize(game)
       }
       else if (action === 'next' && game.phase === 'ROUND_LEADERBOARD') {
         if (game.question_index + 1 < (JSON.parse(game.questions) as Question[]).length)
           await this.intro(gameId, game.question_index + 1)
-        else await this.finalize(game)
+        else return this.finalize(game)
       } else throw new Problem(409, 'This action is unavailable at the current stage.')
-    }))
+    })
+    if (podium) {
+      if (this.podiums.size >= podiumLimit) {
+        const oldest = this.podiums.keys().next().value
+        if (oldest !== undefined) this.podiums.delete(oldest)
+      }
+      this.podiums.set(gameId, podium)
+    }
+  }
+
+  private async discardSubmissions(game: Game) {
+    await this.db.run('DELETE FROM answer_drafts WHERE game_id=?', game.id)
+    if (!game.retain_answers) await this.db.run('DELETE FROM answers WHERE game_id=?', game.id)
   }
 
   private async intro(gameId: string, index: number) {
@@ -710,13 +750,21 @@ export class GameEngine {
     const competitive = rounds.map((round) => ({ ...round, skipped: round.skipped || round.is_poll }))
     const questions = competitive.filter((round) => !round.skipped).length
     const rankings = version.every((question) => question.type === 'poll') ? [] : this.rankAnswers(players, rounds, answers, game.question_index, game.ranking_mode)
-    for (let start = 0; start < rankings.length; start += 100) {
-      const batch = rankings.slice(start, start + 100)
+    const linked = new Set(players.filter((p) => p.student_id || p.linked_student_id).map((p) => p.id))
+    if (game.student_host) {
+      const accounts = await this.db.all<{ participant_id: string }>(
+        'SELECT participant_id FROM student_live_players WHERE game_id=?', game.id)
+      for (const { participant_id } of accounts) linked.add(participant_id)
+    }
+    const saved = rankings.map((row, index) => ({ row, index }))
+      .filter(({ row }) => game.retain_answers || linked.has(row.id))
+    for (let start = 0; start < saved.length; start += 100) {
+      const batch = saved.slice(start, start + 100)
       await this.db.run(
         'INSERT INTO results(game_id,participant_id,score,correct,correct_time,answered,questions,rank,shared_rank) VALUES ' +
           batch.map(() => '(?,?,?,?,?,?,?,?,?)').join(','),
-        ...batch.flatMap((row, i) => [game.id, row.id, row.score, row.correct, row.correctTime, row.answered, questions,
-          start + i + 1, game.ranking_mode === 'accuracy' ? row.rank : null]),
+        ...batch.flatMap(({ row, index }) => [game.id, row.id, row.score, row.correct, row.correctTime, row.answered, questions,
+          index + 1, game.ranking_mode === 'accuracy' ? row.rank : null]),
       )
     }
     const eligible = competitive.filter((r) => !r.skipped).map((r) => r.question_index).sort((a, b) => a - b)
@@ -725,13 +773,14 @@ export class GameEngine {
       rankAt(eligible[Math.floor(eligible.length / 2) - 1] ?? -1),
       rankAt(eligible.at(-2) ?? -1),
     )
-    for (let start = 0; start < rankings.length; start += 100) {
-      const batch = awards.slice(start, start + 100)
-      if (batch.length) await this.db.run(
+    for (let start = 0; start < saved.length; start += 100) {
+      const batch = saved.slice(start, start + 100)
+      await this.db.run(
         'INSERT INTO session_achievements VALUES ' + batch.map(() => '(?,?,?,?)').join(','),
-        ...batch.flatMap((award, index) => [game.id, rankings[start + index].id, award.version, JSON.stringify(award)]),
+        ...batch.flatMap(({ row, index }) => [game.id, row.id, awards[index].version, JSON.stringify(awards[index])]),
       )
     }
+    if (!game.retain_answers) await this.discardSubmissions(game)
     const now = this.clock()
     await this.db.run(
       `UPDATE games SET phase='FINAL_PODIUM',completed=?,updated=?,deadline=?,started=NULL,paused_at=NULL,invalidated=? WHERE id=?`,
@@ -741,6 +790,7 @@ export class GameEngine {
       Number(questions === 0),
       game.id,
     )
+    if (!game.retain_answers) return { rankings, awards, rankingMode: game.ranking_mode, expires: now + podiumLifetime }
   }
 
   async snapshot(game: Game) {
@@ -762,14 +812,17 @@ export class GameEngine {
     const rounds = q
       ? await this.db.all<Round>('SELECT question_index,skipped,is_poll FROM rounds WHERE game_id=?', game.id)
       : []
-    const history = q
+    const finished = game.phase === 'FINAL_PODIUM' || game.phase === 'COMPLETED'
+    const history = q && (!finished || game.retain_answers)
       ? await this.db.all<Answer>('SELECT * FROM answers WHERE game_id=? AND question_index<=?', game.id, game.question_index)
       : []
     const round = rounds.find((r) => r.question_index === game.question_index)
     const answers = history.filter((a) => a.question_index === game.question_index)
     const drafts = game.answer_policy === 2 && game.phase === 'QUESTION_ACTIVE' ? await this.drafts(game) : []
     let rankings = this.rankAnswers(players, rounds, history, showReveal ? game.question_index : game.question_index - 1, game.ranking_mode)
-    if (game.phase === 'FINAL_PODIUM' || game.phase === 'COMPLETED') {
+    const podium = finished ? this.podium(game.id) : undefined
+    if (podium) rankings = podium.rankings
+    else if (finished) {
       const frozen = await this.db.all<Pick<Ranking, 'id' | 'rank' | 'score' | 'correct' | 'correctTime' | 'answered' | 'questions'>>(
         `SELECT participant_id AS id,coalesce(shared_rank,rank) AS rank,score,correct,correct_time AS correctTime,answered,questions
          FROM results WHERE game_id=? ORDER BY results.rank`, game.id)

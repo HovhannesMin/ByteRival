@@ -33,7 +33,7 @@ export type PracticeState = {
   answerPolicy?: 1 | 2; draft?: SavedAnswer
   progress?: { difficulty: string; total: number; completed: number; current: boolean }[]
   reveal?: { correct: string[]; explanation?: string; interaction?: Interaction; yourCorrect?: boolean; partial?: PartialCredit }
-  standings?: PracticeStanding[]; me?: PracticeStanding; rematch: string | null; canReview: boolean
+  standings?: PracticeStanding[]; me?: PracticeStanding; rematch: string | null; canReview: boolean; canRetry: boolean
 }
 export type PracticeHistory = {
   id: string; title: string; group: string; mode: PracticeMode; kind: PracticeKind

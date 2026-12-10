@@ -94,7 +94,11 @@ function Room({ room }: { room: string }) {
         <button className="button secondary" disabled={busy} onClick={() => void action('close')}>{t('Close practice room')}</button>
       </div> : <p role="status">{t('Waiting for the host to start.')}</p>}
     </section>}
-    {state.mode === 'neural' && state.index >= 0 && state.phase !== 'cancelled' && <NeuralNetwork total={state.total} active={state.me?.nodes ?? []} />}
+    {state.mode === 'neural' && state.index >= 0 && state.phase !== 'cancelled' && <NeuralNetwork
+      total={state.phase === 'completed' ? (state.me?.questions || state.total) : state.total}
+      active={state.phase === 'completed' && !state.canRetry
+        ? Array.from({ length: state.me?.correct ?? 0 }, (_, i) => i)
+        : state.me?.nodes ?? []} />}
     {state.progress && state.phase !== 'cancelled' && <PracticeStages stages={state.progress} />}
     {state.phase === 'reveal' && state.reveal?.yourCorrect && (state.me?.currentStreak ?? 0) >= 3 &&
       <p className="practice-streak" key={state.index} role="status"><Sparkles size={18} /> {t('{0} correct in a row', state.me!.currentStreak)}</p>}
@@ -130,7 +134,7 @@ function Room({ room }: { room: string }) {
         {!state.host && state.rematch && <Link to="/student/join" className="button secondary">{t('Join the rematch with its new PIN')}</Link>}
         {state.canReview && <>
           <button className="button secondary" disabled={busy} onClick={() => void perform(async () => setReview(await api<Review[]>(path + '/review')))}>{t('Review answers')}</button>
-          <Link className="button secondary" to={'/student/practice?retry=' + room + '&quiz=' + state.quizId + '&group=' + state.groupId}>{t('Retry incorrect answers')}</Link>
+          {state.canRetry && <Link className="button secondary" to={'/student/practice?retry=' + room + '&quiz=' + state.quizId + '&group=' + state.groupId}>{t('Retry incorrect answers')}</Link>}
         </>}
         <Link className="button secondary" to="/student/practice">{t('Choose another quiz')}</Link>
         <Link className="button secondary" to="/student">{t('Return to workspace')}</Link>
