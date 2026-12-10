@@ -13,6 +13,16 @@ The single lazy join route accepts manual PINs, QR prefills and guest link redir
 
 The arena and Guest Workspace share a visibility-aware motion controller, resolution-capped wave rendering and original SVG neural decoration. Their decorative preference is local to the browser and independent of application timers and authority. See the [Neural Digital Arena guide](docs/NEURAL_DIGITAL_ARENA.md) for verification and rollback.
 
+## Intelligence & Learning Universe
+
+The new learning features reuse the four existing authorization contexts. Migrations 025–031 are additive and keep global feature flags in a separate table so the prior server can ignore new state. A private Super Admin session with recent MFA and an audited reason is required to change module settings or moderate code problems.
+
+PWA caches contain a credential-free public offline shell and immutable Vite assets only. Learning analytics reads official results and stores bounded topic totals, per-question classroom counts without identities, and a learner's reference to a missed practice question without a submitted choice. Analytics writes are protected by a savepoint and cannot roll back authoritative grading.
+
+The shared AI service enforces database-backed daily quotas and short process concurrency limits. It calls the provider outside database transactions and validates every reply. Document extraction uses a bounded worker with an empty credential environment. Interview turns and coding results stay independent of classroom points. The code queue sends bounded jobs only to an explicitly verified external judge. No learner source is executed by the ByteRival process. Coding assignment submissions are explicitly scoped to the authorized group, problem, and deadline. Only the owning lecturer can review shared solutions. Independent submissions and custom-input runs remain private.
+
+See the [Armenian preview, administration and rollout guide](docs/LEARNING_UNIVERSE_HY.md).
+
 ## Authority and identity
 
 - Lecturer password digests use individually salted scrypt. The server stores digests of opaque browser and participant tokens. Cookies are HttpOnly and same-site, with Secure enabled in production.

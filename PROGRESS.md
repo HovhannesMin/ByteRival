@@ -2,6 +2,12 @@
 
 Updated 2026-12-10.
 
+## Intelligence & Learning Universe
+
+- Added local PWA, learning analytics, shared mockable AI quiz and interview workflows, isolated coding gateway integration, coding assignments and independently gated Super Admin controls.
+- Rehearsed migrations 025–031 on the previous schema with fictional history in SQLite and PostgreSQL. All 64 previous tables retained their rows. Verified local 50- and 100-student classrooms with 500 and 1,000 answers.
+- This branch stays local. The preview uses fictional data and mock AI. External AI and an independently verified code-execution service remain release prerequisites. See the [Armenian verification and rollout guide](docs/LEARNING_UNIVERSE_HY.md).
+
 ## Public beta audit
 
 - Completed read-only inspection of production and isolated SQLite, PostgreSQL, Chrome, WebKit and load testing. The load tests passed up to 500 classroom players on the local Mac. That environment does not establish cloud capacity.

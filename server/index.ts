@@ -1,3 +1,4 @@
+import { startLearningRetention } from './learning-control'
 import { startJudgeWorker } from './learning-code'
 import express from 'express'
 import helmet from 'helmet'
@@ -457,6 +458,7 @@ const timer = setInterval(async () => {
 timer.unref()
 const stopAccountMail = startAccountMailWorker(db)
 const stopJudgeWorker = startJudgeWorker(db)
+const stopLearningRetention = startLearningRetention(db)
 server.listen(serverPort, process.env.BIND_HOST || (production ? '0.0.0.0' : '127.0.0.1'), () => {
   if (production) void checkGmailStartup()
   console.log(
@@ -470,6 +472,7 @@ server.listen(serverPort, process.env.BIND_HOST || (production ? '0.0.0.0' : '12
 function shutdown() {
   guests.close()
   clearInterval(timer)
+  stopLearningRetention()
   io.close(() => {
     void Promise.all([stopAccountMail(),stopJudgeWorker()]).then(() => db.close()).finally(() => process.exit(0))
   })

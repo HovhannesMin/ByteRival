@@ -1,0 +1,117 @@
+import { useState, type FormEvent } from 'react'
+import { api } from './api'
+import { useResource } from './state'
+import { Alert, Modal } from './ui'
+import { useTranslation } from './i18n'
+import { learningModules, type LearningModule } from '../shared/learning-modules'
+import type { learningControl } from '../server/learning-control'
+import './learning-workspace.css'
+
+type View = Awaited<ReturnType<typeof learningControl>>
+const moduleNames:Record<LearningModule,string>={pwa:'Installable app',analytics:'Learning Analytics',quizAi:'AI Quiz Generator',interview:'AI Interview',code:'ByteRival Code'}
+const formExample = {slug:'original-problem',title:'Original problem',difficulty:'easy',
+  public:{description:'Problem statement',inputFormat:'Input format',outputFormat:'Output format',constraints:'Limits',
+    topics:['Arithmetic'],examples:[{input:'',output:''}],starter:{Python:'def main():\n    pass\n'},timeMs:1000,memoryKb:65536},
+  private:{tests:[{input:'',output:''}],reference:{}}}
+const endpoint='/admin/learning'
+
+export function LearningControl({recent}:{recent:boolean}) {
+  const source=useResource<View>(endpoint)
+  const {t}=useTranslation()
+  return source.data?<ControlBody key={JSON.stringify([source.data.flags,source.data.ai,source.data.careers,source.data.judge])}
+    value={source.data} refresh={source.refresh} recent={recent}/>:<Alert>{t(source.error || '')}</Alert>
+}
+function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:boolean}) {
+  const {t}=useTranslation()
+  const [flags,setFlags]=useState(value.flags)
+  const [ai,setAi]=useState(value.ai)
+  const [careers,setCareers]=useState(value.careers.join('\n'))
+  const [judge,setJudge]=useState(value.judge)
+  const [reason,setReason]=useState('')
+  const [confirm,setConfirm]=useState(false)
+  const [error,setError]=useState('')
+  const [note,setNote]=useState('')
+  const [pending,setPending]=useState(false)
+  const [editor,setEditor]=useState<{id?:string;json:string}>()
+  const [reauth,setReauth]=useState(!recent)
+  async function run(work:()=>Promise<unknown>,message:string){
+    setPending(true);setError('');setNote('')
+    try{await work();setNote(message);refresh()}
+    catch(error){const msg=(error as Error).message;setError(msg);if(msg.includes('authenticator'))setReauth(true)}
+    finally{setPending(false)}
+  }
+  const approved=reason.trim().length>=5&&confirm
+  function validate(event:FormEvent<HTMLFormElement>){
+    event.preventDefault()
+    const data=new FormData(event.currentTarget)
+    void run(async()=>{await api('/admin/reauthenticate','POST',{password:data.get('password'),code:data.get('code')});setReauth(false)},'Identity confirmed')
+  }
+  const formatCost=(value:number|null)=>value===null?'—':'$'+(value/1_000_000).toFixed(5)
+  return <div className="learning-space">
+    {reauth && <form className="panel learning-panel" onSubmit={validate}>
+      <h2>{t('Confirm your identity')}</h2>
+      <label>{t('Password')}<input name="password" type="password" required autoComplete="current-password"/></label>
+      <label>{t('Authenticator code')}<input name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"/></label>
+      <button className="button secondary" disabled={pending}>{t('Confirm')}</button>
+    </form>}
+    <div className="learning-columns">
+      <section className="panel learning-panel"><h2>{t('Feature Management')}</h2>
+        {learningModules.map(key=><label className="learning-checkbox" key={key}><input type="checkbox" checked={flags[key]}
+          onChange={event=>setFlags({...flags,[key]:event.target.checked})}/>{t(moduleNames[key])}</label>)}
+        <h3>{t('Interview Management')}</h3><label>{t('Career fields, one per line')}<textarea rows={5} value={careers} onChange={event=>setCareers(event.target.value)}/></label>
+        <ul>{value.interviews.map(item=><li key={item.state}>{t(item.state)} · {item.total}</li>)}</ul>
+      </section>
+      <section className="panel learning-panel"><h2>{t('AI Management')}</h2><p>{t('Provider status')} · {value.provider}</p>
+        <label>{t('Model')}<input value={ai.model} maxLength={80} onChange={e=>setAi({...ai,model:e.target.value})}/></label>
+        {([
+          ['dailyUser','Daily requests per user',1,60,1],['dailyTotal','Daily platform requests',1,500,1],
+          ['inputUsdPerMillion','Input USD per million tokens',0,1000,.01],['outputUsdPerMillion','Output USD per million tokens',0,1000,.01],
+        ] as const).map(([key,label,min,max,step])=><label key={key}>{t(label)}<input type="number" min={min} max={max}
+          step={step} value={ai[key]} onChange={e=>setAi({...ai,[key]:Number(e.target.value)})}/></label>)}
+        <h3>{t('AI usage over 30 days')}</h3><ul>{value.usage.map(row=><li key={row.purpose+row.model+row.status}>
+          {row.model} · {row.purpose} · {row.status} · {row.requests} · {row.input_tokens}/{row.output_tokens} · {formatCost(row.cost_microusd)}</li>)}</ul>
+      </section>
+    </div>
+    <section className="panel learning-panel">
+      <h2>{t('Coding Management')}</h2>
+      <p>{t(value.judgeConfigured?'External judge configured':'Isolated code execution is disabled.')}</p>
+      <div className="learning-filters"><label>{t('Queue limit')}<input type="number" min={1} max={40} value={judge.queue} onChange={e=>setJudge({...judge,queue:Number(e.target.value)})}/></label>
+        <label>{t('Submissions per minute')}<input type="number" min={1} max={8} value={judge.perMinute} onChange={e=>setJudge({...judge,perMinute:Number(e.target.value)})}/></label></div>
+      <ul>{value.coding.map(row=><li key={row.status}>{t(row.status)} · {row.total}</li>)}</ul>
+      <button className="button secondary" onClick={()=>setEditor({json:JSON.stringify(formExample,null,2)})}>{t('Create coding problem')}</button>
+      <div className="learning-table"><table><thead><tr><th>{t('Problem')}</th><th>{t('Status')}</th><th>{t('Actions')}</th></tr></thead><tbody>
+        {value.problems.map(row=><tr key={row.id}><td>{row.title}</td><td>{t(row.status)}</td><td><div className="learning-filters">
+          <button className="button secondary" disabled={pending} onClick={()=>void run(async()=>{
+            const detail=await api<{id:string;status:string}&typeof formExample>(endpoint+'/problems/'+row.id)
+            const {id:record,status:_status,...payload}=detail
+            setEditor({id:record,json:JSON.stringify(payload,null,2)})
+          },'')}>{t(row.status==='published'?'View':'Edit')}</button>
+          {row.status!=='archived' && <button className="button secondary" disabled={!approved||pending} onClick={()=>void run(()=>
+            api(endpoint+'/problems/'+row.id,'PATCH',{action:'archive',reason,confirm}),'Coding problem archived')}>{t('Archive')}</button>}
+          {row.status==='draft' && <button className="button primary" disabled={!approved||pending||!value.judgeConfigured} onClick={()=>void run(()=>
+            api(endpoint+'/problems/'+row.id,'PATCH',{action:'publish',reason,confirm}),'Coding problem published')}>{t('Verify and publish')}</button>}
+        </div></td></tr>)}</tbody></table></div>
+    </section>
+    <section className="panel learning-panel"><h2>{t('Learning Analytics')}</h2><p>{value.mastery?.attempts??0} · {t('Measured attempts')} · {value.mastery?.learners??0} {t('Learners')}</p></section>
+    <section className="panel learning-panel">
+      <h2>{t('Confirm changes')}</h2><label>{t('Reason')}<input value={reason} maxLength={240} onChange={e=>setReason(e.target.value)}/></label>
+      <label className="learning-checkbox"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>{t('I confirm this administrative change.')}</label>
+      <button className="button primary" disabled={!approved||pending} onClick={()=>void run(async()=>{
+        await api(endpoint,'PUT',{flags,ai,careers:careers.split('\n').map(x=>x.trim()).filter(Boolean),judge,reason,confirm})
+        window.dispatchEvent(new Event('byterival-learning-settings'))
+      },'Learning settings saved')}>{t('Save settings')}</button>
+      <Alert>{t(error)}</Alert>{note && <p role="status">{t(note)}</p>}
+    </section>
+    {editor&&<Modal title={t('Coding problem')} close={()=>setEditor(undefined)}><form className="form-stack" onSubmit={e=>{
+      e.preventDefault()
+      void run(async()=>{
+        await api(endpoint+'/problems','POST',{id:editor.id,problem:JSON.parse(editor.json),reason,confirm})
+        setEditor(undefined)
+      },'Coding problem saved')
+    }}>
+      <p>{t('Reference solutions and hidden tests are restricted to the Control Center.')}</p>
+      <textarea rows={22} aria-label={t('Problem configuration')} maxLength={150_000} value={editor.json} onChange={e=>setEditor({...editor,json:e.target.value})}/>
+      <Alert>{t(error)}</Alert><button className="button primary" disabled={!approved||pending}>{t('Save Draft')}</button>
+    </form></Modal>}
+  </div>
+}

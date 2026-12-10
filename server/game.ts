@@ -786,7 +786,7 @@ export class GameEngine {
         [player.id, player.student_id ?? player.linked_student_id]))
       const accepted = new Set(eligible)
       await recordMastery(this.db, 'classroom', game.id, answers.filter(answer => accepted.has(answer.question_index)).map(answer => ({
-        student: subjects.get(answer.participant_id), question: version[answer.question_index], correct: answer.correct, elapsed: answer.elapsed,
+        student: subjects.get(answer.participant_id), question: version[answer.question_index], index: answer.question_index, correct: answer.correct, elapsed: answer.elapsed,
       })))
     }
     if (!game.retain_answers) await this.discardSubmissions(game)

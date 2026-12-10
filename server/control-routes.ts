@@ -1,3 +1,5 @@
+import { changeLearningSettings, learningControl, learningControlInput } from './learning-control'
+import { codingProblemInput, publishCodingProblem, storeCodingProblem } from './learning-code'
 import express from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { performance } from 'node:perf_hooks'
@@ -163,6 +165,34 @@ export function controlRouter(db:DB,deps:ControlDeps) {
         (SELECT count(*) FROM lecturer_applications WHERE status='unverified') AS lecturer`,now)})
   })
   const changes=limit(40,60_000,'Too many administrative requests.')
+  router.get('/learning', async (_req,res)=>res.json(await learningControl(db)))
+  router.put('/learning', changes, async (req,res)=>{
+    const input=body(learningControlInput,req.body)
+    await withControlChange(db,res.locals.control,'learning-settings',undefined,input.reason,()=>changeLearningSettings(db,input))
+    res.sendStatus(204)
+  })
+  router.get('/learning/problems/:id', async (req,res)=>{
+    const row=required(await db.one<{id:string;slug:string;title:string;difficulty:string;status:string;public_spec:string;private_spec:string}>(
+      'SELECT * FROM coding_problems WHERE id=?',body(identifiers,req.params.id)))
+    res.json({id:row.id,slug:row.slug,title:row.title,difficulty:row.difficulty,status:row.status,
+      public:JSON.parse(row.public_spec),private:JSON.parse(row.private_spec)})
+  })
+  router.post('/learning/problems', changes, async (req,res)=>{
+    const input=body(z.strictObject({id:identifiers.optional(),problem:codingProblemInput,...confirmation}),req.body)
+    const key=await withControlChange(db,res.locals.control,'coding-problem-saved',input.id,input.reason,()=>storeCodingProblem(db,input.problem,input.id))
+    res.status(201).json({id:key})
+  })
+  router.patch('/learning/problems/:id',changes,async(req,res)=>{
+    const key=body(identifiers,req.params.id)
+    const input=body(z.strictObject({action:z.enum(['publish','archive']),...confirmation}),req.body)
+    const session=res.locals.control
+    if(!isRecentControl(session))throw new Problem(428,'Confirm your password and authenticator code first.')
+    if(input.action==='publish')await publishCodingProblem(db,key,work=>withControlChange(db,session,'coding-problem-published',key,input.reason,work))
+    else await withControlChange(db,session,'coding-problem-archived',key,input.reason,async()=>{
+      await db.run("UPDATE coding_problems SET status='archived',updated=? WHERE id=?",Date.now(),key)
+    })
+    res.sendStatus(204)
+  })
   router.post('/changes',changes,async(req,res)=>{
     const result=await changeControl(db,deps,res.locals.control,body(controlChange,req.body))
     if(result) res.json(result)

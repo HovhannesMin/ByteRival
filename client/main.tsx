@@ -75,6 +75,9 @@ const LearningInterview = lazy(() => import('./learning-interview').then(m => ({
 
 const LearningCode = lazy(() => import('./learning-code').then(m => ({ default:m.LearningCode })))
 
+const LecturerCodingAssignments = lazy(() => import('./learning-assignments').then(m => ({ default:m.LecturerCodingAssignments })))
+const LearningPublic = lazy(() => import('./learning-public').then(m => ({ default:m.LearningPublic })))
+
 function GuestJoinRedirect() {
   const [params] = useSearchParams()
   const query = new URLSearchParams(params)
@@ -116,6 +119,7 @@ function App() {
             <Route index element={<GuestWorkspace />} />
             <Route path="library" element={<GuestLibrary />} />
             <Route path="library/:quiz" element={<GuestSetup />} />
+            <Route path="learning" element={<LearningPublic />} />
             <Route path="solo/:room" element={<GuestSolo />} />
           </Route>
           <Route path="/student" element={<StudentShell />}>
@@ -156,6 +160,7 @@ function App() {
             <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
             <Route path="/question-bank" element={<QuestionBank />} />
             <Route path="/learning-analytics" element={<LecturerLearningAnalytics />} />
+            <Route path="/coding-assignments" element={<LecturerCodingAssignments />} />
             <Route path="/question-analytics" element={<QuestionAnalytics />} />
             <Route path="/sessions" element={<Reports live />} />
             <Route path="/leaderboards/:id?" element={<Leaderboards />} />

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "concurrently -k -n api,web 'node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx server/index.ts' 'vite --host 0.0.0.0'",
+    "preview:learning": "bash scripts/preview-learning.sh",
     "preview:student-universe": "bash scripts/preview-student-universe.sh",
     "preview:authentication": "bash scripts/preview-authentication.sh",
     "preview:guest": "bash scripts/preview-guest.sh",

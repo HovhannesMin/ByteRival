@@ -870,7 +870,7 @@ function Editor({ quiz }: { quiz: Quiz }) {
           const rows = form.questions.map((question) => ({
             question_id: question.id, question: question.text, type: question.type, seconds: question.seconds, points: question.points,
             interaction_json: question.interaction ? JSON.stringify(question.interaction) : '',
-            topic: question.topic ?? '', tags_json: JSON.stringify(question.tags ?? []), difficulty: question.difficulty ?? '',
+            topic: question.topic ?? '', subtopic: question.subtopic ?? '', tags_json: JSON.stringify(question.tags ?? []), difficulty: question.difficulty ?? '',
             mode: question.mode, shuffle: question.shuffle, language: question.language ?? '', code: question.code,
             image: question.image ?? '', image_alt: question.imageAlt ?? '', caption: question.caption ?? '',
             ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [[`answer_${i + 1}`, question.answers[i]?.text ?? ''],
@@ -1318,7 +1318,7 @@ function ImportQuestions({ close, done }: { close: () => void; done: (questions:
                 return {
                   ...newQuestion(),
                   interaction: row.interaction_json ? JSON.parse(row.interaction_json) : undefined,
-                  topic: row.topic || undefined, tags: row.tags_json ? JSON.parse(row.tags_json) : undefined,
+                  topic: row.topic || undefined, subtopic: row.subtopic || undefined, tags: row.tags_json ? JSON.parse(row.tags_json) : undefined,
                   difficulty: row.difficulty || undefined,
                   ...(row.question_id ? { id: row.question_id } : {}),
                   text: row.question,

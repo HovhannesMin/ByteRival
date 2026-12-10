@@ -1,3 +1,4 @@
+import { LearningControl } from './learning-control'
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, BarChart3, Bell, BookOpen, Building2, ClipboardCheck, FileClock, Gamepad2, GraduationCap,
@@ -23,7 +24,7 @@ const navigation = [
     ['announcements','Announcements',Bell],
   ] },
   { title:'Administration', views:[
-    ['security','Security',LockKeyhole], ['audit','Audit Logs',FileClock], ['health','System Health',Activity], ['settings','Settings',Settings],
+    ['security','Security',LockKeyhole], ['audit','Audit Logs',FileClock], ['health','System Health',Activity], ['learning','Learning Modules',BookOpen], ['settings','Settings',Settings],
   ] },
 ] as const
 type User={email:string;recent:boolean;recovery:boolean}
@@ -357,7 +358,7 @@ export function ControlCenter() {
           {(page==='overview'||page==='analytics')?<ControlOverview analytics={page==='analytics'}/>:<>
             <h1>{t(label??'Page unavailable')}</h1>
             {page==='settings'?<SettingsPage revision={revision} onForm={setForm}/>:
-              page==='health'?<HealthPage/>:page==='email'?<EmailPage revision={revision} onForm={setForm}/>:
+              page==='learning'?<LearningControl recent={Boolean(auth.data?.user?.recent)}/>:page==='health'?<HealthPage/>:page==='email'?<EmailPage revision={revision} onForm={setForm}/>:
               page==='lecturers'?<><Explorer view="applications" label="Lecturer applications" revision={revision} onForm={setForm}/>
                 <Explorer view="lecturers" label="Lecturer accounts" revision={revision} onForm={setForm}/></>:
               page==='courses'?<><Explorer view="courses" label="Courses" revision={revision} onForm={setForm}/>

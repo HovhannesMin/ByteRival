@@ -16,7 +16,7 @@ type Range = z.infer<typeof learningDates>
 type Totals = { attempts: number; correct: number; milliseconds: number }
 type Topic = Totals & { topic: string; subtopic: string; difficulty: string }
 type Rollup = Topic & { student: string }
-type Mark = { student?: string | null; question?: Question; correct: number; elapsed: number }
+type Mark = { student?: string | null; question?: Question; index?: number; correct: number; elapsed: number }
 
 export function topicRollups(marks: Mark[]) {
   const totals = new Map<string, Rollup>()
@@ -36,15 +36,46 @@ export function topicRollups(marks: Mark[]) {
 }
 
 export async function recordMastery(db: DB, source: Source, room: string, marks: Mark[]) {
-  if (!marks.length || !await learningEnabled(db, 'analytics')) return
-  const rows = topicRollups(marks)
-  for (let start = 0; start < rows.length; start += 100) {
-    const batch = rows.slice(start, start + 100)
-    await db.run(`INSERT INTO learning_mastery
-      (source,room_id,student_id,topic,subtopic,difficulty,attempts,correct,response_ms)
-      VALUES ${batch.map(() => '(?,?,?,?,?,?,?,?,?)').join(',')} ON CONFLICT DO NOTHING`,
-    ...batch.flatMap(row => [source, room, row.student, row.topic, row.subtopic, row.difficulty,
-      row.attempts, row.correct, row.milliseconds]))
+  if (!marks.length) return
+  // The analytics savepoint must not roll back authoritative grades.
+  try {
+    if (!await learningEnabled(db, 'analytics')) return
+    await db.transaction(async () => {
+      const rows = topicRollups(marks)
+      for (let start = 0; start < rows.length; start += 100) {
+        const batch = rows.slice(start, start + 100)
+        await db.run(`INSERT INTO learning_mastery
+          (source,room_id,student_id,topic,subtopic,difficulty,attempts,correct,response_ms)
+          VALUES ${batch.map(() => '(?,?,?,?,?,?,?,?,?)').join(',')} ON CONFLICT DO NOTHING`,
+        ...batch.flatMap(row => [source, room, row.student, row.topic, row.subtopic, row.difficulty,
+          row.attempts, row.correct, row.milliseconds]))
+      }
+      if (source === 'classroom') {
+        const totals = new Map<number,{ attempts:number;correct:number }>()
+        for(const mark of marks) {
+          if(!mark.student||!mark.question||mark.question.type==='poll'||mark.index===undefined)continue
+          const value=totals.get(mark.index)??{attempts:0,correct:0}
+          value.attempts++
+          value.correct+=Number(Boolean(mark.correct))
+          totals.set(mark.index,value)
+        }
+        const items=[...totals]
+        for(let start=0;start<items.length;start+=100){
+          const batch=items.slice(start,start+100)
+          await db.run('INSERT INTO learning_question_totals VALUES '+batch.map(()=>'(?,?,?,?)').join(',')+' ON CONFLICT DO NOTHING',
+            ...batch.flatMap(([index,value])=>[room,index,value.attempts,value.correct]))
+        }
+      } else {
+        const mistakes=marks.flatMap(mark=>mark.student&&mark.question&&mark.question.type!=='poll'&&!mark.correct
+          ? [[room,mark.student,mark.question.id]] : [])
+        for(let start=0;start<mistakes.length;start+=100){
+          const batch=mistakes.slice(start,start+100)
+          await db.run('INSERT INTO learning_practice_mistakes VALUES '+batch.map(()=>'(?,?,?)').join(',')+' ON CONFLICT DO NOTHING',...batch.flat())
+        }
+      }
+    })
+  } catch {
+    console.warn(JSON.stringify({event:'learning_analytics_write_skipped'}))
   }
 }
 
@@ -109,7 +140,26 @@ export async function learnerAnalytics(db: DB, student: string, input: Range, no
     db.all<Topic>(`SELECT ${topicColumns} FROM learning_mastery m JOIN practice_rooms x ON x.id=m.room_id
       WHERE m.source='practice' AND m.student_id=? AND x.phase='completed' AND ${endedBetween}${topicGroup}`, ...practiceArgs),
   ])
+  const mistakes = await db.all<{version_id:string;date:number;title:string;questions:string;question_id:string}>(`
+    SELECT x.version_id,x.completed AS date,v.title,v.questions,m.question_id
+    FROM learning_practice_mistakes m JOIN practice_rooms x ON x.id=m.room_id
+    JOIN quiz_versions v ON v.id=x.version_id WHERE m.student_id=? AND x.phase='completed' AND ${endedBetween}
+    AND x.completed>=? ORDER BY x.completed DESC,x.id,m.question_id LIMIT 100`,...practiceArgs,now-90*day)
+  const missed=new Map<string,{id:string;prompt:string;title:string;date:number;attempts:number}>()
+  const versions=new Map<string,Question[]>()
+  for(const row of mistakes) {
+    const available=versions.get(row.version_id)??JSON.parse(row.questions) as Question[]
+    versions.set(row.version_id,available)
+    const question=available.find(q=>q.id===row.question_id)
+    if(!question)continue
+    const key=row.version_id+':'+row.question_id
+    const data=missed.get(key)??{id:key,prompt:question.text,title:row.title,date:row.date,attempts:0}
+    data.attempts++
+    missed.set(key,data)
+  }
   return {
+    recentMistakes:[...missed.values()].slice(0,10),
+    frequentMistakes:[...missed.values()].sort((a,b)=>b.attempts-a.attempts||b.date-a.date).slice(0,10),
     classroom: { ...summary(officialTotals), ...combineTimes(officialTopics), history: classResults, topics: officialTopics },
     practice: { ...summary(practiceTotals), ...combineTimes(practiceTopics), history: practiceResults, topics: practiceTopics },
     recommendations: suggest([...officialTopics,...practiceTopics]),
@@ -134,9 +184,20 @@ export async function groupLearning(db: DB, owner: string, group: string, input:
       JOIN assignments a ON a.id=x.assignment_id WHERE m.source='classroom' AND a.group_id=? AND x.invalidated=0 AND x.ranked=1
       AND ${endedBetween}${topicGroup}`, ...args),
   ])
+  const questions = await db.all<{version_id:string;questions:string;question_index:number;attempts:number;correct:number}>(`
+    SELECT v.id AS version_id,v.questions,q.question_index,sum(q.attempts) AS attempts,sum(q.correct) AS correct
+    FROM learning_question_totals q JOIN games x ON x.id=q.game_id JOIN quiz_versions v ON v.id=x.version_id
+    JOIN assignments a ON a.id=x.assignment_id WHERE a.group_id=? AND x.invalidated=0 AND x.ranked=1 AND ${endedBetween}
+    GROUP BY v.id,v.questions,q.question_index ORDER BY sum(q.attempts-q.correct) DESC,v.id,q.question_index LIMIT 20`,...args)
+  const missedQuestions=questions.flatMap(row=>{
+    const question=(JSON.parse(row.questions) as Question[])[row.question_index]
+    if(!question)return []
+    return [{id:row.version_id+':'+row.question_index,prompt:question.text,topic:question.topic??'',difficulty:question.difficulty??'',
+      attempts:Number(row.attempts),missed:Number(row.attempts)-Number(row.correct)}]
+  }).filter(q=>q.missed>0)
   const results = students.slice(0,targetLimit)
   const distribution = [0,0,0,0,0]
   for (const row of results) if (row.questions) distribution[Math.min(4,Math.floor(5*row.correct/row.questions))]++
-  return { group: owned, ...summary(totals), ...combineTimes(topics), students: results, trend, topics, distribution,
+  return { group: owned, ...summary(totals), ...combineTimes(topics), students: results, trend, topics, distribution, missedQuestions,
     truncated: students.length > targetLimit, scope: {from,to,topicLimit:40, sources} }
 }

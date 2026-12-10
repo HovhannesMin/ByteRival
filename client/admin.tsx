@@ -68,7 +68,7 @@ const basePages = [
 ]
 const navigationGroups = [
   { title: 'Quizzes', paths: ['/quizzes/new', '/quizzes/ai', '/quizzes', '/question-bank', '/sessions', '/question-analytics'] },
-  { title: 'Student Experience', paths: ['/student-accounts', '/student-requests', '/practice-permissions', '/practice-rooms'] },
+  { title: 'Student Experience', paths: ['/coding-assignments', '/student-accounts', '/student-requests', '/practice-permissions', '/practice-rooms'] },
   { title: 'Analytics', paths: ['/leaderboards', '/monthly-leaderboard', '/reports', '/learning-analytics'] },
   { title: 'Management', paths: ['/archive', '/import-students', '/settings'] },
 ]
@@ -221,6 +221,7 @@ function Shell({
   const pages = [...basePages,
     ...(learning.analytics ? [{ title: 'Learning Analytics', to: '/learning-analytics', icon: ChartNoAxesCombined }] : []),
     ...(learning.quizAi ? [{ title: 'AI Quiz Generator', to: '/quizzes/ai', icon: FilePlus2 }] : []),
+    ...(learning.code ? [{ title: 'Coding assignments', to: '/coding-assignments', icon: ClipboardList }] : []),
   ]
   const { data, error, refresh } = useResource<Dashboard>('/dashboard')
   const [menu, setMenu] = useState(false)
@@ -276,7 +277,7 @@ function Shell({
                 <div className="grouped-nav-direct">{pages.slice(0, 4).map(navLink)}</div>
                 {navigationGroups.map((group) => <details key={group.title}>
                   <summary>{t(group.title)} <ChevronDown size={16} /></summary>
-                  <div>{group.paths.map((path) => navLink(pages.find((item) => item.to === path)!))}</div>
+                  <div>{group.paths.flatMap(path => pages.filter(item => item.to === path)).map(navLink)}</div>
                 </details>)}
                 <Link to="/join" onClick={() => setMenu(false)}><Zap size={17} /> {t('Student join')}</Link>
               </nav>}

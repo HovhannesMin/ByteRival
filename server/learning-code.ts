@@ -32,7 +32,7 @@ type CodeJob = {id:string;problem_id:string;learner_id:string;language:z.infer<t
   status:string;broker_id:string|null;created:number;lease_until:number|null}
 const submitInput = z.strictObject({
   problem:identifiers,language,mode:z.enum(['run','submit']),source:z.string().min(1).max(16_000).refine(value => Boolean(value.trim())),
-  input:z.string().max(4096).default(''),
+  input:z.string().max(4096).default(''),assignment:identifiers.optional(),
 })
 const gatewayReply = z.discriminatedUnion('state',[
   z.object({state:z.literal('queued'),id:z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/)}),
@@ -85,6 +85,8 @@ export function codeBody<S extends z.ZodType>(schema:S,value:unknown): z.output<
   return result.data
 }
 
+const codingEnrollment = "m.group_id=a.group_id AND m.archived=0 AND (m.student_id=? OR EXISTS(SELECT 1 FROM student_account_links l WHERE l.student_id=m.student_id AND l.account_id=?))"
+
 async function enqueue(db:DB,learner:string,input:z.infer<typeof submitInput>) {
   if(!judgeConfigured()) throw new Problem(503,'Isolated code execution is disabled.')
   const row=await published(db,input.problem)
@@ -94,14 +96,21 @@ async function enqueue(db:DB,learner:string,input:z.infer<typeof submitInput>) {
   const now=Date.now()
   const key=id()
   await db.transaction(async()=>{
+    if(input.assignment){
+      if(input.mode!=='submit')throw new Problem(400,'Only submitted solutions can be shared with a lecturer.')
+      required(await db.one("SELECT a.id FROM coding_assignments a JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id "+
+        "WHERE a.id=? AND a.problem_id=? AND a.created<=? AND a.deadline>=? AND g.archived=0 AND c.archived=0 "+
+        "AND EXISTS(SELECT 1 FROM memberships m WHERE "+codingEnrollment+")",
+        input.assignment,row.id,now,now,learner,learner),'This coding assignment is unavailable.')
+    }
     const counts=await db.one<{pending:number;personal:number}>(`SELECT
       (SELECT count(*) FROM coding_submissions WHERE status IN ('Queued','Running')) AS pending,
       (SELECT count(*) FROM coding_submissions WHERE learner_id=? AND created>?) AS personal`,learner,now-60_000)
     if((counts?.pending??0)>=limits.queue||(counts?.personal??0)>=limits.perMinute)
       throw new Problem(429,'The code execution queue or your submission limit is full.')
     await db.run(`INSERT INTO coding_submissions
-      (id,problem_id,learner_id,language,mode,source,custom_input,status,created,updated)
-      VALUES (?,?,?,?,?,?,?,'Queued',?,?)`,key,row.id,learner,input.language,input.mode,input.source,input.mode==='run'?input.input:'',now,now)
+      (id,problem_id,learner_id,language,mode,source,custom_input,status,created,updated,assignment_id)
+      VALUES (?,?,?,?,?,?,?,'Queued',?,?,?)`,key,row.id,learner,input.language,input.mode,input.source,input.mode==='run'?input.input:'',now,now,input.assignment??null)
   })
   return {id:key,status:'Queued'}
 }
@@ -171,7 +180,8 @@ export async function storeCodingProblem(db:DB,input:ProblemInput,key?:string) {
   return problem
 }
 
-export async function publishCodingProblem(db:DB,key:string) {
+export async function publishCodingProblem(db:DB,key:string,
+  commit:(work:()=>Promise<void>)=>Promise<void> = work=>work()) {
   const row=required(await db.one<Row>("SELECT * FROM coding_problems WHERE id=? AND status='draft'",key),problemMissing)
   const publicData=parsed(row)
   const privateData=privateSpec.parse(JSON.parse(row.private_spec))
@@ -188,15 +198,17 @@ export async function publishCodingProblem(db:DB,key:string) {
     }
     if(result.state!=='finished'||result.status!=='Accepted')throw new Problem(422,'The reference solution was not verified by the isolated judge.')
   }
-  const updated=await db.run(`UPDATE coding_problems SET status='published',updated=? WHERE id=? AND status='draft'
-    AND public_spec=? AND private_spec=?`,Date.now(),key,row.public_spec,row.private_spec)
-  if(!updated.changes)throw new Problem(409,'The coding problem changed during verification.')
+  await commit(async()=>{
+    const updated=await db.run(`UPDATE coding_problems SET status='published',updated=? WHERE id=? AND status='draft'
+      AND public_spec=? AND private_spec=?`,Date.now(),key,row.public_spec,row.private_spec)
+    if(!updated.changes)throw new Problem(409,'The coding problem changed during verification.')
+  })
 }
 
 export async function codingAssignments(db:DB,learner:string) {
   return db.all(`SELECT a.id,p.title,p.slug,a.deadline,g.name,
-    CASE WHEN EXISTS(SELECT 1 FROM coding_submissions s WHERE s.learner_id=? AND s.problem_id=p.id AND s.mode='submit'
-      AND s.status='Accepted' AND s.created>=a.created AND s.created<=a.deadline) THEN 1 ELSE 0 END AS completed
+    CASE WHEN EXISTS(SELECT 1 FROM coding_submissions s WHERE s.learner_id=? AND s.assignment_id=a.id
+      AND s.mode='submit' AND s.status='Accepted') THEN 1 ELSE 0 END AS completed
     FROM coding_assignments a JOIN coding_problems p ON p.id=a.problem_id JOIN groups g ON g.id=a.group_id
     JOIN courses c ON c.id=g.course_id WHERE p.status='published' AND g.archived=0 AND c.archived=0
     AND EXISTS(SELECT 1 FROM memberships m WHERE m.group_id=g.id AND m.archived=0

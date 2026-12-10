@@ -1,3 +1,4 @@
+import { useLearningFlags } from './learning-context'
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, BrainCircuit, ChevronLeft, ChevronRight, CirclePlay, Clock3, GraduationCap, Layers, LogOut, Radio, Search, Sparkles, Trophy, Zap } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -28,6 +29,7 @@ const solo = '/guest/solo/'
 const isolated = 'Guest results are for practice only and do not affect official academic rankings.'
 
 export function GuestShell() {
+  const flags = useLearningFlags()
   const { t } = useTranslation()
   const session = useResource<{ active: boolean }>('/guest/session')
   const [error, setError] = useState('')
@@ -41,6 +43,7 @@ export function GuestShell() {
       <nav className="guest-nav" aria-label={t('Guest navigation')}>
         <NavLink to="/guest" end>{t('Guest Workspace')}</NavLink>
         <NavLink to={library}>{t('Quiz Library')}</NavLink>
+        {(flags.analytics||flags.interview||flags.code)&&<NavLink to="/guest/learning">{t('Explore learning tools')}</NavLink>}
         <NavLink to="/join?guest=1">{t('Join Friends')}</NavLink>
       </nav>
       <div className="universe-tools"><LanguageSelector /><ThemeControl /></div>

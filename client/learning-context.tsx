@@ -2,11 +2,12 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { api } from './api'
 import { closedLearningFlags, type LearningFlags } from '../shared/learning-modules'
 
-const Context = createContext<LearningFlags>(closedLearningFlags)
-export const useLearningFlags = () => useContext(Context)
+const Context = createContext<LearningFlags | null>(null)
+export const useLearningConfiguration = () => useContext(Context)
+export const useLearningFlags = () => useLearningConfiguration() ?? closedLearningFlags
 
 export function LearningProvider({ children }: { children: ReactNode }) {
-  const [flags, setFlags] = useState(closedLearningFlags)
+  const [flags, setFlags] = useState<LearningFlags | null>(null)
   useEffect(() => {
     let active = true
     function refresh() {
@@ -14,7 +15,12 @@ export function LearningProvider({ children }: { children: ReactNode }) {
     }
     refresh()
     window.addEventListener('online', refresh)
-    return () => { active = false; window.removeEventListener('online', refresh) }
+    window.addEventListener('byterival-learning-settings',refresh)
+    return () => {
+      active = false
+      window.removeEventListener('online', refresh)
+      window.removeEventListener('byterival-learning-settings',refresh)
+    }
   }, [])
   return <Context.Provider value={flags}>{children}</Context.Provider>
 }

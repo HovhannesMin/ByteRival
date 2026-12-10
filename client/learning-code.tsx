@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Code2, Search } from 'lucide-react'
 import { api, date, percent } from './api'
 import { useResource } from './state'
@@ -17,6 +17,7 @@ type Submission = { id:string;language:Language;status:string;created:number;tim
   mode:'run'|'submit';title:string }
 type History = {records:Submission[]; stats:{language:string;difficulty:string;attempts:number;accepted:number}[];
   progress:{attempted:number;solved:number}}
+type Assignment = {id:string;title:string;slug:string;deadline:number;name:string;completed:number}
 const catalog = '/learning/code'
 const root = '/student/code'
 
@@ -38,7 +39,7 @@ function Library() {
   if(topic)params.set('topic',topic)
   const data=useResource<{judge:boolean;more:boolean;rows:Item[]}>(catalog+'/catalog?'+params)
   const history=useResource<History>(catalog+'/submissions')
-  const assignments=useResource<{id:string;title:string;slug:string;deadline:number;name:string;completed:number}[]>(catalog+'/assignments')
+  const assignments=useResource<Assignment[]>(catalog+'/assignments')
   const stats=history.data?.stats
   const attempts=stats?.reduce((sum,row)=>sum+Number(row.attempts),0)??0
   const accepted=stats?.reduce((sum,row)=>sum+Number(row.accepted),0)??0
@@ -69,7 +70,7 @@ function Library() {
       <button className="button secondary" disabled={!data.data?.more} onClick={()=>setPage(page+1)}>{t('Next')}</button>
     </div>}
     {!!assignments.data?.length && <section className="panel learning-panel"><h2>{t('Coding assignments')}</h2>
-      {assignments.data.map(item=><Link key={item.id} to={root+'/'+item.slug}>{item.title} · {item.name} · {date(item.deadline)} · {t(item.completed?'Completed':'Open')}</Link>)}
+      {assignments.data.map(item=><Link key={item.id} to={root+'/'+item.slug+'?assignment='+encodeURIComponent(item.id)}>{item.title} · {item.name} · {date(item.deadline)} · {t(item.completed?'Completed':'Open')}</Link>)}
     </section>}
     {history.data && <section className="panel learning-panel"><h2>{t('Coding progress')}</h2>
       <dl className="learning-stats"><div><dt>{t('Attempted problems')}</dt><dd>{history.data.progress.attempted}</dd></div>
@@ -90,13 +91,15 @@ function ProblemPage({slug}:{slug:string}) {
   const {t}=useTranslation()
   const data=useResource<Exercise>(catalog+'/problems/'+encodeURIComponent(slug))
   const setup=useResource<{judge:boolean}>(catalog+'/catalog')
+  const [query]=useSearchParams()
+  const assignment=query.get('assignment')
   if(!data.data)return <Alert>{t(data.error||setup.error||'')}</Alert>
   return <div className="learning-space"><Link to={root}>{t('ByteRival Code')}</Link>
     <Header title={data.data.title} description={t(data.data.difficulty)+' · '+data.data.topics.join(' · ')}/>
-    <ExerciseBody key={data.data.id} exercise={data.data} judge={setup.data?.judge===true}/>
+    <ExerciseBody key={data.data.id+':'+(assignment??'')} exercise={data.data} judge={setup.data?.judge===true} assignment={assignment}/>
   </div>
 }
-function ExerciseBody({exercise,judge}:{exercise:Exercise;judge:boolean}) {
+function ExerciseBody({exercise,judge,assignment}:{exercise:Exercise;judge:boolean;assignment:string|null}) {
   const {t}=useTranslation()
   const available=judgeLanguages.filter(name=>Boolean(exercise.starter[name]))
   const [language,setLanguage]=useState<Language>(available[0] ?? 'C')
@@ -117,7 +120,7 @@ function ExerciseBody({exercise,judge}:{exercise:Exercise;judge:boolean}) {
   },[stillQueued])
   function edit(value:string){setDrafts(previous=>({...previous,[language]:value}))}
   function indent(event:KeyboardEvent<HTMLTextAreaElement>){
-    if(event.key!=='Tab'||!event.altKey)return
+    if(event.code!=='KeyI'||!event.altKey)return
     event.preventDefault()
     const {selectionStart,selectionEnd}=event.currentTarget
     edit(source.slice(0,selectionStart)+'    '+source.slice(selectionEnd))
@@ -127,7 +130,7 @@ function ExerciseBody({exercise,judge}:{exercise:Exercise;judge:boolean}) {
   async function send(mode:'run'|'submit'){
     setBusy(true);setError('')
     try{
-      const result=await api<{id:string}>(catalog+'/submissions','POST',{problem:exercise.id,language,mode,source,input})
+      const result=await api<{id:string}>(catalog+'/submissions','POST',{problem:exercise.id,language,mode,source,input,...(mode==='submit'&&assignment!==null?{assignment}:{})})
       setPending(result.id);setRevision(n=>n+1)
     }catch(error){setError((error as Error).message)}
     finally{setBusy(false)}
@@ -144,13 +147,14 @@ function ExerciseBody({exercise,judge}:{exercise:Exercise;judge:boolean}) {
         {available.map(name=><option key={name}>{name}</option>)}</select></label>
       <label>{t('Code editor')}<textarea rows={12} className="learning-editor" maxLength={16_000} spellCheck={false} value={source}
         onChange={e=>edit(e.target.value)} onKeyDown={indent}/></label>
-      <p className="muted">{t('Alt+Tab indents in the editor. Tab alone moves to the next control.')}</p>
+      <p className="muted">{t('Alt+I indents in the editor. Tab moves to the next control.')}</p>
       <details><summary>{t('Highlighted code')}</summary><QuestionCode code={source} language={language}/></details>
       <label>{t('Custom input')}<textarea rows={3} maxLength={4096} value={input} onChange={e=>setInput(e.target.value)}/></label>
+      {assignment!==null && <p className="learning-notice">{t('Your lecturer can review solutions submitted from this assignment. Runs stay private.')}</p>}
       {!judge && <p role="status">{t('Isolated code execution is disabled.')}</p>}
       <Alert>{t(error || history.error || '')}</Alert>
       <div className="learning-filters"><button className="button secondary" disabled={!judge||busy||stillQueued||!source.trim()} onClick={()=>void send('run')}>{t('Run Code')}</button>
-        <button className="button primary" disabled={!judge||busy||stillQueued||!source.trim()} onClick={()=>void send('submit')}>{t('Submit Solution')}</button>
+        <button className="button primary" disabled={!judge||busy||stillQueued||!source.trim()} onClick={()=>void send('submit')}>{t(assignment===null?'Submit Solution':'Submit to assignment')}</button>
       </div>
       <h3>{t('Submission history')}</h3><HistoryRows rows={history.data?.records??[]}/>
     </section>

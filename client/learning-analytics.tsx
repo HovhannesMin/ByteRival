@@ -37,6 +37,20 @@ function TopicRows({ rows }: { rows: Topics }) {
     <span>{row.correct}/{row.attempts} {row.attempts < 3 && t('Insufficient data')}</span>
   </li>)}</ul>
 }
+function DifficultyRows({rows}:{rows:Topics}) {
+  const {t}=useTranslation()
+  const values=new Map<string,{attempts:number;correct:number}>()
+  for(const row of rows){
+    const difficulty=row.difficulty||'Unspecified'
+    const metric=values.get(difficulty)??{attempts:0,correct:0}
+    metric.attempts+=Number(row.attempts);metric.correct+=Number(row.correct)
+    values.set(difficulty,metric)
+  }
+  return values.size>0 && <><h3>{t('Difficulty performance')}</h3><ul className="learning-bars">
+    {[...values].map(([difficulty,row])=><li key={difficulty}><span>{t(difficulty)}</span>
+      <progress max={Math.max(1,row.attempts)} value={row.correct} aria-label={t(difficulty)}/><span>{row.correct}/{row.attempts}</span></li>)}
+  </ul></>
+}
 function ScoreSummary({ data }: { data: {participations:number; correct:number;questions:number; averageMs:number|null} }) {
   const { t } = useTranslation()
   return <dl className="learning-stats">
@@ -65,13 +79,21 @@ function StudentAnalyticsBody() {
         {(['classroom','practice'] as const).map(source => <section className="panel learning-panel" key={source}>
           <h2>{t(source === 'classroom' ? 'Official classroom results' : 'Independent practice')}</h2>
           <ScoreSummary data={data[source]} />
-          <h3>{t('Topic mastery')}</h3><TopicRows rows={data[source].topics} />
+          <h3>{t('Topic mastery')}</h3><TopicRows rows={data[source].topics} /><DifficultyRows rows={data[source].topics}/>
           <h3>{t('Recent results')}</h3>
           <ul className="learning-bars">{data[source].history.map(row => <li key={row.id}>
             <span>{row.title} · {date(row.date)}</span><progress max={Math.max(1,row.questions)} value={row.correct} aria-label={row.title} />
             <span>{row.correct}/{row.questions}</span>
           </li>)}</ul>
         </section>)}
+      </div>
+      <div className="learning-columns">
+        <section className="panel learning-panel"><h2>{t('Recent practice mistakes')}</h2>
+          {data.recentMistakes.length?<ul>{data.recentMistakes.map(row=><li key={row.id}>{row.prompt} · {date(row.date)}</li>)}</ul>:<p>{t('No recent practice mistakes are available.')}</p>}
+        </section>
+        <section className="panel learning-panel"><h2>{t('Frequently missed practice questions')}</h2>
+          {data.frequentMistakes.length?<ul>{data.frequentMistakes.map(row=><li key={row.id}>{row.prompt} · {row.attempts}</li>)}</ul>:<p>{t('No recent practice mistakes are available.')}</p>}
+        </section>
       </div>
       <section className="panel learning-panel"><h2>{t('Recommended practice')}</h2>
         {data.recommendations.length ? <ul>{data.recommendations.map(row => <li key={row.topic}>
@@ -116,7 +138,7 @@ function GroupAnalytics({ group, query }: { group:string;query:string }) {
   if (!data) return <Alert>{error && t(error)}</Alert>
   return <><section className="panel learning-panel"><h2>{data.group.name}</h2><ScoreSummary data={data} /></section>
     <div className="learning-columns">
-      <section className="panel learning-panel"><h2>{t('Topic mastery')}</h2><TopicRows rows={data.topics} /></section>
+      <section className="panel learning-panel"><h2>{t('Topic mastery')}</h2><TopicRows rows={data.topics} /><DifficultyRows rows={data.topics}/></section>
       <section className="panel learning-panel"><h2>{t('Classroom trends')}</h2>
         <ul className="learning-bars">{data.trend.map(row => <li key={row.id}><span>{row.title} · {date(row.date)}</span>
           <progress max={Math.max(1,row.questions)} value={row.correct} aria-label={row.title} /><span>{row.correct}/{row.questions}</span></li>)}</ul>
@@ -125,6 +147,11 @@ function GroupAnalytics({ group, query }: { group:string;query:string }) {
           <progress max={Math.max(1,data.students.length)} value={n} aria-label={i*20 + '%'} /><span>{n}</span></li>)}</ul>
       </section>
     </div>
+    <section className="panel learning-panel"><h2>{t('Questions to revisit')}</h2>
+      {data.missedQuestions.length?<ul>{data.missedQuestions.map(row=><li key={row.id}>
+        {row.prompt} · {row.missed}/{row.attempts} {t('Incorrect')}
+      </li>)}</ul>:<p>{t('No scored question totals in this period.')}</p>}
+    </section>
     <section className="panel learning-panel"><header className="learning-filters"><GraduationCap />
       <h2>{t('Individual results')}</h2><button className="button secondary" onClick={() => download(data)}><Download size={16}/>{t('Export CSV')}</button></header>
       <div className="learning-table"><table><thead><tr><th>{t('Student')}</th><th>{t('Completed quizzes')}</th><th>{t('Accuracy')}</th><th>{t('Points')}</th></tr></thead>

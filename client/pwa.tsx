@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Download, RefreshCw, WifiOff } from 'lucide-react'
 import { useTranslation } from './i18n'
-import { useLearningFlags } from './learning-context'
+import { useLearningConfiguration } from './learning-context'
 import { Modal } from './ui'
 import './pwa.css'
 
@@ -10,7 +10,7 @@ type InstallPrompt = Event & { prompt: () => Promise<unknown>; userChoice: Promi
 const gamePath = /^\/(?:play|host|student-host|student\/room|guest\/solo)(?:\/|$)/
 
 export function PwaTools() {
-  const { pwa } = useLearningFlags()
+  const pwa = useLearningConfiguration()?.pwa
   const { pathname } = useLocation()
   const { language } = useTranslation()
   const text = (en: string, hy: string) => language === 'hy' ? hy : en
@@ -40,7 +40,17 @@ export function PwaTools() {
   }, [])
 
   useEffect(() => {
-    if (!pwa || !('serviceWorker' in navigator)) return
+    if (pwa === undefined || !('serviceWorker' in navigator)) return
+    if (!pwa) {
+      void navigator.serviceWorker.getRegistration('/').then(async registration => {
+        const script = registration?.active ?? registration?.waiting ?? registration?.installing
+        if (registration && script?.scriptURL === new URL('/byterival-sw.js',location.origin).href)
+          await registration.unregister()
+        if ('caches' in window)
+          for (const key of await caches.keys()) if (key.startsWith('byterival-shell-')) await caches.delete(key)
+      }).catch(() => {})
+      return
+    }
     const events = new AbortController()
     const { signal } = events
     navigator.serviceWorker.addEventListener('message', event => {

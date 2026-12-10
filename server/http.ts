@@ -999,6 +999,52 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     res.json(await questionAnalytics(db, owner(res), body(analyticsFilter, req.query)))
   })
 
+  staff.get('/coding-assignments', async (_req,res)=>{
+    await requireLearning(db,'code')
+    const pool=await db.all("SELECT id,title FROM coding_problems WHERE status='published' ORDER BY title,id LIMIT 100")
+    const assignments=await db.all(`SELECT a.id,a.deadline,g.name AS group_name,p.title,
+      (SELECT count(*) FROM memberships m WHERE m.group_id=g.id AND m.archived=0) AS enrolled,
+      (SELECT count(*) FROM memberships m WHERE m.group_id=g.id AND m.archived=0 AND EXISTS(
+        SELECT 1 FROM coding_submissions s WHERE s.assignment_id=a.id AND s.mode='submit' AND s.status='Accepted'
+        AND (s.learner_id=m.student_id OR EXISTS(
+          SELECT 1 FROM student_account_links l WHERE l.student_id=m.student_id AND l.account_id=s.learner_id)))) AS completed
+      FROM coding_assignments a JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id
+      JOIN coding_problems p ON p.id=a.problem_id WHERE c.owner=? ORDER BY a.deadline DESC,a.id LIMIT 45`,owner(res))
+    res.json({pool,assignments})
+  })
+  const assignmentSubmission = `FROM coding_submissions s JOIN coding_assignments a ON a.id=s.assignment_id
+    JOIN groups g ON g.id=a.group_id JOIN courses c ON c.id=g.course_id
+    JOIN students learner ON learner.id=s.learner_id
+    WHERE a.id=? AND c.owner=? AND s.mode='submit' AND EXISTS(
+      SELECT 1 FROM memberships m WHERE m.group_id=g.id AND m.archived=0 AND (m.student_id=s.learner_id OR EXISTS(
+        SELECT 1 FROM student_account_links l WHERE l.student_id=m.student_id AND l.account_id=s.learner_id)))`
+  staff.get('/coding-assignments/:id/submissions',async(req,res)=>{
+    await requireLearning(db,'code')
+    const key=body(identifiers,req.params.id)
+    const page=body(z.coerce.number().int().min(1).max(200).default(1),req.query.page)
+    required(await db.one(`SELECT a.id FROM coding_assignments a JOIN groups g ON g.id=a.group_id
+      JOIN courses c ON c.id=g.course_id WHERE a.id=? AND c.owner=?`,key,owner(res)))
+    const rows=await db.all(`SELECT s.id,learner.display_name,s.language,s.status,s.created `+assignmentSubmission+
+      ' ORDER BY s.created DESC,s.id LIMIT 26 OFFSET ?',key,owner(res),(page-1)*25)
+    res.json({rows:rows.slice(0,25),more:rows.length>25})
+  })
+  staff.get('/coding-assignments/:id/submissions/:submission',async(req,res)=>{
+    await requireLearning(db,'code')
+    res.json(required(await db.one('SELECT s.source,s.language '+assignmentSubmission+' AND s.id=?',
+      body(identifiers,req.params.id),owner(res),body(identifiers,req.params.submission))))
+  })
+  staff.post('/coding-assignments',access,async(req,res)=>{
+    await requireLearning(db,'code')
+    const value=body(z.strictObject({group:identifiers,problem:identifiers,deadline:z.number().int().max(4_102_444_800_000)}),req.body)
+    const group=await getGroup(db,owner(res),value.group)
+    const now=Date.now()
+    if(group.archived||group.closed||value.deadline<=now)throw new Problem(400,'Choose an active group and a future deadline.')
+    await db.transaction(async()=>{
+      required(await db.one("SELECT id FROM coding_problems WHERE id=? AND status='published'",value.problem))
+      await db.run('INSERT INTO coding_assignments VALUES (?,?,?,?,?)',id(),value.group,value.problem,value.deadline,now)
+    })
+    res.sendStatus(201)
+  })
   staff.get('/quizzes', async (_req, res) => {
     res.json((await quizzes(db, owner(res))))
   })
