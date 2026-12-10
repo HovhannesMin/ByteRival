@@ -73,6 +73,8 @@ const QuizAI = lazy(() => import('./learning-quiz-ai').then(m => ({ default:m.Qu
 
 const LearningInterview = lazy(() => import('./learning-interview').then(m => ({ default:m.LearningInterview })))
 
+const LearningCode = lazy(() => import('./learning-code').then(m => ({ default:m.LearningCode })))
+
 function GuestJoinRedirect() {
   const [params] = useSearchParams()
   const query = new URLSearchParams(params)
@@ -130,6 +132,7 @@ function App() {
             <Route path="results" element={<StudentHome results />} />
             <Route path="analytics" element={<StudentAnalytics />} />
             <Route path="interview" element={<LearningInterview />} />
+            <Route path="code/:id?" element={<LearningCode />} />
             <Route path="settings" element={<StudentSettings />} />
           </Route>
           <Route element={<Admin />}>

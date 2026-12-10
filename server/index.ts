@@ -1,3 +1,4 @@
+import { startJudgeWorker } from './learning-code'
 import express from 'express'
 import helmet from 'helmet'
 import { createServer } from 'node:http'
@@ -455,6 +456,7 @@ const timer = setInterval(async () => {
 }, 150)
 timer.unref()
 const stopAccountMail = startAccountMailWorker(db)
+const stopJudgeWorker = startJudgeWorker(db)
 server.listen(serverPort, process.env.BIND_HOST || (production ? '0.0.0.0' : '127.0.0.1'), () => {
   if (production) void checkGmailStartup()
   console.log(
@@ -469,7 +471,7 @@ function shutdown() {
   guests.close()
   clearInterval(timer)
   io.close(() => {
-    void stopAccountMail().then(() => db.close()).finally(() => process.exit(0))
+    void Promise.all([stopAccountMail(),stopJudgeWorker()]).then(() => db.close()).finally(() => process.exit(0))
   })
 }
 process.once('SIGINT', shutdown)
