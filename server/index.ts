@@ -400,7 +400,9 @@ app.get('/media/:id', async (req, res) => {
 })
 if (production) {
   const directory = resolve('dist/web')
-  app.use(express.static(directory))
+  app.use(express.static(directory, { setHeaders(res, path) {
+    if (path.endsWith('/byterival-sw.js')) res.setHeader('Cache-Control', 'no-cache')
+  } }))
   app.get('/{*path}', (_req, res) => {
     res.sendFile(resolve(directory, 'index.html'))
   })

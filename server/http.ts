@@ -1,3 +1,4 @@
+import { learningFlags } from './learning-modules'
 import { answerInput } from '../shared/answer-policy'
 import { applyBank, bankEntry, bankFilter, bankInput, bankList, writeBank } from './question-bank'
 import { questionAnalytics, analyticsFilter } from './question-analytics'
@@ -398,6 +399,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     next()
   })
   api.use(express.json({ limit: '4mb' }))
+  api.get('/learning/features', limit(60, 60_000, 'Too many requests.'), async (_req, res) => res.json(await learningFlags(db)))
   api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))
   api.use('/account', accountRoutes(db))
   api.use('/admin',controlRouter(db,{games,notify,practiceNotify,connections:controlConnections}))

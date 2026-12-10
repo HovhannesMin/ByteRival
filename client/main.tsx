@@ -15,6 +15,8 @@ import './ranking.css'
 import './guest.css'
 import { BrandLoading } from './brand'
 import { Empty } from './ui'
+import { LearningProvider } from './learning-context'
+import { PwaTools } from './pwa'
 
 const Admin = lazy(() => import('./admin').then((m) => ({ default: m.Admin })))
 const Overview = lazy(() => import('./admin').then((m) => ({ default: m.Overview })))
@@ -80,6 +82,7 @@ function App() {
           <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
         }
       >
+        <PwaTools />
         <PlatformNotices />
         <Routes>
           <Route path="/leaderboard/share/:token" element={<SharedLeaderboard />} />
@@ -163,4 +166,4 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(<LearningProvider><App /></LearningProvider>)
