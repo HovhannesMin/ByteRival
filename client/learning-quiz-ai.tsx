@@ -79,7 +79,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const [consent,setConsent] = useState(false)
   const [locale,setLocale] = useState(language)
   const [difficulty,setDifficulty] = useState<NonNullable<Question['difficulty']>|'mixed'>('medium')
-  const [count,setCount] = useState(8)
+  const [selectedCount,setCount] = useState<number>()
   const [seconds,setSeconds] = useState(30)
   const [points,setPoints] = useState(1000)
   const [explanations,setExplanations] = useState(true)
@@ -97,6 +97,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const activeCourses = courses.filter(x=>!x.archived)
   const courseId = course || activeCourses[0]?.id || ''
   const catalogOnly = status.data?.catalogOnly === true
+  const count = selectedCount ?? (catalogOnly ? 3 : 8)
   const chosenTopic = catalogQuizTopic(topic)
   const canGenerate = Boolean(status.data && status.data.provider !== 'disabled' &&
     (catalogOnly ? chosenTopic : status.data.privateMaterial !== false || !(file || prompt.trim() || objectives.trim())))

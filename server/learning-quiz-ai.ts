@@ -146,13 +146,14 @@ function providerQuizSchema(input:Input){
   const questions=new Set(requested).size===1
     ?z.array(first).length(input.count)
     :z.tuple([first,...requested.slice(1).map(forType)])
-  return z.toJSONSchema(z.object({questions}),{target:'draft-7'})
+  return z.object({questions})
 }
 
 export async function quizGeneration(db: DB, owner:string, input: Input, signal?:AbortSignal, role:'lecturer'|'student'='lecturer') {
   const topicOnly = !input.file && !input.prompt.trim() && !input.objectives.trim()
   const catalogTopic = topicOnly ? catalogQuizTopic(input.topic) : undefined
   const source = educationalText([input.prompt,await materialText(input.file)].filter(Boolean).join('\n')).slice(0,12_000)
+  const schema = providerQuizSchema(input)
   return generateLearning(db,{
     principal:role+':'+owner,purpose:'quiz',signal,publicMaterial:role==='lecturer'&&topicOnly,catalogMaterial:catalogTopic!==undefined,
     input:{topic:catalogTopic ?? educationalText(input.topic),source,objectives:educationalText(input.objectives),language:input.language,
@@ -160,7 +161,8 @@ export async function quizGeneration(db: DB, owner:string, input: Input, signal?
       difficulty:input.difficulty,difficultyByQuestion:input.difficulty==='mixed'
         ? Array.from({length:input.count},(_,index)=>questionDifficulty(input,index)) : undefined,
       seconds:input.seconds,points:input.points,explanations:input.explanations},
-    schema:providerQuizSchema(input),
+    schema:z.toJSONSchema(schema,{target:'draft-7'}),
+    cloudflareSchema:catalogTopic ? z.toJSONSchema(schema,{target:'draft-2020-12'}) : undefined,
     instructions:`Write a quiz in the requested language. If hy, write the question and explanation in natural Armenian (հայերեն).
     Return ONLY JSON {questions:[...]}. Produce exactly one question for each requested type, in order. Every item has text.
     For single, multiple, and code use four choices and correct (zero-based choice indexes). Multiple has exactly two different correct indexes in ascending order. Single and code have exactly one correct index.

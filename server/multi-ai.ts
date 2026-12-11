@@ -6,7 +6,8 @@ export type Provider = typeof providers[number]
 export type AiPurpose = 'quiz' | 'interview' | 'code' | 'analytics'
 type Outcome = 'complete' | 'unavailable' | 'rate-limited' | 'quota-exhausted' | 'invalid' | 'restricted' | 'cancelled'
 type Target = {provider:Provider;model:string}
-type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;catalogMaterial?:boolean;signal?:AbortSignal;schema?:Record<string,unknown>}
+type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;catalogMaterial?:boolean;signal?:AbortSignal;
+  schema?:Record<string,unknown>;cloudflareSchema?:Record<string,unknown>}
 type Reply = {value:unknown;inputTokens:number|null;outputTokens:number|null}
 const local = 'http://127.0.0.1:11434'
 const llama = 'http://127.0.0.1:11435/v1'
@@ -155,8 +156,8 @@ async function call(target:Target,input:Input,signal:AbortSignal):Promise<Reply>
     if (!configuration || input.purpose!=='quiz' || !input.catalogMaterial || model!==cloudflareModel)
       throw new ProviderFailure('restricted')
     const body=JSON.stringify({model,messages,store:false,max_completion_tokens:Math.min(input.maxOutput,cloudflareMaxOutput),
-      stream:false,temperature:.2,response_format:input.schema
-        ? {type:'json_schema',json_schema:{name:'byterival_quiz',schema:input.schema}}
+      stream:false,temperature:.2,chat_template_kwargs:{enable_thinking:false},response_format:input.cloudflareSchema
+        ? {type:'json_schema',json_schema:{name:'byterival_quiz',schema:input.cloudflareSchema}}
         : {type:'json_object'}})
     if(Buffer.byteLength(body)>20_000)throw new ProviderFailure('restricted')
     const result=cloudReply.parse(await requestJson(cloudflareApi+configuration.account+'/ai/v1/chat/completions',

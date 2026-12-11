@@ -141,17 +141,25 @@ it('sends only a canonical public quiz topic with validated structured options t
       expect(init.headers).toMatchObject({authorization:'Bearer fixture-only-token-for-cloudflare-tests'})
       const body=JSON.parse(String(init.body))
       expect(body).toMatchObject({model:'@cf/google/gemma-4-26b-a4b-it',store:false,stream:false,max_completion_tokens:3000,
-        response_format:{type:'json_schema',json_schema:{name:'byterival_quiz'}}})
+        chat_template_kwargs:{enable_thinking:false},
+        response_format:{type:'json_schema',json_schema:{name:'byterival_quiz',schema:{
+          $schema:'https://json-schema.org/draft/2020-12/schema',
+          properties:{questions:{type:'array',items:false,prefixItems:[
+            {required:['text','choices','correct']},{required:['text','truth']},{required:['text','accepted']},
+          ]}},
+        }}}})
       const input=JSON.parse(body.messages[1].content)
-      expect(input).toMatchObject({topic:'Python programming',source:'',objectives:'',types:['single']})
+      expect(input).toMatchObject({topic:'Python programming',source:'',objectives:'',types:['single','boolean','typed']})
       expect(body.messages[1].content).not.toContain('fictional-student-identity')
       return Response.json({choices:[{message:{content:JSON.stringify({questions:[
         {text:'Which type stores a whole number?',choices:['int','str','list','dict'],correct:[0]},
+        {text:'A Python tuple is immutable.',truth:true},
+        {text:'What function returns the size of a Python list?',accepted:['len']},
       ]})},finish_reason:'stop'}],usage:{prompt_tokens:100,completion_tokens:52}})
     })
     vi.stubGlobal('fetch',fetch)
-    const draft=quizGenerationInput.parse({topic:'PYTHON PROGRAMMING',language:'en',difficulty:'easy',kinds:['single'],
-      count:1,consent:true,seconds:30,points:100,explanations:false})
+    const draft=quizGenerationInput.parse({topic:'PYTHON PROGRAMMING',language:'en',difficulty:'easy',kinds:['single','boolean','typed'],
+      count:3,consent:true,seconds:30,points:100,explanations:false})
     for(const invalid of [{...draft,topic:'Private course notes'}, {...draft,prompt:'private prompt'},
       {...draft,objectives:'private objective'}, {...draft,file:{name:'private.txt',content:'YQ=='}}]){
       await expect(quizGeneration(db,'fictional-student-identity',invalid,undefined,'student')).rejects.toMatchObject({status:503})
@@ -163,7 +171,10 @@ it('sends only a canonical public quiz topic with validated structured options t
     expect(fetch).not.toHaveBeenCalled()
     vi.stubEnv('BYTERIVAL_CLOUDFLARE_FREE_APPROVED','1')
     expect(await quizGeneration(db,'fictional-student-identity',draft,undefined,'student'))
-      .toMatchObject({provider:'cloudflare',result:[{type:'single',answers:expect.arrayContaining([expect.objectContaining({text:'int',correct:true})])}]})
+      .toMatchObject({provider:'cloudflare',result:[
+        {type:'single',answers:expect.arrayContaining([expect.objectContaining({text:'int',correct:true})])},
+        {type:'boolean'},{type:'typed'},
+      ]})
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(await db.one('SELECT provider,status FROM learning_ai_attempts')).toEqual({provider:'cloudflare',status:'complete'})
   }finally{await db.close()}

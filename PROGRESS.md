@@ -5,7 +5,7 @@ Updated 2026-12-11.
 ## Cloudflare Workers AI
 
 - Added the public-topic Quiz Studio route, daily attempt ceiling and structured output validation. The Cloudflare path is restricted to built-in topics and the production switch requires a verified Workers Free account.
-- The live site is still on the previous verified release while account authentication and the real provider smoke test are pending. [Cloudflare activation and rollback](docs/CLOUDFLARE_QUIZ_STUDIO_HY.md)
+- Enabled the catalog-only module on Render Free with a scoped Workers AI token. The first live mixed-format request exposed a schema dialect mismatch. The adapter now sends Cloudflare Draft 2020-12 tuples and disables optional model reasoning. The corrected request passed a real three-question Python smoke test. The catalog-only composer starts at three questions because the eight-format probe exceeded its timeout. [Cloudflare activation and rollback](docs/CLOUDFLARE_QUIZ_STUDIO_HY.md)
 
 ## AI platform repair
 
