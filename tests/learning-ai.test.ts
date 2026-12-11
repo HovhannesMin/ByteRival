@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { zipSync, strToU8 } from 'fflate'
 import { generateLearning, aiProvider } from '../server/learning-ai'
-import { quizGeneration, quizGenerationInput } from '../server/learning-quiz-ai'
+import { wireToNative, quizGeneration, quizGenerationInput } from '../server/learning-quiz-ai'
 import { materialText } from '../server/learning-materials'
 import { openDatabase } from '../server/db'
 import { questionSchema, types } from '../shared/model'
@@ -58,4 +58,24 @@ it('extracts educational text from a minimal PDF in the bounded worker',async()=
   pdf+='xref\n0 6\n0000000000 65535 f \n'+offsets.map(value=>String(value).padStart(10,'0')+' 00000 n \n').join('')
     +'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF'
   expect(await materialText({name:'lesson.pdf',content:Buffer.from(pdf).toString('base64')})).toContain('ByteRival lesson')
+})
+
+it('converts all eight compact provider formats using the official answer and interaction schema',()=>{
+  const input=quizGenerationInput.parse({topic:'C and algorithms',consent:true,language:'en',difficulty:'easy',
+    kinds:['single','multiple','boolean','code','poll','puzzle','typed','match'],count:8,seconds:15,points:200,explanations:false})
+  const questions=[
+    {text:'Pick the value of 1 + 1.',choices:['2','3'],correct:[0]},
+    {text:'Pick even numbers.',choices:['1','2','4'],correct:[1,2]},
+    {text:'C permits integer declarations.',truth:true},
+    {text:'What is assigned to x?',code:'int x = 1;',language:'C',choices:['1','2'],correct:[0]},
+    {text:'Which topic is interesting?',choices:['Arrays','Strings']},
+    {text:'Order the steps.',ordered:['Read','Compute','Write']},
+    {text:'Write the number two.',accepted:['2']},
+    {text:'Match numbers.',pairs:[{left:'1',right:'one'},{left:'2',right:'two'}]},
+  ]
+  const items=wireToNative({questions},input)
+  expect(items.map(item=>item.type)).toEqual(input.kinds)
+  expect(items.every(item=>item.points===200&&item.seconds===15)).toBe(true)
+  expect(()=>wireToNative({questions}, {...input,language:'hy'})).toThrow('requested language')
+  expect(()=>wireToNative({questions:[{...questions[0],correct:[2]},...questions.slice(1)]},input)).toThrow('invalid answer key')
 })

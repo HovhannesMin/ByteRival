@@ -15,6 +15,8 @@ const formExample = {slug:'original-problem',title:'Original problem',difficulty
     topics:['Arithmetic'],examples:[{input:'',output:''}],starter:{Python:'def main():\n    pass\n'},timeMs:1000,memoryKb:65536},
   private:{tests:[{input:'',output:''}],reference:{}}}
 const endpoint='/admin/learning'
+const providerNames = {ollama:'Ollama',llamacpp:'llama.cpp',openrouter:'OpenRouter'} as const
+const taskNames = {quiz:'AI Quiz Studio',interview:'AI Interview Arena',code:'AI practice hint',analytics:'AI study guidance'} as const
 
 export function LearningControl({recent}:{recent:boolean}) {
   const source=useResource<View>(endpoint)
@@ -54,11 +56,16 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
       description={t('Control which providers can handle each task and inspect actual request activity.')}/>
     <section className="aurora2-provider-network" aria-label={t('Provider network')}>
       {value.providers.map(node=><article className="panel learning-panel" key={node.provider} data-active={node.active>0}>
-        <h2>{node.provider==='openrouter'?'OpenRouter':'Ollama'}</h2>
+        <h2>{providerNames[node.provider]}</h2>
         <span role="status">{t(node.active?'Processing request':node.models.some(entry=>entry.usage?.last_success)?'Verified connection':node.models.length?'Configured; connection not yet verified':'Not configured')}</span>
-        {node.models.map(entry=><div key={entry.model}><code>{entry.model}</code>
+        {node.models.map(entry=>{
+          const key=node.provider+':'+entry.model
+          return <div key={entry.model}><label className="learning-checkbox"><input type="checkbox"
+            checked={!routing.disabledModels.includes(key)} onChange={event=>setRouting({...routing,disabledModels:event.target.checked
+              ?routing.disabledModels.filter(item=>item!==key):[...routing.disabledModels,key]})}/><code>{entry.model}</code></label>
           <p>{entry.cooldown&&entry.cooldown>Date.now()?t('Cooldown'):entry.usage?.last_success?t('Last success')+' '+date(entry.usage.last_success):t('No successful requests recorded')}</p>
-          {entry.usage&&<p>{entry.usage.successes}/{entry.usage.requests} · {Math.round(entry.usage.latency??0)} ms</p>}</div>)}
+          {entry.usage&&<p>{entry.usage.successes}/{entry.usage.requests} · {Math.round(entry.usage.latency??0)} ms</p>}</div>
+        })}
         {!!node.models.length&&<button type="button" className="button secondary" disabled={!approved||pending} onClick={()=>void run(()=>
           api(endpoint+'/providers/test','POST',{provider:node.provider,reason,confirm}),'Real provider response validated')}>{t('Test connection')}</button>}
       </article>)}
@@ -83,15 +90,25 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
           value={ai[key]} onChange={e=>setAi({...ai,[key]:Number(e.target.value)})}/></label>)}
         <label>{t('Concurrent AI requests')}<input type="number" min={1} max={2}
           value={routing.concurrency} onChange={e=>setRouting({...routing,concurrency:Number(e.target.value)})}/></label>
-        <label>{t('Quiz provider order')}<select value={routing.quiz.join(',')} onChange={event=>{
-          const order=event.target.value.split(',').filter((item):item is 'openrouter'|'ollama'=>item==='openrouter'||item==='ollama')
-          setRouting({...routing,quiz:order})
-        }}>
-          <option value="ollama,openrouter">Ollama → OpenRouter</option><option value="openrouter,ollama">OpenRouter → Ollama</option>
-          <option value="ollama">Ollama</option><option value="openrouter">OpenRouter</option><option value="">{t('Disabled')}</option>
-        </select></label>
-        <label className="learning-checkbox"><input type="checkbox" checked={routing.interview.includes('ollama')}
-          onChange={e=>setRouting({...routing,interview:e.target.checked?['ollama']:[]})}/>{t('Allow local interview inference')}</label>
+        {(Object.keys(taskNames) as (keyof typeof taskNames)[]).map(task=><fieldset key={task} className="aurora2-routing">
+          <legend>{t(taskNames[task])}</legend>
+          {value.providers.filter(node=>task==='quiz'||node.provider!=='openrouter').map(({provider})=>{
+            const order=routing[task]
+            const index=order.indexOf(provider)
+            return <div key={provider} className="learning-filters">
+              <label className="learning-checkbox"><input type="checkbox" checked={index>=0} onChange={event=>{
+                setRouting({...routing,[task]:event.target.checked?[...order,provider]:order.filter(item=>item!==provider)})
+              }}/>{providerNames[provider]}</label>
+              {index>=0&&<button type="button" className="button secondary" disabled={index===0}
+                aria-label={t('Move up')+' · '+providerNames[provider]} onClick={()=>{
+                  const keys=[...order]
+                  const before=keys[index-1]
+                  keys[index-1]=provider;keys[index]=before
+                  setRouting({...routing,[task]:keys})
+                }}>{index+1} ↑</button>}
+            </div>
+          })}
+        </fieldset>)}
         <h3>{t('AI usage over 30 days')}</h3><ul>{value.usage.map(row=><li key={row.purpose+row.model+row.status}>
           {row.model} · {row.purpose} · {row.status} · {row.requests} · {row.input_tokens}/{row.output_tokens} · {formatCost(row.cost_microusd)}</li>)}</ul>
       </section>

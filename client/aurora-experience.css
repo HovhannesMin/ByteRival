@@ -113,3 +113,5 @@
 .aurora2-studio-actions { grid-column:1/-1; border-top:1px solid var(--stroke); padding-top:.9rem; }
 .aurora2-studio-form .aurora2-types { align-content:start; }
 @media(max-width:800px){.aurora2-studio-form{grid-template-columns:1fr}}
+.aurora2-routing { min-width:0; margin:0; display:grid; gap:.35rem; border:1px solid var(--stroke); border-radius:.65rem; padding:.6rem; }
+.aurora2-routing .button { min-height:1.85rem; padding:.1rem .5rem; }

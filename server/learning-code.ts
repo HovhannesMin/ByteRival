@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { id, Problem, required, type DB } from './db'
 import { identifiers } from '../shared/model'
 import { codeRetentionDays, judgeLanguages, judgeResults } from '../shared/learning-code'
-import { boundedJson } from './learning-ai'
+import { boundedJson, educationalText } from './learning-ai'
+import { coachingAvailable, coachingLocale, learningCoaching } from './learning-coaching'
 import { verifiedLearner } from './learning-auth'
 import { learningEnabled, requireLearning } from './learning-modules'
 
@@ -234,12 +235,21 @@ export function studentCodeRouter(db:DB) {
     if(input.topic){where+=" AND lower(public_spec) LIKE ? ESCAPE '!'";args.push(escaped(JSON.stringify(input.topic)))}
     const rows=await db.all<Row>(`SELECT id,slug,title,difficulty,status,public_spec FROM coding_problems WHERE ${where}
       ORDER BY title,id LIMIT 25 OFFSET ?`,...args,(input.page-1)*24)
-    res.json({ judge:judgeConfigured(),more:rows.length>24,rows:rows.slice(0,24).map(row=>{
+    res.json({ judge:judgeConfigured(),coach:await coachingAvailable(db,'code'),more:rows.length>24,rows:rows.slice(0,24).map(row=>{
       const data=parsed(row);return {id:data.id,slug:data.slug,title:data.title,difficulty:data.difficulty,topics:data.topics}
     })})
   })
   router.get('/assignments',async(_req,res)=>res.json(await codingAssignments(db,res.locals.learner)))
   router.get('/problems/:id',async(req,res)=>res.json(parsed(await published(db,codeBody(identifiers,req.params.id)))))
+  router.post('/problems/:id/hint',async(req,res)=>{
+    const learner=String(res.locals.learner)
+    const input=codeBody(z.strictObject({language:coachingLocale,codeLanguage:language,source:z.string().max(4000),
+      topic:z.enum(['syntax','algorithm','debugging']),consent:z.literal(true)}),req.body)
+    const problem=parsed(await published(db,codeBody(identifiers,req.params.id)))
+    if(!problem.starter[input.codeLanguage])throw new Problem(400,'This language is unavailable for the problem.')
+    res.json(await learningCoaching(db,learner,'code',input.language,{title:problem.title,description:problem.description,
+      target:input.topic,language:input.codeLanguage,source:educationalText(input.source)}))
+  })
   router.get('/submissions',async(req,res)=>{
     const learner=String(res.locals.learner)
     const problem=codeBody(z.object({problem:identifiers.optional()}),req.query).problem

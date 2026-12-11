@@ -1,3 +1,4 @@
+import { CoachPanel } from './learning-coach-panel'
 import { AuroraHero } from './aurora-experience'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -92,16 +93,16 @@ function HistoryRows({rows}:{rows:Submission[]}) {
 function ProblemPage({slug}:{slug:string}) {
   const {t}=useTranslation()
   const data=useResource<Exercise>(catalog+'/problems/'+encodeURIComponent(slug))
-  const setup=useResource<{judge:boolean}>(catalog+'/catalog')
+  const setup=useResource<{judge:boolean;coach:boolean}>(catalog+'/catalog')
   const [query]=useSearchParams()
   const assignment=query.get('assignment')
   if(!data.data)return <Alert>{t(data.error||setup.error||'')}</Alert>
   return <div className="learning-space aurora2-workspace aurora2-code-workspace"><Link to={root}>{t('ByteRival Code')}</Link>
     <AuroraHero scene="code" title={data.data.title} description={t(data.data.difficulty)+' · '+data.data.topics.join(' · ')}/>
-    <ExerciseBody key={data.data.id+':'+(assignment??'')} exercise={data.data} judge={setup.data?.judge===true} assignment={assignment}/>
+    <ExerciseBody key={data.data.id+':'+(assignment??'')} exercise={data.data} judge={setup.data?.judge===true} coach={setup.data?.coach===true} assignment={assignment}/>
   </div>
 }
-function ExerciseBody({exercise,judge,assignment}:{exercise:Exercise;judge:boolean;assignment:string|null}) {
+function ExerciseBody({exercise,judge,coach,assignment}:{exercise:Exercise;judge:boolean;coach:boolean;assignment:string|null}) {
   const {t}=useTranslation()
   const available=judgeLanguages.filter(name=>Boolean(exercise.starter[name]))
   const [language,setLanguage]=useState<Language>(available[0] ?? 'C')
@@ -152,6 +153,9 @@ function ExerciseBody({exercise,judge,assignment}:{exercise:Exercise;judge:boole
       <div className="learning-filters"><button className="button secondary" disabled={!judge||busy||stillQueued||!source.trim()} onClick={()=>void send('run')}>{t('Run Code')}</button>
         <button className="button primary" disabled={!judge||busy||stillQueued||!source.trim()} onClick={()=>void send('submit')}>{t(assignment===null?'Submit Solution':'Submit to assignment')}</button>
       </div>
+      {coach&&assignment===null&&<CoachPanel path={catalog+'/problems/'+exercise.id+'/hint'}
+        title="AI practice hint" description="Ask for a hint using the first 4,000 characters of your practice code."
+        payload={{codeLanguage:language,source:source.slice(0,4000)}} code/>}
       <h3>{t('Submission history')}</h3><HistoryRows rows={history.data?.records??[]}/>
     </section>
   </div>

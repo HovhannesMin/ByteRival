@@ -1,3 +1,4 @@
+import { coachingAvailable, coachingLocale, learningCoaching } from './learning-coaching'
 import { studentCodeRouter } from './learning-code'
 import { interviewRouter } from './learning-interview'
 import { aiProvider } from './learning-ai'
@@ -409,7 +410,18 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   api.get('/learning/me', limit(45, 60_000, 'Too many requests.'), async (req,res) => {
     await requireLearning(db,'analytics')
     const learner = await verifiedLearner(db,req.headers.cookie)
-    res.json(await learnerAnalytics(db,learner.id,body(learningDates,req.query)))
+    const data=await learnerAnalytics(db,learner.id,body(learningDates,req.query))
+    res.json({...data,coach:await coachingAvailable(db,'analytics')})
+  })
+  api.post('/learning/me/coach',limit(12,60_000,'Too many AI requests.'),async(req,res)=>{
+    await requireLearning(db,'analytics')
+    const learner=await verifiedLearner(db,req.headers.cookie)
+    const input=body(z.strictObject({language:coachingLocale,consent:z.literal(true),range:learningDates}),req.body)
+    const practice=(await learnerAnalytics(db,learner.id,input.range)).practice
+    const measured=practice.topics.filter(row=>row.attempts>=3&&row.topic).slice(0,8)
+      .map(({topic,difficulty,attempts,correct})=>({topic,difficulty,attempts,correct}))
+    if(!measured.length)throw new Problem(422,'Recommendations appear after enough graded attempts.')
+    res.json(await learningCoaching(db,learner.id,'analytics',input.language,measured))
   })
   api.get('/learning/groups/:id', limit(45, 60_000, 'Too many requests.'), async (req,res) => {
     await requireLearning(db,'analytics')

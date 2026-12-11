@@ -8,6 +8,12 @@ Updated 2026-12-11.
 - Implemented Free-Only AI routing, validated structured replies, private local-only processing, bounded fallback, request quotas and audited provider health. Verified 84 tests in each database mode and rehearsed migration 032 on 75 prior tables.
 - Review the [Armenian Aurora guide](docs/AURORA_2_HY.md). The branch is local and has not changed the live deployment.
 
+## Free AI follow-up
+
+- Verified Ollama and llama.cpp with real loopback inference, configured zero cloud billing, and verified failover. Cloud credentials have not been created. OpenRouter lacks explicit per-request price evidence for the checked catalog models.
+- Added optional private coding hints, study guidance from practice totals, task routing and per-model controls. Rehearsed migration 033 with 76 prior tables and verified local gameplay with up to 100 students, including a 50-student run during real AI traffic.
+- See [the Armenian provider inventory](docs/FREE_AI_PROVIDER_INVENTORY_HY.md). Production remains untouched.
+
 ## Intelligence & Learning Universe
 
 - Added local PWA, learning analytics, shared mockable AI quiz and interview workflows, isolated coding gateway integration, coding assignments and independently gated Super Admin controls.

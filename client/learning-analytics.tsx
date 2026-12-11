@@ -1,3 +1,4 @@
+import { CoachPanel } from './learning-coach-panel'
 import { AuroraHero } from './aurora-experience'
 import { useState } from 'react'
 import { Download, GraduationCap } from 'lucide-react'
@@ -10,7 +11,7 @@ import { useTranslation } from './i18n'
 import type { groupLearning, learnerAnalytics } from '../server/learning-analytics'
 import './learning-workspace.css'
 
-type Learner = Awaited<ReturnType<typeof learnerAnalytics>>
+type Learner = Awaited<ReturnType<typeof learnerAnalytics>> & {coach:boolean}
 type Group = Awaited<ReturnType<typeof groupLearning>>
 type Topics = Learner['classroom']['topics']
 
@@ -96,6 +97,9 @@ function StudentAnalyticsBody() {
           {data.frequentMistakes.length?<ul>{data.frequentMistakes.map(row=><li key={row.id}>{row.prompt} · {row.attempts}</li>)}</ul>:<p>{t('No recent practice mistakes are available.')}</p>}
         </section>
       </div>
+      {data.coach && data.practice.topics.some(row=>row.attempts>=3&&row.topic) && <CoachPanel key={dates.query.toString()}
+        path="/learning/me/coach" payload={{range:Object.fromEntries(dates.query)}} title="AI study guidance"
+        description="This sends only your selected period’s practice topic totals to local AI."/>}
       <section className="panel learning-panel"><h2>{t('Recommended practice')}</h2>
         {data.recommendations.length ? <ul>{data.recommendations.map(row => <li key={row.topic}>
           {row.topic} · {percent(row.accuracy)} ({row.attempts}) <Link to="/student/library">{t('Browse practice quizzes')}</Link>

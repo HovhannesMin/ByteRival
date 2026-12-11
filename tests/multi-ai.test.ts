@@ -98,3 +98,35 @@ it('reserves provider attempts within the anonymous free-plan budget before fetc
     expect(fetch).not.toHaveBeenCalled()
   }finally{await db.close()}
 })
+
+it('never tries a cloud route for private coaching and tries a second local engine after a failure',async()=>{
+  configured('private-coach')
+  vi.stubEnv('BYTERIVAL_LLAMA_CPP_LOCAL_ONLY','1')
+  vi.stubEnv('BYTERIVAL_LLAMA_CPP_MODELS','local-fixture')
+  const fetch=vi.fn(async (url:string)=>{
+    if(url.endsWith('/api/tags'))return new Response('',{status:503})
+    expect(url).toContain('127.0.0.1:11435')
+    if(url.endsWith('/models'))return Response.json({data:[{id:'local-fixture'}]})
+    return Response.json({choices:[{message:{content:'{"ok":true}'},finish_reason:'stop'}]})
+  })
+  vi.stubGlobal('fetch',fetch)
+  const db=await openDatabase(':memory:')
+  try{
+    expect(await generateLearning(db,{...task,purpose:'code'},validate)).toEqual({result:{ok:true},provider:'llamacpp'})
+    expect(fetch).toHaveBeenCalledTimes(3)
+  }finally{await db.close()}
+})
+
+it('normalizes invalid credentials without exposing the provider response',async()=>{
+  const model=configured('invalid-key')
+  vi.stubEnv('BYTERIVAL_OLLAMA_LOCAL_ONLY','0')
+  vi.stubEnv('BYTERIVAL_LLAMA_CPP_LOCAL_ONLY','0')
+  vi.stubGlobal('fetch',vi.fn(async (url:string)=>url.includes('/models?')?catalog(model)
+    :Response.json({error:'fictional secret-bearing error'},{status:401})))
+  const db=await openDatabase(':memory:')
+  try{
+    await expect(generateLearning(db,task,validate)).rejects.toMatchObject({status:503,
+      message:'The AI provider could not complete this request.'})
+    expect(await db.one('SELECT status FROM learning_ai_attempts')).toEqual({status:'restricted'})
+  }finally{await db.close()}
+})

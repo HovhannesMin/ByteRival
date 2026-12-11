@@ -30,7 +30,7 @@ test.beforeAll(async()=>{
   }
   backend=spawn(process.execPath,['--import','tsx','server/index.ts'],{stdio:'ignore',env:{
     ...process.env,...vars,PORT:port,WEB_PORT:process.env.QA_E2E_WEB_PORT||'54173',BIND_HOST:'127.0.0.1',
-    PUBLIC_ORIGIN:web,QA_LOAD_KEY:'',BYTERIVAL_JUDGE_VERIFIED:'0',BYTERIVAL_ISOLATED_STAGING:'0',BYTERIVAL_OLLAMA_LOCAL_ONLY:'0',BYTERIVAL_OPENROUTER_POLICY_APPROVED:'0',
+    PUBLIC_ORIGIN:web,QA_LOAD_KEY:'',BYTERIVAL_JUDGE_VERIFIED:'0',BYTERIVAL_ISOLATED_STAGING:'0',BYTERIVAL_OLLAMA_LOCAL_ONLY:'0',BYTERIVAL_LLAMA_CPP_LOCAL_ONLY:'0',BYTERIVAL_OPENROUTER_POLICY_APPROVED:'0',
   }})
   await expect.poll(async()=>{try{return (await fetch('http://127.0.0.1:'+port+'/api/health')).status}catch{return 0}}).toBe(200)
 })
@@ -144,6 +144,10 @@ test('verified mobile student practices independently and the judge stays disabl
     expect((await context.request.post(web+'/api/learning/code/submissions',{headers:{Origin:web},
       data:{language:'Python',problem:'weather-swing',mode:'submit',source:'print(8)'}})).status()).toBe(503)
     if(screenshots)await page.screenshot({path:screenshot('coding-mobile'),fullPage:true,animations:'disabled'})
+    await page.goto(web+'/student/code/weather-swing')
+    await page.getByText('AI practice hint',{exact:true}).click()
+    await page.getByRole('button',{name:'Send to local AI'}).click()
+    await expect(page.getByText('Fictional coaching example.',{exact:false})).toBeVisible()
     await page.getByRole('combobox',{name:'Appearance'}).selectOption('dark')
     await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
     await expect(page.locator('.cm-editor')).toHaveCount(1)
@@ -160,7 +164,7 @@ test('only a fresh Super Admin session can change per-module flags',async({brows
     await page.goto(web+'/admin/learning')
     await expect(page.getByRole('heading',{name:'Feature Management'})).toBeVisible()
     await expect(page.getByRole('heading',{name:'Multi-AI Engine'})).toBeVisible()
-    await expect(page.getByRole('region',{name:'Provider network'}).getByText('Not configured')).toHaveCount(2)
+    await expect(page.getByRole('region',{name:'Provider network'}).getByText('Not configured')).toHaveCount(3)
     await expect(page.getByRole('checkbox',{name:'AI Interview'})).toBeChecked()
     if(screenshots)await page.screenshot({path:screenshot('learning-control-center'),fullPage:true,animations:'disabled'})
     const settings=await (await context.request.get(web+'/api/admin/learning')).json()

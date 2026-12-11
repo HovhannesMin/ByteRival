@@ -1,21 +1,27 @@
 import { z } from 'zod'
-import { id, type DB } from './db'
+import { id, Problem, type DB } from './db'
 
-export const providers = ['ollama','openrouter'] as const
+export const providers = ['ollama','llamacpp','openrouter'] as const
 export type Provider = typeof providers[number]
-export type AiPurpose = 'quiz' | 'interview'
+export type AiPurpose = 'quiz' | 'interview' | 'code' | 'analytics'
 type Outcome = 'complete' | 'unavailable' | 'rate-limited' | 'quota-exhausted' | 'invalid' | 'restricted' | 'cancelled'
 type Target = {provider:Provider;model:string}
-type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;signal?:AbortSignal}
+type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;signal?:AbortSignal;schema?:Record<string,unknown>}
 type Reply = {value:unknown;inputTokens:number|null;outputTokens:number|null}
 const local = 'http://127.0.0.1:11434'
+const llama = 'http://127.0.0.1:11435/v1'
 const router = 'https://openrouter.ai/api/v1'
 const selectors = z.array(z.enum(providers)).max(providers.length).refine(values=>new Set(values).size===values.length)
-export const aiRoutingInput = z.strictObject({quiz:selectors,interview:selectors,concurrency:z.number().int().min(1).max(2)})
+const privateOrder: Provider[]=['ollama','llamacpp']
+export const aiRoutingInput = z.strictObject({
+  quiz:selectors,interview:selectors,code:selectors.default(privateOrder),analytics:selectors.default(privateOrder),
+  disabledModels:z.array(z.string().min(3).max(128)).max(20).default([]),
+  concurrency:z.number().int().min(1).max(2),
+})
 export type AiRouting = z.infer<typeof aiRoutingInput>
 export async function aiRouting(db:DB):Promise<AiRouting> {
   const row=await db.one<{value:string}>("SELECT value FROM learning_settings WHERE key='multi-ai'")
-  return row?aiRoutingInput.parse(JSON.parse(row.value)):{quiz:[...providers],interview:['ollama'],concurrency:2}
+  return aiRoutingInput.parse(row?JSON.parse(row.value):{quiz:[...providers],interview:privateOrder,concurrency:2})
 }
 
 function allowList(value:string|undefined,pattern:RegExp) {
@@ -25,6 +31,10 @@ function localModels() {
   if(process.env.NODE_ENV==='production'||process.env.BYTERIVAL_OLLAMA_LOCAL_ONLY!=='1')return []
   return allowList(process.env.BYTERIVAL_OLLAMA_MODELS,/^(?!.*(?:cloud|https?))[a-z0-9][a-z0-9._/:-]{0,95}$/i)
 }
+function llamaModels(){
+  if(process.env.NODE_ENV==='production'||process.env.BYTERIVAL_LLAMA_CPP_LOCAL_ONLY!=='1')return []
+  return allowList(process.env.BYTERIVAL_LLAMA_CPP_MODELS,/^[a-z0-9][a-z0-9._-]{0,95}$/i)
+}
 function approvedHosts() {
   return allowList(process.env.BYTERIVAL_OPENROUTER_ENDPOINTS,/^[a-z0-9-]+(?:\/[a-z0-9-]+)?$/i)
 }
@@ -33,7 +43,7 @@ function cloudModels() {
   return allowList(process.env.BYTERIVAL_OPENROUTER_MODELS,/^[a-z0-9-]+\/[a-z0-9.-]+:free$/i)
 }
 function targets(purpose:AiPurpose,order:Provider[],publicMaterial=false) {
-  return order.flatMap(provider=>(provider==='ollama'?localModels():purpose==='quiz'&&publicMaterial?cloudModels():[])
+  return order.flatMap(provider=>(provider==='ollama'?localModels():provider==='llamacpp'?llamaModels():purpose==='quiz'&&publicMaterial?cloudModels():[])
     .map(model=>({provider,model})))
 }
 export function multiAiConfigured(purpose:AiPurpose='quiz') {
@@ -106,8 +116,18 @@ async function call(target:Target,input:Input,signal:AbortSignal):Promise<Reply>
       throw new ProviderFailure('restricted',60_000)
     const context=Math.max(4096,2**Math.ceil(Math.log2(conservativeInputBytes+input.maxOutput)))
     const result=ollamaReply.parse(await requestJson(local+'/api/chat',{method:'POST',signal,headers,
-      body:JSON.stringify({model,messages,stream:false,format:'json',options:{num_predict:input.maxOutput,num_ctx:context}})},160_000))
+      body:JSON.stringify({model,messages,stream:false,format:input.schema??'json',options:{num_predict:input.maxOutput,num_ctx:context,temperature:.2}})},160_000))
     return {value:JSON.parse(result.message.content),inputTokens:result.prompt_eval_count??null,outputTokens:result.eval_count??null}
+  }
+  if(target.provider==='llamacpp'){
+    if(conservativeInputBytes+input.maxOutput>8192)throw new ProviderFailure('restricted')
+    const catalog=z.object({data:z.array(z.object({id:z.string()}))})
+      .parse(await requestJson(llama+'/models',{signal},128_000))
+    if(!catalog.data.some(entry=>entry.id===model))throw new ProviderFailure('restricted',60_000)
+    const result=cloudReply.parse(await requestJson(llama+'/chat/completions',{method:'POST',signal,headers,
+      body:JSON.stringify({model,messages,max_tokens:input.maxOutput,stream:false,temperature:.2,
+        response_format:input.schema?{type:'json_schema',schema:input.schema}:{type:'json_object'}})},160_000))
+    return {value:JSON.parse(result.choices[0].message.content),inputTokens:result.usage?.prompt_tokens??null,outputTokens:result.usage?.completion_tokens??null}
   }
   const catalog=remoteModels.parse(await requestJson(router+'/models?max_price=0&supported_parameters=response_format&zdr=true',
     {signal,cache:'no-store'},768_000))
@@ -127,7 +147,11 @@ async function call(target:Target,input:Input,signal:AbortSignal):Promise<Reply>
 const active=new Map<Provider,number>()
 const health=new Map<string,{until:number;failures:number}>()
 const attemptKey=(target:Target)=>target.provider+':'+target.model
-function available(target:Target){return (health.get(attemptKey(target))?.until??0)<=Date.now()}
+function cooldown(target:Target,purpose?:AiPurpose){
+  const key=attemptKey(target)
+  const taskKeys:AiPurpose[]=purpose?[purpose]:['quiz','interview','code','analytics']
+  return Math.max(health.get(key)?.until??0,...taskKeys.map(task=>health.get(key+':'+task)?.until??0))
+}
 
 async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,now:number){
   return db.transaction(async()=>{
@@ -145,7 +169,7 @@ async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,no
 }
 
 export async function dispatchLearning<T>(db:DB,usage:string,input:Input,settings:AiRouting,validate:(value:unknown)=>T){
-  const eligible=targets(input.purpose,settings[input.purpose],input.publicMaterial).filter(available)
+  const eligible=targets(input.purpose,settings[input.purpose],input.publicMaterial).filter(target=>cooldown(target,input.purpose)<=Date.now()&&!settings.disabledModels.includes(attemptKey(target)))
   const primary=eligible[0]
   const backup=eligible.find(candidate=>candidate.provider!==primary?.provider)??eligible[1]
   const candidates=primary?(backup?[primary,backup]:[primary]):[]
@@ -164,19 +188,21 @@ export async function dispatchLearning<T>(db:DB,usage:string,input:Input,setting
       if(total.aborted)throw new ProviderFailure('cancelled')
       outcome='complete'
       health.delete(key)
+      health.delete(key+':'+input.purpose)
       return {result,provider:target.provider,model:target.model,inputTokens:reply.inputTokens,outputTokens:reply.outputTokens}
     }catch(error){
       outcome=input.signal?.aborted?'cancelled':error instanceof ProviderFailure?error.outcome
-        :error instanceof SyntaxError||error instanceof z.ZodError?'invalid':'unavailable'
+        :error instanceof SyntaxError||error instanceof z.ZodError||error instanceof Problem?'invalid':'unavailable'
       if(outcome!=='cancelled'){
-        const failures=(health.get(key)?.failures??0)+1
+        const healthKey=outcome==='invalid'?key+':'+input.purpose:key
+        const failures=(health.get(healthKey)?.failures??0)+1
         const delay=error instanceof ProviderFailure&&error.retryMs?error.retryMs:Math.min(120_000,2000*2**Math.min(6,failures))
-        health.set(key,{failures,until:Date.now()+delay})
+        health.set(healthKey,{failures,until:Date.now()+delay})
       }
     }finally{
       active.set(target.provider,(active.get(target.provider)??1)-1)
       await db.run('UPDATE learning_ai_attempts SET elapsed_ms=?,status=?,cooldown_until=? WHERE id=?',
-        Date.now()-started,outcome,health.get(key)?.until??null,attempt).catch(()=>{})
+        Date.now()-started,outcome,cooldown(target,input.purpose)||null,attempt).catch(()=>{})
     }
   }
 }
@@ -188,8 +214,8 @@ export async function multiAiStatus(db:DB) {
     avg(elapsed_ms) AS latency,max(CASE WHEN status='complete' THEN created ELSE NULL END) AS last_success
     FROM learning_ai_attempts WHERE created>? GROUP BY provider,model ORDER BY provider,model LIMIT 40`,since)
   return providers.map(provider=>({provider,active:active.get(provider)??0,
-    models:(provider==='ollama'?localModels():cloudModels()).map(model=>({model,
-      cooldown:health.get(provider+':'+model)?.until??null,
+    models:(provider==='ollama'?localModels():provider==='llamacpp'?llamaModels():cloudModels()).map(model=>({model,
+      cooldown:cooldown({provider,model})||null,
       usage:attempts.find(row=>row.provider===provider&&row.model===model)??null})),
     history:attempts.filter(row=>row.provider===provider),
   }))

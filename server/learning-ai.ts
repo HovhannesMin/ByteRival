@@ -32,11 +32,18 @@ export function educationalText(value: string) {
     .replace(/(?:sk-[a-zA-Z0-9_-]{16,}|postgres(?:ql)?:\/\/[^\s]+)/g, '[credential removed]').trim()
 }
 
+export function requireArmenian(text:string,locale:'hy'|'en'){
+  if(locale!=='hy')return
+  const letters=text.match(/\p{L}/gu)?.length??0
+  const armenian=text.match(/\p{Script=Armenian}/gu)?.length??0
+  if(armenian<Math.min(6,letters)||armenian<letters*.4)throw new Problem(422,'AI did not return the requested language.')
+}
+
 const providerUnavailable = 'The AI provider could not complete this request.'
 let requests = 0
 
-type Request = { principal: string; purpose: 'quiz' | 'interview'; instructions: string; input: unknown;
-  mock: () => unknown; maxOutput?: number; publicMaterial?: boolean; signal?:AbortSignal; providerOnly?:Provider }
+type Request = { principal: string; purpose: AiPurpose; instructions: string; input: unknown;
+  mock: () => unknown; maxOutput?: number; publicMaterial?: boolean; signal?:AbortSignal; providerOnly?:Provider; schema?:Record<string,unknown> }
 export async function generateLearning<T>(db:DB, request:Request, validate: (value:unknown)=>T) {
   const provider = aiProvider(request.purpose)
   if (provider === 'disabled') throw new Problem(503,'AI has not been configured.')
@@ -70,7 +77,7 @@ export async function generateLearning<T>(db:DB, request:Request, validate: (val
     const output = provider === 'mock'
       ? { result:validate(request.mock()),provider,model:'mock',inputTokens:null,outputTokens:null }
       : await dispatchLearning(db,usage,{purpose:request.purpose,instructions:request.instructions,input,
-        maxOutput:Math.min(request.maxOutput??6000,6000),publicMaterial:request.publicMaterial,signal:request.signal},resolvedRouting,validate)
+        maxOutput:Math.min(request.maxOutput??6000,6000),publicMaterial:request.publicMaterial,signal:request.signal,schema:request.schema},resolvedRouting,validate)
     if(request.signal?.aborted)throw new Problem(499,'AI request cancelled.')
     if(!output)throw new Problem(503,providerUnavailable)
     measured={inputTokens:output.inputTokens,outputTokens:output.outputTokens,cost:provider==='mock'?null:0}
