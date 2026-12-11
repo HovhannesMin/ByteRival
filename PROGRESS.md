@@ -2,6 +2,12 @@
 
 Updated 2026-12-11.
 
+## AI platform repair
+
+- Added a verified-student studio and private library for independent and enrolled students. Reused immutable quiz versions and the student practice engine for solo and private multiplayer. The unified PIN page handles both practice and classroom rooms, including legacy QR links.
+- Fixed invalid AI content affecting subsequent requests and made availability match routing and privacy scope. Tested all eight formats, partial credit, private ownership, archival, and official-score isolation on SQLite and PostgreSQL.
+- Rehearsed migrations 025–034 on an isolated restore of a fresh Neon backup. Fourteen protected tables matched by row fingerprints through migration, including official results. See the [Armenian release and verification notes](docs/AI_PLATFORM_RELEASE_HY.md).
+
 ## Aurora 2.0
 
 - Added new interview, quiz studio, Code, analytics and Super Admin workspaces, motion-quality controls and an updated PWA install guide.

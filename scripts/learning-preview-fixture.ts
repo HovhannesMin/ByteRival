@@ -4,12 +4,14 @@ import { dirname, isAbsolute, resolve } from 'node:path'
 import { provisionControl } from '../server/control-auth'
 import { createCipheriv, randomBytes } from 'node:crypto'
 import { digestPassword } from '../server/credentials'
+import { learnerOwner, provisionPublicPractice } from '../server/learner-registration'
 import { hash, openDatabase, token } from '../server/db'
 import type { Question } from '../shared/model'
 
 export const learningPreview = {
   lecturer: 'lecturer@learning-preview.invalid',
   student: 'student@learning-preview.invalid',
+  independent: 'independent@learning-preview.invalid',
   password: 'Fictional-ByteRival-Review-42',
   course: 'practice-foundations',
   group: 'learning-class',
@@ -37,6 +39,11 @@ export async function seedLearningPreview() {
           student,email,digest,now,student==='fixture-student'?now:null)
       }
       await db.run("INSERT INTO memberships VALUES (?,'fixture-student',?,0)",learningPreview.group,now)
+      await provisionPublicPractice(db)
+      await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,0,?)',
+        'fixture-independent',learnerOwner,'Independent','Preview','Independent Preview',0,hash('fixture-independent'),now)
+      await db.run('INSERT INTO student_accounts(student_id,email,password,created,verified_at) VALUES (?,?,?,?,?)',
+        'fixture-independent',learningPreview.independent,digest,now,now)
       const questions: Question[] = [
         { id:'fixture-q-a',text:'Which operation reads an integer in C?',type:'single',seconds:20,points:500,mode:'accuracy',shuffle:true,
           code:'',explanation:'scanf reads formatted input.',answers:[{id:'a',text:'scanf',correct:true},{id:'b',text:'printf',correct:false}],

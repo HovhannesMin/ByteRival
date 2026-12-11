@@ -46,8 +46,9 @@ function targets(purpose:AiPurpose,order:Provider[],publicMaterial=false) {
   return order.flatMap(provider=>(provider==='ollama'?localModels():provider==='llamacpp'?llamaModels():purpose==='quiz'&&publicMaterial?cloudModels():[])
     .map(model=>({provider,model})))
 }
-export function multiAiConfigured(purpose:AiPurpose='quiz') {
-  return targets(purpose,[...providers],true).length>0
+export function multiAiConfigured(purpose:AiPurpose='quiz', publicMaterial=true, settings?:AiRouting) {
+  return targets(purpose,settings?.[purpose] ?? [...providers],publicMaterial)
+    .some(target=>!settings?.disabledModels.includes(attemptKey(target)))
 }
 
 export async function boundedJson(response:Response,max:number):Promise<unknown> {
@@ -116,7 +117,8 @@ async function call(target:Target,input:Input,signal:AbortSignal):Promise<Reply>
       throw new ProviderFailure('restricted',60_000)
     const context=Math.max(4096,2**Math.ceil(Math.log2(conservativeInputBytes+input.maxOutput)))
     const result=ollamaReply.parse(await requestJson(local+'/api/chat',{method:'POST',signal,headers,
-      body:JSON.stringify({model,messages,stream:false,format:input.schema??'json',options:{num_predict:input.maxOutput,num_ctx:context,temperature:.2}})},160_000))
+      body:JSON.stringify({model,messages,stream:false,format:input.schema??'json',
+        ...(model.startsWith('qwen3:')?{think:false}:{}),options:{num_predict:input.maxOutput,num_ctx:context,temperature:.2}})},160_000))
     return {value:JSON.parse(result.message.content),inputTokens:result.prompt_eval_count??null,outputTokens:result.eval_count??null}
   }
   if(target.provider==='llamacpp'){
@@ -182,8 +184,10 @@ export async function dispatchLearning<T>(db:DB,usage:string,input:Input,setting
     if(!await reserveAttempt(db,attempt,usage,target,started))continue
     let outcome:Outcome='invalid'
     active.set(target.provider,(active.get(target.provider)??0)+1)
+    let receivedContent = false
     try{
       const reply=await call(target,input,AbortSignal.any([total,AbortSignal.timeout(index===0&&candidates.length>1?10_000:19_000)]))
+      receivedContent = true
       const result=validate(reply.value)
       if(total.aborted)throw new ProviderFailure('cancelled')
       outcome='complete'
@@ -193,7 +197,9 @@ export async function dispatchLearning<T>(db:DB,usage:string,input:Input,setting
     }catch(error){
       outcome=input.signal?.aborted?'cancelled':error instanceof ProviderFailure?error.outcome
         :error instanceof SyntaxError||error instanceof z.ZodError||error instanceof Problem?'invalid':'unavailable'
-      if(outcome!=='cancelled'){
+      // A model can misunderstand an individual prompt even while its endpoint is healthy.
+      // Only transport/protocol failures should prevent other learners from trying that model.
+      if(outcome!=='cancelled' && !receivedContent){
         const healthKey=outcome==='invalid'?key+':'+input.purpose:key
         const failures=(health.get(healthKey)?.failures??0)+1
         const delay=error instanceof ProviderFailure&&error.retryMs?error.retryMs:Math.min(120_000,2000*2**Math.min(6,failures))

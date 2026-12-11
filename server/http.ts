@@ -2,6 +2,7 @@ import { coachingAvailable, coachingLocale, learningCoaching } from './learning-
 import { studentCodeRouter } from './learning-code'
 import { interviewRouter } from './learning-interview'
 import { aiProvider } from './learning-ai'
+import { aiRouting } from './multi-ai'
 import { quizGeneration, quizGenerationInput } from './learning-quiz-ai'
 import { verifiedLearner } from './learning-auth'
 import { groupLearning, learnerAnalytics, learningDates } from './learning-analytics'
@@ -429,26 +430,31 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     if (!staff) throw new Problem(401, 'Sign in as a lecturer.')
     res.json(await groupLearning(db,staff.id,body(identifiers,req.params.id),body(learningDates,req.query)))
   })
-  api.get('/learning/quiz-ai', limit(45,60_000,'Too many requests.'), async (req,res) => {
+  for (const role of ['lecturer','student'] as const) {
+    const path = role === 'lecturer' ? '/learning/quiz-ai' : '/learning/student/quiz-ai'
+    const quizIdentity = async (cookie?:string) => role === 'student' ? verifiedLearner(db,cookie) : signedIn(db,cookie)
+    api.get(path, limit(45,60_000,'Too many requests.'), async (req,res) => {
     await requireLearning(db,'quizAi')
-    if (!await signedIn(db,req.headers.cookie)) throw new Problem(401,'Sign in as a lecturer.')
-    res.json({ provider:aiProvider() })
+    if (!await quizIdentity(req.headers.cookie)) throw new Problem(401,'Sign in as a lecturer.')
+    const routing = await aiRouting(db)
+    res.json({ provider:aiProvider('quiz',role==='lecturer',routing), privateMaterial:aiProvider('quiz',false,routing)!=='disabled' })
   })
-  api.post('/learning/quiz-ai', limit(16,60_000,'Too many AI requests.'), async (req,res) => {
+  api.post(path, limit(16,60_000,'Too many AI requests.'), async (req,res) => {
     await requireLearning(db,'quizAi')
-    const staff = await signedIn(db,req.headers.cookie)
-    if (!staff) throw new Problem(401,'Sign in as a lecturer.')
+    const principal = await quizIdentity(req.headers.cookie)
+    if (!principal) throw new Problem(401,'Sign in as a lecturer.')
     const input=body(quizGenerationInput,req.body)
     const controller=new AbortController()
     const onClose=()=>controller.abort()
     res.once('close',onClose)
     try {
-      const output=await quizGeneration(db,staff.id,input,controller.signal)
+      const output=await quizGeneration(db,principal.id,input,controller.signal,role)
       if(!controller.signal.aborted)res.json(output)
     } catch(error) {
       if(!controller.signal.aborted)throw error
     } finally { res.off('close',onClose) }
   })
+  }
   api.use('/learning/interviews', limit(65,60_000,'Too many requests.'), interviewRouter(db))
   api.use('/learning/code', limit(100,60_000,'Too many requests.'), studentCodeRouter(db))
   api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))
@@ -552,7 +558,8 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   })
   api.use('/guest', guestAccess)
   api.get('/join/:pin', limit(180, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
-    res.json(await games.admission(body(guestPin, req.params.pin)))
+    const pin = body(guestPin, req.params.pin)
+    res.set('Cache-Control','no-store').json(await practice.admission(pin) ?? await games.admission(pin))
   })
   api.post('/join', limit(125, 60_000, 'Too many room attempts. Try again in a minute.'), async (req, res) => {
     const input = body(
@@ -567,6 +574,14 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
       }),
       req.body,
     )
+    if (await practice.admission(input.pin)) {
+      const account = !input.guestMode && await studentSession(db, studentToken(req.headers.cookie))
+      if (!account) throw new Problem(401, 'Sign in to your student account.')
+      const id = await practice.join(account,input.pin)
+      practiceNotify(id)
+      res.json({ id, kind:'practice' })
+      return
+    }
     if (input.code && !groupCode.test(input.code.replace(/[\s-]/g, '').toUpperCase()))
       throw new Problem(403, 'This access code is invalid for the room.')
     const account = input.useAccount && !input.guestMode ? await studentSession(db, studentToken(req.headers.cookie)) : undefined

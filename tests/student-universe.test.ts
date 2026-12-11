@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import pg from 'pg'
 import { leaderboard } from '../server/academy'
+import { archivePersonalQuiz, deletePersonalQuiz, listPersonalQuizzes, ownedPersonalQuiz, savePersonalQuiz } from '../server/personal-quizzes'
+import { quizGenerationInput, wireToNative } from '../server/learning-quiz-ai'
 import { openDatabase, type DB } from '../server/db'
 import { Practice, setPracticePermission, setPublicPracticePermission } from '../server/practice'
 import { issueActivation, studentLogin, studentSession, type StudentAccount } from '../server/student-auth'
@@ -221,6 +223,63 @@ describe('Student Universe', () => {
     await expect(privateBoard(db, user('outside'), 'group-a')).rejects.toMatchObject({status:404})
   })
 
+
+  it('plays all eight personal question types on the authoritative engine without changing official standings', async () => {
+    await db.run("UPDATE student_accounts SET verified_at=? WHERE student_id IN ('host','peer')",now)
+    const types = ['single','boolean','multiple','code','poll','puzzle','typed','match'] as const
+    const input = quizGenerationInput.parse({topic:'C fundamentals',language:'en',consent:true,difficulty:'mixed',
+      kinds:types,count:8,seconds:20,points:1000,explanations:false})
+    const choices = ['One','Two','Three','Four']
+    const generated = wireToNative({questions:[
+      {text:'Choose one.',choices,correct:[0]},
+      {text:'One equals one.',truth:true},
+      {text:'Pick the first two numbers.',choices,correct:[0,1]},
+      {text:'What value is assigned?',choices,correct:[1],code:'int n = 2;',language:'C'},
+      {text:'Which number do you like?',choices},
+      {text:'Order the three steps.',ordered:['Read','Compute','Print']},
+      {text:'Type the number two.',accepted:['2']},
+      {text:'Match the names to numbers.',pairs:[{left:'One',right:'1'},{left:'Two',right:'2'}]},
+    ]},input)
+    const draft = { title:'Original practice',topic:'C',questions:generated }
+    const before = await leaderboard(db,'group-a')
+    const quiz = await savePersonalQuiz(db,'host',draft)
+    expect(await listPersonalQuizzes(db,'host')).toMatchObject([{id:quiz,count:8}])
+    await expect(ownedPersonalQuiz(db,'peer',quiz)).rejects.toMatchObject({status:404})
+
+    const engine = new Practice(db,()=>now)
+    const room = await engine.createPersonal(user('host'),quiz,'private','classic')
+    const lobby = await engine.state(user('host'),room)
+    expect(await engine.admission(lobby.pin!)).toMatchObject({kind:'practice',mode:'account'})
+    await expect(engine.state(user('peer'),room)).rejects.toMatchObject({status:404})
+    await engine.join(user('peer'),lobby.pin!)
+    await savePersonalQuiz(db,'host',{...draft,title:'Edited practice'},quiz)
+    expect((await engine.state(user('peer'),room)).title).toBe(draft.title)
+    await engine.action(user('host'),room,'start',-1)
+    for(const [round,q] of generated.entries()){
+      const scene = await engine.state(user('host'),room)
+      expect(scene.question?.type).toBe(q.type)
+      expect(scene.reveal).toBeUndefined()
+      const interaction = q.interaction
+      const selected = interaction?.kind==='typed' ? [interaction.accepted[0]]
+        : interaction?.kind==='puzzle' ? interaction.sequences[0]
+          : interaction?.kind==='match' ? interaction.pairs.map(pair=>pair.join(':'))
+            : q.type==='poll' ? [q.answers[0].id] : q.answers.filter(a=>a.correct).map(a=>a.id)
+      await engine.answer(user('host'),room,q.id,selected,now,{round,revision:1})
+      await engine.answer(user('peer'),room,q.id,q.type==='multiple'?selected.slice(0,1):selected,now,{round,revision:1})
+      now = scene.deadline!
+      const reveal = await engine.state(user('peer'),room)
+      if(q.type==='multiple')expect(reveal.reveal?.partial).toMatchObject({selectedCorrect:1,totalCorrect:2,points:500})
+      await engine.action(user('host'),room,'next',round)
+    }
+    expect((await engine.state(user('host'),room)).me).toMatchObject({correct:7,score:7000})
+    expect((await engine.state(user('peer'),room)).me).toMatchObject({correct:6,score:6500})
+    expect((await engine.state(user('host'),await engine.rematch(user('host'),room))).title).toBe(draft.title)
+    await archivePersonalQuiz(db,'host',quiz,true)
+    await expect(engine.createPersonal(user('host'),quiz,'solo','classic')).rejects.toMatchObject({status:409})
+    await expect(deletePersonalQuiz(db,'host',quiz)).rejects.toMatchObject({status:409})
+    expect(await db.all('SELECT * FROM practice_answers WHERE room_id=?',room)).toEqual([])
+    expect(await leaderboard(db,'group-a')).toEqual(before)
+  })
 
   it('finalizes editable practice and guest drafts without touching official points', async () => {
     const official = await leaderboard(db, 'group-a')

@@ -21,6 +21,10 @@ import { beginLearnerRegistration, resendLearnerRegistration, verifyLearnerRegis
 import { requestStudentRegistration, verifyStudentLink } from './student-registration-links'
 import { cancelEnrollment, enrollmentOptions, requestEnrollment, studentRequests } from './enrollment'
 import { privateBoard, studentHome } from './student-portal'
+import { archivePersonalQuiz, deletePersonalQuiz, duplicatePersonalQuiz, listPersonalQuizzes,
+  ownedPersonalQuiz, personalQuizInput, savePersonalQuiz } from './personal-quizzes'
+import { requireLearning } from './learning-modules'
+import { verifiedLearner } from './learning-auth'
 import { leaderboardMetrics } from '../shared/ranking'
 
 const email = z.email().max(200).transform((value) => value.toLowerCase())
@@ -199,6 +203,40 @@ export function studentRouter(db: DB, practice: Practice, notify: (room: string)
     res.json(await privateBoard(db, user(res), group, month, metric))
   })
   api.get('/library', async (_req, res) => res.json(await practice.library(user(res))))
+  const personal = express.Router()
+  personal.use(joinLimit,async (req,_res,next) => {
+    await requireLearning(db,'quizAi')
+    await verifiedLearner(db,req.headers.cookie)
+    next()
+  })
+  personal.get('/',async (_req,res) => res.json(await listPersonalQuizzes(db,user(res).id)))
+  personal.post('/',async (req,res) => {
+    res.status(201).json({id:await savePersonalQuiz(db,user(res).id,body(personalQuizInput,req.body))})
+  })
+  personal.get('/:quiz',async (req,res) => {
+    const quiz = await ownedPersonalQuiz(db,user(res).id,body(gameIdSchema,req.params.quiz))
+    res.json({...quiz,questions:JSON.parse(quiz.questions)})
+  })
+  personal.put('/:quiz',async (req,res) => {
+    res.json({id:await savePersonalQuiz(db,user(res).id,body(personalQuizInput,req.body),body(gameIdSchema,req.params.quiz))})
+  })
+  personal.post('/:quiz/duplicate',async (req,res) => {
+    res.status(201).json({id:await duplicatePersonalQuiz(db,user(res).id,body(gameIdSchema,req.params.quiz))})
+  })
+  personal.patch('/:quiz',async (req,res) => {
+    await archivePersonalQuiz(db,user(res).id,body(gameIdSchema,req.params.quiz),body(z.strictObject({archived:z.boolean()}),req.body).archived)
+    res.sendStatus(204)
+  })
+  personal.delete('/:quiz',async (req,res) => {
+    await deletePersonalQuiz(db,user(res).id,body(gameIdSchema,req.params.quiz))
+    res.sendStatus(204)
+  })
+  personal.post('/:quiz/play',async (req,res) => {
+    const params = body(z.strictObject({kind:z.enum(['solo','private']),mode:z.enum(practiceModes).default('classic')}),req.body)
+    const id = await practice.createPersonal(user(res),body(gameIdSchema,req.params.quiz),params.kind,params.mode)
+    res.status(201).json({id})
+  })
+  api.use('/my-quizzes',personal)
   api.post('/practice', joinLimit, async (req, res) => {
     const input = body(z.object({
       quiz: identifiers, group: identifiers, kind: z.enum(['solo', 'private']),

@@ -4,6 +4,8 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { devices, expect, test, type BrowserContext } from '@playwright/test'
+import type { Question } from '../shared/model'
+import type { PracticeState, StudentHome } from '../shared/practice'
 import { learningPreview, seedLearningPreview } from '../scripts/learning-preview-fixture'
 
 const web='http://localhost:'+(process.env.QA_E2E_WEB_PORT||'54173')
@@ -48,6 +50,90 @@ async function login(context: BrowserContext, role:'student'|'lecturer', email:s
   })
   expect(login.ok()).toBe(true)
 }
+test('personal studio preserves quiz ownership, immutable practice and official standings',async({browser})=>{
+  const host = await browser.newContext()
+  const friend = await browser.newContext()
+  const anonymous = await browser.newContext()
+  const unverified = await browser.newContext()
+  const origin = { Origin:web }
+  const endpoint = web+'/api/student/my-quizzes'
+  const json = async <T,>(context:BrowserContext,path:string):Promise<T>=>{
+    const response = await context.request.get(web+'/api'+path)
+    expect(response.ok()).toBe(true)
+    return response.json()
+  }
+  try {
+    await login(host,'student',learningPreview.independent)
+    await login(friend,'student')
+    await login(unverified,'student','unverified@learning-preview.invalid')
+    const academicBefore = await json<StudentHome>(friend,'/student/home')
+    expect((await json<StudentHome>(host,'/student/home')).groups).toHaveLength(0)
+    expect((await unverified.request.get(web+'/api/learning/student/quiz-ai')).status()).toBe(403)
+    const page = await host.newPage()
+    await page.goto(web+'/student/quiz-studio')
+    await page.getByLabel('Quiz title').fill('Independent practice')
+    await page.getByLabel('Topics, separated by commas').fill('C fundamentals')
+    const composer = page.locator('.aurora2-studio-form')
+    await composer.getByRole('combobox',{name:'Language',exact:true}).selectOption('hy')
+    await composer.getByRole('combobox',{name:'Difficulty',exact:true}).selectOption('mixed')
+    await page.getByLabel('I allow educational text',{exact:false}).check()
+    await page.getByRole('button',{name:'Generate draft'}).click()
+    await expect(page.locator('.learning-question')).toHaveCount(8)
+    if (screenshots) await page.screenshot({path:screenshot('student-quiz-studio'),animations:'disabled'})
+    await page.getByRole('button',{name:'Save to My Quizzes'}).click()
+    await expect(page).toHaveURL(/\/student\/my-quizzes/)
+    await expect(page.getByRole('heading',{name:'Independent practice'})).toBeVisible()
+    const list = await json<{id:string}[]>(host,'/student/my-quizzes')
+    const quiz = list[0].id
+    const original = await json<{title:string;topic:string;questions:Question[]}>(host,'/student/my-quizzes/'+quiz)
+    expect(new Set(original.questions.map(q=>q.difficulty))).toEqual(new Set(['easy','medium','hard']))
+    expect((await friend.request.get(endpoint+'/'+quiz)).status()).toBe(404)
+    expect((await friend.request.post(endpoint+'/'+quiz+'/play',{headers:origin,data:{kind:'private'}})).status()).toBe(404)
+
+    const solo = await host.request.post(endpoint+'/'+quiz+'/play',{headers:origin,data:{kind:'solo'}})
+    expect(solo.status()).toBe(201)
+    const soloId = (await solo.json()).id as string
+    const originalRoom = await json<PracticeState>(host,'/student/practice/'+soloId)
+    expect(originalRoom.total).toBe(8)
+    const rename = await host.request.put(endpoint+'/'+quiz,{headers:origin,data:{title:'Revised practice',topic:original.topic,questions:original.questions}})
+    expect(rename.ok()).toBe(true)
+    expect((await json<PracticeState>(host,'/student/practice/'+soloId)).title).toBe('Independent practice')
+    expect((await host.request.delete(endpoint+'/'+quiz,{headers:origin})).status()).toBe(409)
+
+    await page.reload()
+    await page.getByRole('button',{name:'Play with Friends'}).click()
+    await expect(page.getByRole('heading',{name:'Practice lobby'})).toBeVisible()
+    await expect(page.getByRole('img',{name:'Scan to join the private room'})).toBeVisible()
+    const id = page.url().split('/').at(-1)!
+    const path = '/student/practice/'+id
+    const lobby = await json<PracticeState>(host,path)
+    expect(await json(anonymous,'/join/'+lobby.pin)).toMatchObject({kind:'practice',mode:'account'})
+    const admission = web+'/api/join'
+    expect((await anonymous.request.post(admission,{headers:origin,data:{pin:lobby.pin,nickname:'Guest',guestMode:true}})).status()).toBe(401)
+    expect((await unverified.request.post(admission,{headers:origin,data:{pin:lobby.pin,useAccount:true}})).status()).toBe(404)
+    const join = await friend.newPage()
+    await join.goto(web+'/student/join?pin='+lobby.pin)
+    await expect(join.getByText(/^Join as /)).toBeVisible()
+    if(screenshots) await join.screenshot({path:screenshot('unified-join'),animations:'disabled'})
+    await join.getByRole('button',{name:'Enter Arena'}).click()
+    await expect(join).toHaveURL(new RegExp('/student/room/'+id+'$'))
+    await join.reload()
+    await expect(join.getByRole('heading',{name:'Practice lobby'})).toBeVisible()
+    expect((await friend.request.post(admission,{headers:origin,data:{pin:lobby.pin,useAccount:true}})).ok()).toBe(true)
+    expect((await json<PracticeState>(host,path)).players).toHaveLength(2)
+    await page.getByRole('button',{name:'Start practice'}).click()
+    const first = await json<PracticeState>(friend,path)
+    expect(first.question?.type).toBe(original.questions[0].type)
+    expect(first.reveal).toBeUndefined()
+    expect(first.question?.answers.every(answer=>!('correct' in answer))).toBe(true)
+    expect((await host.request.post(web+'/api'+path+'/action',{headers:origin,data:{action:'close',index:0}})).ok()).toBe(true)
+    const academicAfter = await json<StudentHome>(friend,'/student/home')
+    expect(academicAfter.groups).toEqual(academicBefore.groups)
+    expect(academicAfter.history).toEqual(academicBefore.history)
+    expect(academicAfter.achievements).toEqual(academicBefore.achievements)
+  } finally {await Promise.all([host.close(),friend.close(),anonymous.close(),unverified.close()])}
+})
+
 const screenshots=process.env.QA_LEARNING_EVIDENCE
 function screenshot(name:string){
   if(!screenshots)return undefined

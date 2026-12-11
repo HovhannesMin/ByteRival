@@ -16,12 +16,13 @@ const groups: { label: string; tone: string; icon: LucideIcon; links: Destinatio
   { label: 'Learn', tone: 'learn', icon: BookOpen, links: [
     { label: 'Quiz Library', path: '/student/library', icon: BookOpen },
     { label: 'Practice Arena', path: '/student/practice', icon: Gamepad2 },
+    { label: 'AI Quiz Studio', path: '/student/quiz-studio', icon: BrainCircuit, feature: 'quizAi' },
+    { label: 'My Quizzes', path: '/student/my-quizzes', icon: LayoutGrid, feature: 'quizAi' },
     { label: 'AI Interview', path: '/student/interview', icon: BrainCircuit, feature: 'interview' },
     { label: 'ByteRival Code', path: '/student/code', icon: Code2, feature: 'code' },
   ] },
   { label: 'Live quizzes', tone: 'live', icon: Radio, links: [
-    { label: 'Join live class', path: '/join', icon: Signal },
-    { label: 'Join private room', path: '/student/join', icon: Radio },
+    { label: 'Join Game', path: '/join', icon: Signal },
     { label: 'Host a Live Quiz', path: '/student/live', icon: Presentation },
     { label: 'Join a Group', path: '/student/enrollment', icon: Users },
   ] },

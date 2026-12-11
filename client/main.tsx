@@ -41,6 +41,15 @@ const Reports = lazy(() => import('./reports').then((m) => ({ default: m.Reports
 const ReportPage = lazy(() => import('./reports').then((m) => ({ default: m.ReportPage })))
 const Arena = lazy(() => import('./game').then((m) => ({ default: m.Arena })))
 const SharedLeaderboard = lazy(() => import('./leaderboard-share').then((m) => ({ default: m.SharedLeaderboard })))
+function LegacyStudentJoin() {
+  const [search] = useSearchParams()
+  const params = new URLSearchParams(search)
+  const pin = params.get('pin') ?? params.get('livePin')
+  if (pin && /^\d{6}$/.test(pin)) params.set('pin', pin)
+  params.delete('livePin')
+  return <Navigate to={{ pathname:'/join', search:params.toString() }} replace />
+}
+
 const Join = lazy(() => import('./arena-entry').then((m) => ({ default: m.Join })))
 const Enrollment = lazy(() => import('./enrollment').then(m => ({ default: m.Enrollment })))
 const StudentRequests = lazy(() => import('./enrollment').then(m => ({ default: m.StudentRequests })))
@@ -55,7 +64,8 @@ const GuestSolo = lazy(() => import('./guest').then((m) => ({ default: m.GuestSo
 const StudentShell = lazy(() => import('./student').then((m) => ({ default: m.StudentShell })))
 const StudentHome = lazy(() => import('./student').then((m) => ({ default: m.StudentHomePage })))
 const StudentLibrary = lazy(() => import('./student').then((m) => ({ default: m.PracticeLibrary })))
-const StudentJoin = lazy(() => import('./student').then((m) => ({ default: m.StudentJoin })))
+const StudentQuizStudio = lazy(() => import('./learning-quiz-ai').then(m => ({ default: m.StudentQuizStudio })))
+const PersonalQuizLibrary = lazy(() => import('./personal-quiz-library').then(m => ({ default: m.PersonalQuizLibrary })))
 const StudentLeaderboard = lazy(() => import('./student').then((m) => ({ default: m.StudentLeaderboard })))
 const StudentSettings = lazy(() => import('./student').then((m) => ({ default: m.StudentSettings })))
 const StudentRoom = lazy(() => import('./practice-room').then((m) => ({ default: m.StudentPracticeRoom })))
@@ -102,6 +112,7 @@ function App() {
         <Routes>
           <Route path="/leaderboard/share/:token" element={<SharedLeaderboard />} />
           <Route path="/join" element={<Join />} />
+          <Route path="/student/join" element={<LegacyStudentJoin />} />
           <Route path="/account/lecturer/apply" element={<AccountEntry />} />
           <Route path="/account/lecturer/resend" element={<AccountEntry />} />
           <Route path="/account/verify/lecturer" element={<AccountEntry />} />
@@ -133,7 +144,8 @@ function App() {
             <Route path="enrollment" element={<Enrollment />} />
             <Route path="live" element={<StudentLive />} />
             <Route path="practice" element={<StudentLibrary arena />} />
-            <Route path="join" element={<StudentJoin />} />
+            <Route path="quiz-studio/:quiz?" element={<StudentQuizStudio />} />
+            <Route path="my-quizzes" element={<PersonalQuizLibrary />} />
             <Route path="room/:room" element={<StudentRoom />} />
             <Route path="leaderboard" element={<StudentLeaderboard />} />
             <Route path="results" element={<StudentHome results />} />

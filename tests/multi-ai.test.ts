@@ -66,8 +66,9 @@ it('rejects nonzero or missing request costs and keeps private content outside t
 it('keeps invalid replies out of application state and checks cancellation before dispatch',async()=>{
   const model=configured('invalid')
   vi.stubEnv('BYTERIVAL_OLLAMA_LOCAL_ONLY','0')
+  let responseIsValid = false
   const fetch=vi.fn(async (url:string)=>url.includes('/models?')?catalog(model)
-    :Response.json({choices:[{message:{content:'{"ok":false}'},finish_reason:'stop'}]}))
+    :Response.json({choices:[{message:{content:JSON.stringify({ok:responseIsValid})},finish_reason:'stop'}]}))
   vi.stubGlobal('fetch',fetch)
   const db=await openDatabase(':memory:')
   try{
@@ -77,6 +78,8 @@ it('keeps invalid replies out of application state and checks cancellation befor
     abort.abort()
     await expect(generateLearning(db,{...task,signal:abort.signal},validate)).rejects.toMatchObject({status:499})
     expect(fetch).toHaveBeenCalledTimes(2)
+    responseIsValid = true
+    await expect(generateLearning(db,{...task,principal:'another-learner'},validate)).resolves.toMatchObject({provider:'openrouter'})
   }finally{await db.close()}
 })
 

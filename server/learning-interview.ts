@@ -6,6 +6,7 @@ import { defaultCareers, dimensions, interviewKinds, interviewLevels, interviewR
 import { verifiedLearner } from './learning-auth'
 import { aiProvider, educationalText, generateLearning, requireArmenian } from './learning-ai'
 import { requireLearning } from './learning-modules'
+import { aiRouting } from './multi-ai'
 
 export const careerInput = z.array(z.string().trim().min(2).max(80)).min(1).max(30)
   .refine(rows=>new Set(rows.map(x=>x.toLowerCase())).size===rows.length)
@@ -82,12 +83,13 @@ async function nextQuestion(db:DB,learner:string,data:Setup,position:number,turn
     :position%3===1?'one concrete example or short practical scenario':'one boundary case or verification step'
   const normalize=(question:string)=>question.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'')
   const prior=new Set(turns.map(turn=>normalize(turn.question)))
+  const locale = data.language === 'hy' ? ' Հարցը գրիր գրական հայերենով և հայատառ։ Օրինակ՝ «Ինչպե՞ս կստուգեք օգտատիրոջ թույլտվությունները»։ Մի կրկնիր օրինակը։' : ''
   return generateLearning(db,{
     principal:'student:'+learner,purpose:'interview',maxOutput:1700,schema:z.toJSONSchema(responseSchema),
     instructions:boundaries+' Return {question:string}. Ask a new concise question about '+focus+
-      '. Refer to the last answer briefly where useful. Do not quote or repeat an earlier question.',
+      '. Refer to the last answer briefly where useful. Do not quote or repeat an earlier question.'+locale,
     input:{career:data.career,level:data.level,kind:data.kind,language:data.language,position,focus,
-      priorAnswers:turns.map(turn=>educationalText(turn.answer??'').slice(0,900))},
+      priorTurns:turns.map(turn=>({question:turn.question,answer:educationalText(turn.answer??'').slice(0,900)}))},
     mock:()=>fixtureQuestion(data,position),
   },value=>{
     const response=responseSchema.parse(value)
@@ -131,7 +133,8 @@ export async function answerInterview(db:DB,learner:string,key:string,position:n
       principal:'student:'+learner,purpose:'interview',maxOutput:2700,schema:z.toJSONSchema(feedbackSchema),
       instructions:boundaries+` Return JSON with rubric:{accuracy,completeness,reasoning,clarity,concepts}, each {score:1..4,note:string}.
       Score 1 missing, 2 partial, 3 adequate, 4 well supported. Include improvements:[strings], example:string, topics:[strings], roadmap:[strings].
-      Grade only what was answered and provide actionable study recommendations. No hiring predictions.`,
+      Grade only what was answered and provide actionable study recommendations. No hiring predictions.`+
+        (current.language==='hy' ? ' Բոլոր տեքստային դաշտերը գրիր գրական, հայատառ հայերենով։' : ''),
       input:{career:current.career,level:current.level,kind:current.kind,language:current.language,turns:context.map(row=>({
         question:row.question,answer:educationalText(row.answer??'').slice(0,900),
       }))},mock:()=>fixtureFeedback(current.language),
@@ -172,7 +175,7 @@ export function interviewRouter(db:DB) {
     next()
   })
   router.get('/',async(_req,res)=>{
-    res.json({ provider:aiProvider('interview'), careers:await careerOptions(db),sessions:await db.all<Omit<Interview,'feedback'>>(
+    res.json({ provider:aiProvider('interview',false,await aiRouting(db)), careers:await careerOptions(db),sessions:await db.all<Omit<Interview,'feedback'>>(
       `SELECT id,career,level,kind,language,length,position,state,updated,provider FROM learning_interviews
       WHERE learner_id=? AND updated>? ORDER BY updated DESC,id LIMIT 30`,res.locals.learner,Date.now()-age)})
   })

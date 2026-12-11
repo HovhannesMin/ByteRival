@@ -13,6 +13,14 @@ The revised workspaces share an intersection- and visibility-aware motion prefer
 
 Multi-AI validates configured routes, reserves request quotas before provider I/O, and keeps normalized attempt data separate from academic records. Local-only models handle private requests. Cloud requests use only explicitly approved text quiz routes with confirmed zero charges and no data collection. Classrooms do not share the inference queue. Ollama and llama.cpp are distinct loopback adapters. Private coding hints omit judge tests and assignments, and study guidance uses eligible practice topic totals only. See the [Armenian Aurora guide](docs/AURORA_2_HY.md).
 
+## Personal quiz ownership and room admission
+
+Migration 034 introduces an ownership record for each personal quiz. The backing quiz is always an unpublished draft under the non-interactive independent-learning workspace. Only an email-verified owner can edit the draft or launch it. Questions are frozen with the existing versioning mechanism when a room opens. The library lists metadata and counts without retrieving question bodies.
+
+The shared PIN entry checks the private-practice namespace and the classroom namespace. Both engines allocate PINs under the same database transaction lock. Classroom admission still enforces roster and guest policies. Personal private-room admission requires a verified student session and the PIN. Room actions additionally require participation, and start and advance require ownership. Practice results remain in practice tables, so no route assigns official academic points to a personal quiz. Archiving preserves old rooms and attempt summaries. Deletion is reserved for quizzes without linked rooms.
+
+Interview and student studio inputs remain private. A structured response that fails content validation is recorded and may trigger fallback without disabling a healthy endpoint for other learners. Status uses the actual route settings and approved scopes. Unavailable production AI and judge integrations remain closed.
+
 ## Neural Digital Arena
 
 The single lazy join route accepts manual PINs, QR prefills and guest link redirects through the existing join API. Six visual cells share one native text input. The character picker reuses the canonical IDs and native dialog focus management. A successful join can show a brief arrival effect in the existing lobby while the normal Socket.IO handshake runs.

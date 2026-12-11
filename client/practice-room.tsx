@@ -74,7 +74,7 @@ function Room({ room }: { room: string }) {
     <Link className="button secondary" to="/student/practice">{t('Practice Arena')}</Link>
   </Empty>
   if (!state) return <BrandLoading>{t('Loading ByteRival…')}</BrandLoading>
-  const link = state.pin ? new URL('/student/join?pin=' + state.pin, state.joinOrigin ?? window.location.origin).href : ''
+  const link = state.pin ? new URL('/join?pin=' + state.pin, state.joinOrigin ?? window.location.origin).href : ''
   return <div className={'universe-stack universe-room mode-' + state.mode}>
     <div className="universe-tools"><Link to="/student/practice">{t('Practice Arena')}</Link><span>·</span><span>{state.group}</span>
       <span className="universe-connection" role="status">{live ? t(connected ? 'Connected' : 'Reconnecting…') : ''}</span>
@@ -131,7 +131,7 @@ function Room({ room }: { room: string }) {
           const match = await api<{ id: string }>(path + '/rematch', 'POST')
           navigate('/student/room/' + match.id)
         })}>{t('Rematch')}</button>}
-        {!state.host && state.rematch && <Link to="/student/join" className="button secondary">{t('Join the rematch with its new PIN')}</Link>}
+        {!state.host && state.rematch && <Link to="/join" className="button secondary">{t('Join the rematch with its new PIN')}</Link>}
         {state.canReview && <>
           <button className="button secondary" disabled={busy} onClick={() => void perform(async () => setReview(await api<Review[]>(path + '/review')))}>{t('Review answers')}</button>
           {state.canRetry && <Link className="button secondary" to={'/student/practice?retry=' + room + '&quiz=' + state.quizId + '&group=' + state.groupId}>{t('Retry incorrect answers')}</Link>}

@@ -1,3 +1,11 @@
+.personal-quiz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
+.personal-quiz-card { display: grid; gap: .9rem; align-content: start; min-width: 0; }
+.personal-quiz-heading { display: flex; align-items: flex-start; gap: .75rem; min-width: 0; }
+.personal-quiz-heading svg { flex: none; margin-top: .2rem; color: var(--accent); }
+.personal-quiz-heading h2 { font-size: 1.2rem; margin: 0 0 .35rem; overflow-wrap: anywhere; }
+.personal-quiz-heading p { margin: 0; overflow-wrap: anywhere; }
+.personal-quiz-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.personal-quiz-actions .button { min-height: 42px; white-space: normal; }
 .learning-space, .learning-panel { display: grid; gap: 1rem; min-width: 0; }
 .learning-panel { align-content: start; padding: clamp(1rem,2vw,1.6rem); }
 .learning-panel :is(h2,h3,p) { margin: 0; }

@@ -5,7 +5,8 @@ import { allowNewRooms, controlSettings } from './control-policy'
 import { hash, id, Problem, required, type DB } from './db'
 import { scoreAnswer, quizIssue, quizSchema, questionAssets, type Question } from '../shared/model'
 import { lightningTimes, type PracticeKind, type PracticeMode, type PracticeQuiz, type PracticeStanding, type PracticeState } from '../shared/practice'
-import { provisionPublicPractice, publicPracticeGroup } from './learner-registration'
+import { ownedPersonalQuiz, requireVerifiedStudent } from './personal-quizzes'
+import { learnerOwner, provisionPublicPractice, publicPracticeGroup } from './learner-registration'
 import { requireStudentSession, studentSession, type StudentAccount } from './student-auth'
 import type { AnswerInput, AnswerReceipt, DraftUpdate } from '../shared/answer-policy'
 import { finalizeDraft, partialDetails, saveDraftBatch, selectedDraft, updateDraft, type DraftRow } from './answer-drafts'
@@ -20,7 +21,7 @@ type Room = {
   kind: PracticeKind; mode: PracticeMode; seconds: number | null; phase: PracticeState['phase']
   round_index: number; question_ids: string; created: number; started: number | null
   deadline: number | null; expires: number; quiz_id: string; title: string
-  questions: string; group_name: string; owner: string; granted_version: string; answer_policy: 1 | 2; retain_answers: 0 | 1
+  questions: string; group_name: string; owner: string; granted_version: string; answer_policy: 1 | 2; retain_answers: 0 | 1; personal_quiz: string | null
 }
 type Grant = {
   quiz_id: string; group_id: string; version_id: string; title: string; questions: string
@@ -42,17 +43,21 @@ const publicGrant = `SELECT q.id AS quiz_id,CAST(? AS TEXT) AS group_id,v.id AS 
  FROM public_practice_permissions pp JOIN quizzes q ON q.id=pp.quiz_id ${publicationJoins} JOIN courses c ON c.id=${publishedCourse}
  JOIN quiz_versions v ON v.id=pp.version_id AND v.quiz_id=q.id
  WHERE q.status='published' AND c.archived=0 AND q.owner=c.owner AND ${publishedTitle}=v.title AND ${publishedQuestions}=v.questions`
-const roomQuery = `SELECT r.*,v.quiz_id,v.title,v.questions,g.name AS group_name,q.owner,coalesce(p.version_id,pp.version_id) AS granted_version
+const roomQuery = `SELECT r.*,v.quiz_id,v.title,v.questions,g.name AS group_name,q.owner,pq.quiz_id AS personal_quiz,
+ CASE WHEN pq.quiz_id IS NOT NULL THEN v.id ELSE coalesce(p.version_id,pp.version_id) END AS granted_version
  FROM practice_rooms r JOIN quiz_versions v ON v.id=r.version_id JOIN quizzes q ON q.id=v.quiz_id ${publicationJoins}
  JOIN groups g ON g.id=r.group_id JOIN courses c ON c.id=${publishedCourse}
+ LEFT JOIN personal_quizzes pq ON pq.quiz_id=q.id AND pq.student_id=r.host_id
  LEFT JOIN practice_permissions p ON p.group_id=g.id AND p.quiz_id=q.id
  LEFT JOIN public_practice_permissions pp ON pp.quiz_id=q.id AND g.id=?
- WHERE q.owner=c.owner AND g.archived=0 AND c.archived=0 AND q.status='published'
- AND ((pp.version_id IS NOT NULL AND r.kind='solo' AND r.host_id=?) OR
+ WHERE q.owner=c.owner AND g.archived=0 AND c.archived=0 AND (
+ (pq.quiz_id IS NOT NULL AND q.status='draft' AND q.owner=? AND g.id=? AND (r.kind='private' OR r.host_id=?)
+  AND EXISTS (SELECT 1 FROM student_accounts a WHERE a.student_id=? AND a.verified_at IS NOT NULL)) OR
+ (q.status='published' AND ((pp.version_id IS NOT NULL AND r.kind='solo' AND r.host_id=?) OR
   (g.course_id=${publishedCourse} AND ((r.kind='solo' AND p.solo=1) OR (r.kind='private' AND p.multiplayer=1)) AND
    EXISTS (SELECT 1 FROM memberships m JOIN students s ON s.id=m.student_id AND s.owner=c.owner
       WHERE m.group_id=g.id AND m.archived=0 AND s.archived=0 AND (m.student_id=? OR EXISTS (
-        SELECT 1 FROM student_account_links l WHERE l.student_id=m.student_id AND l.account_id=? AND l.owner=c.owner)))))`
+        SELECT 1 FROM student_account_links l WHERE l.student_id=m.student_id AND l.account_id=? AND l.owner=c.owner)))))))`
 const questionsOf = (raw: string) => quizSchema.shape.questions.parse(JSON.parse(raw))
 const lightningCompatible = (q: Question) =>
   ['single', 'boolean', 'poll'].includes(q.type) && !q.code && q.text.length <= 140
@@ -175,7 +180,7 @@ export class Practice {
   }
   private async room(user: StudentAccount, room: string, admitted = true) {
     const member = admitted ? ' AND EXISTS (SELECT 1 FROM practice_players pp WHERE pp.room_id=r.id AND pp.student_id=?)' : ''
-    return required(await this.db.one<Room>(roomQuery + ' AND r.id=?' + member, publicPracticeGroup, user.id, user.id, user.id, room, ...(admitted ? [user.id] : [])), 'Practice room unavailable.')
+    return required(await this.db.one<Room>(roomQuery + ' AND r.id=?' + member, publicPracticeGroup, learnerOwner, publicPracticeGroup, user.id, user.id, user.id, user.id, user.id, room, ...(admitted ? [user.id] : [])), 'Practice room unavailable.')
   }
   private questions(room: Room) {
     const indexed = new Map(questionsOf(room.questions).map((q) => [q.id, q]))
@@ -192,7 +197,7 @@ export class Practice {
     }
     throw new Problem(503, 'A room PIN is temporarily unavailable.')
   }
-  async create(user: StudentAccount, input: NewRoom, rematch?: string) {
+  async create(user: StudentAccount, input: NewRoom, rematch?: string, personal = false) {
     return this.db.transaction(async () => {
       await allowNewRooms(this.db)
       const previous = rematch ? await this.room(user, rematch) : undefined
@@ -202,9 +207,22 @@ export class Practice {
         quiz: previous.quiz_id, group: previous.group_id, kind: previous.kind, mode: previous.mode,
         seconds: previous.seconds ?? undefined,
       }
-      const available = input.group === publicPracticeGroup
+      const personalKey = previous?.personal_quiz ?? (personal ? input.quiz : null)
+      let ownGrant: Grant | undefined
+      if (personalKey) {
+        await requireVerifiedStudent(this.db, user.id)
+        const quiz = await ownedPersonalQuiz(this.db, user.id, personalKey)
+        if (quiz.archived) throw new Problem(409, 'Restore this quiz before playing it.')
+        ownGrant = {
+          quiz_id: quiz.id, group_id: publicPracticeGroup,
+          version_id: previous?.version_id ?? await freezeQuizVersion(this.db, quiz),
+          title: previous?.title ?? quiz.title, questions: previous?.questions ?? quiz.questions,
+          course: 'My Quizzes', group_name: 'Independent practice', solo: 1, multiplayer: 1,
+        }
+      }
+      const available = ownGrant ?? (input.group === publicPracticeGroup
         ? await this.db.one<Grant>(publicGrant + ' AND q.id=?', publicPracticeGroup, input.quiz)
-        : await this.db.one<Grant>(grantQuery + ' AND q.id=? AND g.id=?', user.id, user.id, input.quiz, input.group)
+        : await this.db.one<Grant>(grantQuery + ' AND q.id=? AND g.id=?', user.id, user.id, input.quiz, input.group))
       const grant = required(available, 'This quiz is unavailable for practice.')
       if (!grant[input.kind === 'solo' ? 'solo' : 'multiplayer'] || (previous && previous.version_id !== grant.version_id))
         throw new Problem(409, 'This quiz version is no longer available for this practice activity.')
@@ -242,12 +260,20 @@ export class Practice {
       return room
     })
   }
+  async createPersonal(user: StudentAccount, quiz: string, kind: PracticeKind, mode: PracticeMode) {
+    return this.create(user, { quiz, kind, mode, group: publicPracticeGroup }, undefined, true)
+  }
   async rematch(user: StudentAccount, room: string) {
     return this.create(user, { quiz: '', group: '', kind: 'solo', mode: 'classic' }, room)
   }
   private async addPlayer(room: string, user: StudentAccount) {
     await this.db.run('INSERT INTO practice_players VALUES (?,?,?,?,?) ON CONFLICT(room_id,student_id) DO NOTHING',
       room, user.id, user.name, user.avatar, this.clock())
+  }
+  async admission(pin: string) {
+    const room = await this.db.one<{ answer_policy: 1 | 2 }>(
+      'SELECT answer_policy FROM practice_rooms WHERE pin=? AND expires>? AND phase IN ' + active, pin, this.clock())
+    return room && { mode: 'account' as const, answerPolicy: room.answer_policy, kind: 'practice' as const }
   }
   async join(user: StudentAccount, pin: string) {
     return this.db.transaction(async () => {

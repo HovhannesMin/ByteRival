@@ -80,7 +80,7 @@ export function Join() {
   const motion = useAmbientMotion(scene)
   const account = useResource<{ user: StudentIdentity | null }>('/student/auth')
   const [joinAs, setJoinAs] = useState<'guest' | 'account'>()
-  const [access, setAccess] = useState<{ pin: string; mode: 'guest' | 'account' | 'nickname'; answerPolicy: 1 | 2 }>()
+  const [access, setAccess] = useState<{ pin: string; mode: 'guest' | 'account' | 'nickname'; answerPolicy: 1 | 2; kind?: 'practice' }>()
   const admission = access?.pin === pin ? access : undefined
   const requiresAccount = admission?.mode === 'account'
   const verified = (requiresAccount || joinAs === 'account' || (admission?.mode === 'nickname' && joinAs !== 'guest' && !guestLink))
@@ -127,9 +127,13 @@ export function Join() {
     setBusy(true)
     try {
       const guestMode = !verified && (guestLink || admission?.mode === 'guest')
-      const result = await api<{ id: string }>('/join', 'POST', {
+      const result = await api<{ id: string; kind?: 'practice' }>('/join', 'POST', {
         pin, nickname: name || undefined, useAccount: Boolean(verified), avatar, guestMode,
       })
+      if (result.kind === 'practice') {
+        navigate('/student/room/' + result.id)
+        return
+      }
       try { localStorage.setItem('qa.lastRoom', result.id) } catch { /* Admission already succeeded. */ }
       navigate('/play/' + result.id, { state: { arenaAdmission: result.id } })
     } catch (failure) {

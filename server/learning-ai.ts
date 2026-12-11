@@ -19,9 +19,9 @@ export async function aiSettings(db: DB) {
     outputUsdPerMillion: Number(process.env.BYTERIVAL_AI_OUTPUT_USD_PER_MILLION) || 0,
   }
 }
-export function aiProvider(purpose:AiPurpose='quiz') {
+export function aiProvider(purpose:AiPurpose='quiz', publicMaterial=true, routing?:Awaited<ReturnType<typeof aiRouting>>) {
   if (process.env.NODE_ENV !== 'production' && process.env.BYTERIVAL_AI_PROVIDER === 'mock') return 'mock'
-  if (process.env.BYTERIVAL_AI_PROVIDER === 'multi' && multiAiConfigured(purpose)) return 'multi'
+  if (process.env.BYTERIVAL_AI_PROVIDER === 'multi' && multiAiConfigured(purpose,publicMaterial,routing)) return 'multi'
   return 'disabled'
 }
 
@@ -45,12 +45,12 @@ let requests = 0
 type Request = { principal: string; purpose: AiPurpose; instructions: string; input: unknown;
   mock: () => unknown; maxOutput?: number; publicMaterial?: boolean; signal?:AbortSignal; providerOnly?:Provider; schema?:Record<string,unknown> }
 export async function generateLearning<T>(db:DB, request:Request, validate: (value:unknown)=>T) {
-  const provider = aiProvider(request.purpose)
+  const routing = await aiRouting(db)
+  const provider = aiProvider(request.purpose,Boolean(request.publicMaterial),routing)
   if (provider === 'disabled') throw new Problem(503,'AI has not been configured.')
   const input = JSON.stringify(request.input)
   if (Buffer.byteLength(input,'utf8') > 48_000 || request.instructions.length > 8000)
     throw new Problem(400,'This request exceeds the AI input limit.')
-  const routing = await aiRouting(db)
   if (request.signal?.aborted) throw new Problem(499,'AI request cancelled.')
   if (requests >= routing.concurrency) throw new Problem(429,'AI is busy. Try again shortly.')
   requests++

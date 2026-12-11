@@ -192,7 +192,7 @@ export function StudentHomePage({ results = false }: { results?: boolean }) {
           <p>{t('Learn Together. Grow Together.')}</p>
           <div className="universe-tools">
             <Link className="button primary" to="/student/practice">{t('Explore game modes')} <ArrowRight size={16} /></Link>
-            <Link className="button secondary" to="/join">{t('Join live class')}</Link>
+            <Link className="button secondary" to="/join">{t('Join Game')}</Link>
             <Link className="button secondary" to="/student/enrollment">{t('Join a Group')}</Link>
           </div>
         </div>
@@ -297,7 +297,7 @@ export function PracticeLibrary({ arena = false }: { arena?: boolean }) {
   }
   return <div className="universe-stack">
     <Header title={t(arena ? 'Practice Arena' : 'Quiz Library')} description={t('Practice results do not affect official academic points.')}
-      actions={<Link className="button secondary" to="/student/join"><Radio size={17} /> {t('Join private room')}</Link>} />
+      actions={<Link className="button secondary" to="/join"><Radio size={17} /> {t('Join Game')}</Link>} />
     {arena && <section className="universe-mode-browser" aria-labelledby="practice-mode-title">
       <div className="universe-mode-heading"><h2 id="practice-mode-title">{t('Choose a game mode')}</h2>
         {selectedMode && <button type="button" className="button secondary" onClick={() => chooseMode()}>{t('Show all quizzes')}</button>}
@@ -360,33 +360,6 @@ export function PracticeLibrary({ arena = false }: { arena?: boolean }) {
       </div>
     </Modal>}
   </div>
-}
-
-export function StudentJoin() {
-  const { t } = useTranslation()
-  const [params] = useSearchParams()
-  const navigate = useNavigate()
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  return <section className="panel universe-card universe-auth">
-    <Radio size={30} /><h1>{t('Join private room')}</h1>
-    <p>{t('Enter the room PIN shared by a classmate in your group.')}</p>
-    <form className="form-stack" onSubmit={async (event) => {
-      event.preventDefault()
-      setBusy(true)
-      setError('')
-      try {
-        const input = Object.fromEntries(new FormData(event.currentTarget))
-        const result = await api<{ id: string }>('/student/practice/join', 'POST', input)
-        navigate('/student/room/' + result.id)
-      } catch (error) { setError((error as Error).message) }
-      finally { setBusy(false) }
-    }}>
-      <label>{t('Room PIN')}<input name="pin" inputMode="numeric" autoComplete="off" required pattern="[0-9]{6}" maxLength={6} defaultValue={params.get('pin') ?? ''} /></label>
-      <Alert>{error}</Alert>
-      <button className="button primary" disabled={busy}>{t('Join room')}</button>
-    </form>
-  </section>
 }
 
 export function StudentLeaderboard() {
