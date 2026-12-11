@@ -180,6 +180,43 @@ it('sends only a canonical public quiz topic with validated structured options t
   }finally{await db.close()}
 })
 
+it('generates all eight English quiz formats in one bounded Workers AI call',async()=>{
+  configuredCloudflare()
+  const db=await openDatabase(':memory:')
+  const timeout=vi.spyOn(AbortSignal,'timeout')
+  const kinds=['single','boolean','multiple','code','poll','puzzle','typed','match']
+  const model='@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+  try{
+    const fetch=vi.fn(async (_url:string, init:RequestInit)=>{
+      const body=JSON.parse(String(init.body))
+      expect(body).toMatchObject({model,store:false,stream:false,max_completion_tokens:3000,
+        response_format:{type:'json_schema',json_schema:{schema:{properties:{questions:{minItems:8,maxItems:8}}}}}})
+      expect(body).not.toHaveProperty('chat_template_kwargs')
+      expect(JSON.parse(body.messages[1].content)).toMatchObject({types:kinds,language:'en',topic:'Python programming'})
+      const questions=[
+        {text:'Which type stores a whole number?',choices:['int','str','list','dict'],correct:[0]},
+        {text:'A Python tuple is immutable.',truth:true},
+        {text:'Which options are Python sequences?',choices:['tuple','list','set','int'],correct:[0,1]},
+        {text:'What does this code output?',choices:['2','3','8','9'],correct:[2],language:'Python',code:'print(2 ** 3)'},
+        {text:'What Python topic will you practice?',choices:['Loops','Lists']},
+        {text:'Put the assignment before the print call.',ordered:['x = 1','print(x)']},
+        {text:'Which function counts items in a list?',accepted:['len']},
+        {text:'Match each literal to its Python type.',pairs:[{left:'1',right:'int'},{left:'False',right:'bool'}]},
+      ]
+      return Response.json({choices:[{message:{content:JSON.stringify({questions})},finish_reason:'stop'}]})
+    })
+    vi.stubGlobal('fetch',fetch)
+    const draft=quizGenerationInput.parse({topic:'Python programming',language:'en',difficulty:'medium',kinds,
+      count:8,consent:true,seconds:30,points:1000,explanations:false})
+    const generated=await quizGeneration(db,'fictional-teacher',draft)
+    expect(generated.provider).toBe('cloudflare')
+    expect(generated.result.map(question=>question.type)).toEqual(kinds)
+    expect(timeout).toHaveBeenCalledWith(35_000)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await db.one('SELECT model,status FROM learning_ai_attempts')).toEqual({model,status:'complete'})
+  }finally{timeout.mockRestore();await db.close()}
+})
+
 it('keeps Workers AI within the daily safety cap even for failed or in-flight calls',async()=>{
   configuredCloudflare()
   const db=await openDatabase(':memory:')

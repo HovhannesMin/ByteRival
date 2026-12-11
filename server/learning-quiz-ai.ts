@@ -163,6 +163,7 @@ export async function quizGeneration(db: DB, owner:string, input: Input, signal?
       seconds:input.seconds,points:input.points,explanations:input.explanations},
     schema:z.toJSONSchema(schema,{target:'draft-7'}),
     cloudflareSchema:catalogTopic ? z.toJSONSchema(schema,{target:'draft-2020-12'}) : undefined,
+    cloudflareLargeQuiz:input.language==='en'&&input.count>3,
     instructions:`Write a quiz in the requested language. If hy, write the question and explanation in natural Armenian (հայերեն).
     Return ONLY JSON {questions:[...]}. Produce exactly one question for each requested type, in order. Every item has text.
     For single, multiple, and code use four choices and correct (zero-based choice indexes). Multiple has exactly two different correct indexes in ascending order. Single and code have exactly one correct index.

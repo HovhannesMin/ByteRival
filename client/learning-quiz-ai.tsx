@@ -97,7 +97,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const activeCourses = courses.filter(x=>!x.archived)
   const courseId = course || activeCourses[0]?.id || ''
   const catalogOnly = status.data?.catalogOnly === true
-  const count = selectedCount ?? (catalogOnly ? 3 : 8)
+  const count = selectedCount ?? (catalogOnly && locale==='hy' ? 3 : 8)
   const chosenTopic = catalogQuizTopic(topic)
   const canGenerate = Boolean(status.data && status.data.provider !== 'disabled' &&
     (catalogOnly ? chosenTopic : status.data.privateMaterial !== false || !(file || prompt.trim() || objectives.trim())))
