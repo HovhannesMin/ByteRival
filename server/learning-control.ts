@@ -34,7 +34,7 @@ export async function learningControl(db:DB) {
       'SELECT id,title,slug,difficulty,status FROM coding_problems ORDER BY updated DESC,id LIMIT 50'),
     aiRouting(db),multiAiStatus(db),
   ])
-  return {flags,ai,routing,providers,careers,judge,usage,coding,interviews,mastery,problems,provider:aiProvider('quiz',true,routing),judgeConfigured:judgeConfigured()}
+  return {flags,ai,routing,providers,careers,judge,usage,coding,interviews,mastery,problems,provider:aiProvider('quiz',true,routing,true),judgeConfigured:judgeConfigured()}
 }
 
 export function startLearningRetention(db:DB) {

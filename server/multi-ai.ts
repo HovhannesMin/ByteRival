@@ -1,16 +1,20 @@
 import { z } from 'zod'
 import { id, Problem, type DB } from './db'
 
-export const providers = ['ollama','llamacpp','openrouter'] as const
+export const providers = ['ollama','llamacpp','openrouter','cloudflare'] as const
 export type Provider = typeof providers[number]
 export type AiPurpose = 'quiz' | 'interview' | 'code' | 'analytics'
 type Outcome = 'complete' | 'unavailable' | 'rate-limited' | 'quota-exhausted' | 'invalid' | 'restricted' | 'cancelled'
 type Target = {provider:Provider;model:string}
-type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;signal?:AbortSignal;schema?:Record<string,unknown>}
+type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;catalogMaterial?:boolean;signal?:AbortSignal;schema?:Record<string,unknown>}
 type Reply = {value:unknown;inputTokens:number|null;outputTokens:number|null}
 const local = 'http://127.0.0.1:11434'
 const llama = 'http://127.0.0.1:11435/v1'
 const router = 'https://openrouter.ai/api/v1'
+const cloudflareApi = 'https://api.cloudflare.com/client/v4/accounts/'
+const cloudflareModel = '@cf/google/gemma-4-26b-a4b-it'
+const cloudflareDailyAttempts = 30
+const cloudflareMaxOutput = 3000
 const selectors = z.array(z.enum(providers)).max(providers.length).refine(values=>new Set(values).size===values.length)
 const privateOrder: Provider[]=['ollama','llamacpp']
 export const aiRoutingInput = z.strictObject({
@@ -42,12 +46,27 @@ function cloudModels() {
   if(!process.env.BYTERIVAL_OPENROUTER_KEY||process.env.BYTERIVAL_OPENROUTER_POLICY_APPROVED!=='1'||!approvedHosts().length)return []
   return allowList(process.env.BYTERIVAL_OPENROUTER_MODELS,/^[a-z0-9-]+\/[a-z0-9.-]+:free$/i)
 }
-function targets(purpose:AiPurpose,order:Provider[],publicMaterial=false) {
-  return order.flatMap(provider=>(provider==='ollama'?localModels():provider==='llamacpp'?llamaModels():purpose==='quiz'&&publicMaterial?cloudModels():[])
-    .map(model=>({provider,model})))
+function cloudflareAccount() {
+  const account = process.env.BYTERIVAL_CLOUDFLARE_ACCOUNT_ID
+  const token = process.env.BYTERIVAL_CLOUDFLARE_TOKEN
+  if (process.env.BYTERIVAL_CLOUDFLARE_FREE_APPROVED !== '1' || !account || !/^[a-f0-9]{32}$/.test(account) || !token || !/^[a-zA-Z0-9_-]{30,200}$/.test(token)) return
+  return {account,token}
 }
-export function multiAiConfigured(purpose:AiPurpose='quiz', publicMaterial=true, settings?:AiRouting) {
-  return targets(purpose,settings?.[purpose] ?? [...providers],publicMaterial)
+function providerModels(provider:Provider) {
+  if(provider==='ollama')return localModels()
+  if(provider==='llamacpp')return llamaModels()
+  if(provider==='cloudflare')return cloudflareAccount() ? [cloudflareModel] : []
+  return cloudModels()
+}
+function targets(purpose:AiPurpose,order:Provider[],publicMaterial=false,catalogMaterial=false) {
+  return order.filter(provider=>{
+    if(provider==='openrouter')return purpose==='quiz'&&publicMaterial
+    if(provider==='cloudflare')return purpose==='quiz'&&catalogMaterial
+    return true
+  }).flatMap(provider=>providerModels(provider).map(model=>({provider,model})))
+}
+export function multiAiConfigured(purpose:AiPurpose='quiz', publicMaterial=true, settings?:AiRouting, catalogMaterial=false) {
+  return targets(purpose,settings?.[purpose] ?? [...providers],publicMaterial,catalogMaterial)
     .some(target=>!settings?.disabledModels.includes(attemptKey(target)))
 }
 
@@ -131,6 +150,19 @@ async function call(target:Target,input:Input,signal:AbortSignal):Promise<Reply>
         response_format:input.schema?{type:'json_schema',schema:input.schema}:{type:'json_object'}})},160_000))
     return {value:JSON.parse(result.choices[0].message.content),inputTokens:result.usage?.prompt_tokens??null,outputTokens:result.usage?.completion_tokens??null}
   }
+  if(target.provider==='cloudflare'){
+    const configuration=cloudflareAccount()
+    if (!configuration || input.purpose!=='quiz' || !input.catalogMaterial || model!==cloudflareModel)
+      throw new ProviderFailure('restricted')
+    const body=JSON.stringify({model,messages,store:false,max_completion_tokens:Math.min(input.maxOutput,cloudflareMaxOutput),
+      stream:false,temperature:.2,response_format:input.schema
+        ? {type:'json_schema',json_schema:{name:'byterival_quiz',schema:input.schema}}
+        : {type:'json_object'}})
+    if(Buffer.byteLength(body)>20_000)throw new ProviderFailure('restricted')
+    const result=cloudReply.parse(await requestJson(cloudflareApi+configuration.account+'/ai/v1/chat/completions',
+      {method:'POST',signal,headers:{...headers,authorization:'Bearer '+configuration.token},body},160_000))
+    return {value:JSON.parse(result.choices[0].message.content),inputTokens:result.usage?.prompt_tokens??null,outputTokens:result.usage?.completion_tokens??null}
+  }
   const catalog=remoteModels.parse(await requestJson(router+'/models?max_price=0&supported_parameters=response_format&zdr=true',
     {signal,cache:'no-store'},768_000))
   const item=catalog.data.find(row=>row.id===model)
@@ -157,12 +189,13 @@ function cooldown(target:Target,purpose?:AiPurpose){
 
 async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,now:number){
   return db.transaction(async()=>{
-    if(target.provider==='openrouter'){
+    if(target.provider==='openrouter'||target.provider==='cloudflare'){
+      const perDay=target.provider==='cloudflare'?cloudflareDailyAttempts:50
       const day=now-now%86_400_000
       const counts=await db.one<{daily:number;recent:number}>(`SELECT coalesce(sum(CASE WHEN created>=? THEN 1 ELSE 0 END),0) AS daily,
         coalesce(sum(CASE WHEN created>? THEN 1 ELSE 0 END),0) AS recent
-        FROM learning_ai_attempts WHERE provider='openrouter' AND created>=?`,day,now-60_000,Math.min(day,now-60_000))
-      if((counts?.daily??0)>=50||(counts?.recent??0)>=20)return false
+        FROM learning_ai_attempts WHERE provider=? AND created>=?`,day,now-60_000,target.provider,Math.min(day,now-60_000))
+      if((counts?.daily??0)>=perDay||(counts?.recent??0)>=20)return false
     }
     await db.run("INSERT INTO learning_ai_attempts (id,usage_id,provider,model,created,elapsed_ms,status) VALUES (?,?,?,?,?,0,'reserved')",
       attempt,usage,target.provider,target.model,now)
@@ -171,7 +204,7 @@ async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,no
 }
 
 export async function dispatchLearning<T>(db:DB,usage:string,input:Input,settings:AiRouting,validate:(value:unknown)=>T){
-  const eligible=targets(input.purpose,settings[input.purpose],input.publicMaterial).filter(target=>cooldown(target,input.purpose)<=Date.now()&&!settings.disabledModels.includes(attemptKey(target)))
+  const eligible=targets(input.purpose,settings[input.purpose],input.publicMaterial,input.catalogMaterial).filter(target=>cooldown(target,input.purpose)<=Date.now()&&!settings.disabledModels.includes(attemptKey(target)))
   const primary=eligible[0]
   const backup=eligible.find(candidate=>candidate.provider!==primary?.provider)??eligible[1]
   const candidates=primary?(backup?[primary,backup]:[primary]):[]
@@ -220,7 +253,7 @@ export async function multiAiStatus(db:DB) {
     avg(elapsed_ms) AS latency,max(CASE WHEN status='complete' THEN created ELSE NULL END) AS last_success
     FROM learning_ai_attempts WHERE created>? GROUP BY provider,model ORDER BY provider,model LIMIT 40`,since)
   return providers.map(provider=>({provider,active:active.get(provider)??0,
-    models:(provider==='ollama'?localModels():provider==='llamacpp'?llamaModels():cloudModels()).map(model=>({model,
+    models:providerModels(provider).map(model=>({model,
       cooldown:cooldown({provider,model})||null,
       usage:attempts.find(row=>row.provider===provider&&row.model===model)??null})),
     history:attempts.filter(row=>row.provider===provider),

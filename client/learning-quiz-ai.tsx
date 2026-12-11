@@ -8,12 +8,13 @@ import { useLearningFlags } from './learning-context'
 import { useTranslation } from './i18n'
 import { difficulties, questionSchema, types, type Course, type Question } from '../shared/model'
 import { AuroraHero } from './aurora-experience'
+import { catalogQuizTopic, publicQuizTopics } from '../shared/quiz-ai-topics'
 import { InteractionSolution } from './interactive'
 import './learning-workspace.css'
 
 const labels: Record<Question['type'],string> = { single:'Single Choice',boolean:'True or False',multiple:'Multiple Correct',
   code:'Code Challenge',poll:'Fun Poll',puzzle:'Code Puzzle',typed:'Type the Answer',match:'Match the Pairs' }
-type Provider = 'mock' | 'multi' | 'openrouter' | 'ollama' | 'disabled'
+type Provider = 'mock' | 'multi' | 'openrouter' | 'ollama' | 'llamacpp' | 'cloudflare' | 'disabled'
 
 function fileContent(file?: File) {
   if (!file) return Promise.resolve(undefined)
@@ -66,7 +67,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const { t, language } = useTranslation()
   const navigate = useNavigate()
   const endpoint = personal ? '/learning/student/quiz-ai' : '/learning/quiz-ai'
-  const status = useResource<{provider:Provider;privateMaterial?:boolean}>(endpoint)
+  const status = useResource<{provider:Provider;privateMaterial?:boolean;catalogOnly?:boolean}>(endpoint)
   const [title,setTitle] = useState(initial?.title ?? '')
   const [savedId,setSavedId] = useState(initial?.id)
   const [editingError,setEditingError] = useState('')
@@ -95,23 +96,26 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const [notice,setNotice] = useState('')
   const activeCourses = courses.filter(x=>!x.archived)
   const courseId = course || activeCourses[0]?.id || ''
+  const catalogOnly = status.data?.catalogOnly === true
+  const chosenTopic = catalogQuizTopic(topic)
   const canGenerate = Boolean(status.data && status.data.provider !== 'disabled' &&
-    (status.data.privateMaterial !== false || !(file || prompt.trim() || objectives.trim())))
+    (catalogOnly ? chosenTopic : status.data.privateMaterial !== false || !(file || prompt.trim() || objectives.trim())))
   const canSave = personal ? Boolean(title.trim()) && !initial?.archived : Boolean(courseId)
 
   async function generate(replace: string[] = [], force?: Question['type']) {
-    if(activeRequest.current)return
+    if(activeRequest.current || !canGenerate || !consent)return
     const request=new AbortController()
     activeRequest.current=request
     setBusy(true); setError(''); setNotice('');setStage('prepare')
     try {
-      const material=await fileContent(file)
+      const material=catalogOnly ? undefined : await fileContent(file)
       request.signal.throwIfAborted()
       setStage('generate')
       const targets = replace.map(key=>questions.find(q=>q.id===key)!).filter(Boolean)
       const requested = targets.length ? targets.map(q=>force ?? q.type) : kinds
       const data = await api<{result:Question[];provider:Provider}>(endpoint,'POST',{
-        topic,prompt,objectives,file:material,consent,language:locale,difficulty,kinds:requested,seconds,points,
+        topic:catalogOnly ? chosenTopic : topic,consent,language:locale,difficulty,kinds:requested,seconds,points,
+        ...(catalogOnly ? {} : {prompt,objectives,file:material}),
         count:targets.length || count,explanations,
       },request.signal)
       const replacements = new Map(targets.map((q,index)=>[q.id,data.result[index]]))
@@ -168,13 +172,15 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const stageLabel=stage==='prepare'?'Preparing learning material':stage==='generate'?'Generating and validating questions':questions.length?'Draft ready for review':'Draft configuration'
   return <div className="learning-space aurora2-workspace aurora2-studio-workspace">
     <AuroraHero scene="studio" title={t('AI Quiz Studio')} state={t(stageLabel)}
-      description={t(personal ? 'Create a private practice quiz from any topic or study material.' : 'Generate questions, review their answer keys, then save a draft for the Quiz Editor.')}>
+      description={t(catalogOnly ? 'Create a quiz from a public study topic.' : personal
+        ? 'Create a private practice quiz from any topic or study material.'
+        : 'Generate questions, review their answer keys, then save a draft for the Quiz Editor.')}>
       {personal && <Link className="button secondary" to="/student/my-quizzes">{t('My Quizzes')}</Link>}
     </AuroraHero>
     <Alert>{status.error && t(status.error)}</Alert>
     {mock && <p className="learning-notice" role="status">{t('Mock provider. These are fictional preview examples.')}</p>}
     {status.data?.provider === 'disabled' && <p role="status">{t('AI has not been configured.')}</p>}
-    {status.data?.provider !== 'disabled' && !canGenerate && status.data?.privateMaterial === false && <p role="status">{t('AI can use public topics only. Remove private material to generate.')}</p>}
+    {!catalogOnly && status.data?.provider !== 'disabled' && !canGenerate && status.data?.privateMaterial === false && <p role="status">{t('AI can use public topics only. Remove private material to generate.')}</p>}
     <form className="panel learning-panel aurora2-studio-form" onSubmit={(event:FormEvent) => { event.preventDefault(); void generate() }}>
       <div className="learning-filters aurora2-studio-settings">
         {personal ? <label>{t('Quiz title')}<input required maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/></label> : <label>{t('Course')}<select value={courseId} onChange={e=>setCourse(e.target.value)}>
@@ -189,10 +195,15 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
         <label>{t('Points')}<input type="number" min={0} max={10000} required value={points} onChange={e=>setPoints(Number(e.target.value))}/></label>
       </div>
       <div className="aurora2-studio-material">
+      {catalogOnly ? <label>{t('Public study topic')}<select value={chosenTopic ?? ''} required onChange={event=>setTopic(event.target.value)}>
+        <option value="">{t('Choose a topic')}</option>
+        {publicQuizTopics.map(value=><option key={value} value={value}>{t(value)}</option>)}
+      </select></label> : <>
       <label>{t('Topics, separated by commas')}<input required minLength={2} maxLength={300} value={topic} onChange={e=>setTopic(e.target.value)}/></label>
       <label>{t('Prompt or learning material')}<textarea rows={4} maxLength={12_000} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
       <label>{t('Learning objectives')}<input maxLength={1000} value={objectives} onChange={e=>setObjectives(e.target.value)}/></label>
       <label>{t('Document or source file (up to 1 MiB)')}<input type="file" accept=".pdf,.docx,.txt,.c,.cc,.h,.cpp,.py,.js,.ts,.java,.go,.rs" onChange={e=>setFile(e.target.files?.[0])}/></label>
+      </>}
       </div>
       <fieldset className="aurora2-types"><legend>{t('Question types')}</legend>
         {types.map(key=><label className="learning-checkbox" key={key}><input type="checkbox" checked={kinds.includes(key)}
@@ -201,7 +212,8 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
       <div className="aurora2-studio-actions">
       <label className="learning-checkbox"><input type="checkbox" checked={explanations} onChange={e=>setExplanations(e.target.checked)}/>{t('Include explanations')}</label>
       <label className="learning-checkbox"><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-        {t('I allow educational text to be processed by the configured AI provider. I removed private student and account information.')}</label>
+        {t(catalogOnly ? 'I allow the selected public topic and quiz settings to be sent to Cloudflare Workers AI.'
+          : 'I allow educational text to be processed by the configured AI provider. I removed private student and account information.')}</label>
       <div className="learning-filters"><button className="button primary" disabled={busy || !kinds.length || !canGenerate}>{t(busy ? 'Working…' : 'Generate draft')}</button>
         {stage&&<button type="button" className="button secondary" onClick={()=>activeRequest.current?.abort()}>{t('Cancel generation')}</button>}</div>
       </div>

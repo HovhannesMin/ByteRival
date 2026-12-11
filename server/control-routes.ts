@@ -176,10 +176,10 @@ export function controlRouter(db:DB,deps:ControlDeps) {
   router.post('/learning/providers/test',changes,async(req,res)=>{
     const input=body(z.strictObject({provider:z.enum(providers),reason:z.string().trim().min(5).max(240),confirm:z.literal(true)}),req.body)
     await withControlChange(db,res.locals.control,'learning-provider-test',input.provider,input.reason,async()=>{})
-    if(aiProvider()!=='multi')throw new Problem(503,'Real AI has not been configured.')
+    if(aiProvider('quiz',true,undefined,true)!=='multi')throw new Problem(503,'Real AI has not been configured.')
     const probe=z.object({ok:z.literal(true)})
     const result=await generateLearning(db,{principal:'super-admin-probe',purpose:'quiz',providerOnly:input.provider,
-      publicMaterial:true,instructions:'Return only a JSON object with ok set to true.',input:{fixture:'ByteRival public connectivity check'},
+      publicMaterial:true,catalogMaterial:true,instructions:'Return only a JSON object with ok set to true.',input:{fixture:'ByteRival public connectivity check'},
       maxOutput:96,schema:z.toJSONSchema(probe),mock:()=>({ok:true})},value=>probe.parse(value))
     if(result.provider!==input.provider)throw new Problem(503,'Real AI has not been configured.')
     res.json({provider:result.provider,completed:true})

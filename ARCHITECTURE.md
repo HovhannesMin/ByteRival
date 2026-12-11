@@ -19,7 +19,9 @@ Migration 034 introduces an ownership record for each personal quiz. The backing
 
 The shared PIN entry checks the private-practice namespace and the classroom namespace. Both engines allocate PINs under the same database transaction lock. Classroom admission still enforces roster and guest policies. Personal private-room admission requires a verified student session and the PIN. Room actions additionally require participation, and start and advance require ownership. Practice results remain in practice tables, so no route assigns official academic points to a personal quiz. Archiving preserves old rooms and attempt summaries. Deletion is reserved for quizzes without linked rooms.
 
-Interview and student studio inputs remain private. A structured response that fails content validation is recorded and may trigger fallback without disabling a healthy endpoint for other learners. Status uses the actual route settings and approved scopes. Unavailable production AI and judge integrations remain closed.
+Cloudflare Workers AI adds a catalog-only Quiz Studio route for verified learners and lecturers. It constructs the prompt from a server-owned topic and validated options, and independently caps calls each UTC day before provider I/O. It requires an operator-verified Workers Free account and restricted server credentials. Production migration 035 extends the existing attempt constraint in place so its runtime privileges persist.
+
+Interview and custom student studio inputs remain private. A structured response that fails content validation is recorded and may trigger fallback without disabling a healthy endpoint for other learners. Status uses the actual route settings and approved scopes. Unavailable production AI and judge integrations remain closed.
 
 ## Neural Digital Arena
 

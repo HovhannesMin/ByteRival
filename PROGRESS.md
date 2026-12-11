@@ -2,6 +2,11 @@
 
 Updated 2026-12-11.
 
+## Cloudflare Workers AI
+
+- Added the public-topic Quiz Studio route, daily attempt ceiling and structured output validation. The Cloudflare path is restricted to built-in topics and the production switch requires a verified Workers Free account.
+- The live site is still on the previous verified release while account authentication and the real provider smoke test are pending. [Cloudflare activation and rollback](docs/CLOUDFLARE_QUIZ_STUDIO_HY.md)
+
 ## AI platform repair
 
 - Added a verified-student studio and private library for independent and enrolled students. Reused immutable quiz versions and the student practice engine for solo and private multiplayer. The unified PIN page handles both practice and classroom rooms, including legacy QR links.

@@ -437,7 +437,10 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     await requireLearning(db,'quizAi')
     if (!await quizIdentity(req.headers.cookie)) throw new Problem(401,'Sign in as a lecturer.')
     const routing = await aiRouting(db)
-    res.json({ provider:aiProvider('quiz',role==='lecturer',routing), privateMaterial:aiProvider('quiz',false,routing)!=='disabled' })
+    const standard = aiProvider('quiz',role==='lecturer',routing)
+    const provider = aiProvider('quiz',role==='lecturer',routing,true)
+    res.json({ provider, catalogOnly:standard==='disabled'&&provider!=='disabled',
+      privateMaterial:aiProvider('quiz',false,routing)!=='disabled' })
   })
   api.post(path, limit(16,60_000,'Too many AI requests.'), async (req,res) => {
     await requireLearning(db,'quizAi')

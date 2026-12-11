@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { openDatabase } from '../server/db'
 import { generateLearning } from '../server/learning-ai'
+import { quizGeneration, quizGenerationInput } from '../server/learning-quiz-ai'
 
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals()})
 const task={principal:'fictional-teacher',purpose:'quiz' as const,publicMaterial:true,
@@ -117,6 +118,72 @@ it('never tries a cloud route for private coaching and tries a second local engi
   try{
     expect(await generateLearning(db,{...task,purpose:'code'},validate)).toEqual({result:{ok:true},provider:'llamacpp'})
     expect(fetch).toHaveBeenCalledTimes(3)
+  }finally{await db.close()}
+})
+
+function configuredCloudflare() {
+  vi.stubEnv('BYTERIVAL_AI_PROVIDER','multi')
+  vi.stubEnv('BYTERIVAL_CLOUDFLARE_FREE_APPROVED','1')
+  vi.stubEnv('BYTERIVAL_CLOUDFLARE_ACCOUNT_ID','a'.repeat(32))
+  vi.stubEnv('BYTERIVAL_CLOUDFLARE_TOKEN','fixture-only-token-for-cloudflare-tests')
+  vi.stubEnv('BYTERIVAL_OLLAMA_LOCAL_ONLY','0')
+  vi.stubEnv('BYTERIVAL_LLAMA_CPP_LOCAL_ONLY','0')
+  vi.stubEnv('BYTERIVAL_OPENROUTER_POLICY_APPROVED','0')
+}
+
+it('sends only a canonical public quiz topic with validated structured options to Workers AI',async()=>{
+  configuredCloudflare()
+  const db=await openDatabase(':memory:')
+  try{
+    const fetch=vi.fn(async (url:string, init:RequestInit)=>{
+      expect(url).toBe('https://api.cloudflare.com/client/v4/accounts/'+'a'.repeat(32)+'/ai/v1/chat/completions')
+      expect(init.redirect).toBe('error')
+      expect(init.headers).toMatchObject({authorization:'Bearer fixture-only-token-for-cloudflare-tests'})
+      const body=JSON.parse(String(init.body))
+      expect(body).toMatchObject({model:'@cf/google/gemma-4-26b-a4b-it',store:false,stream:false,max_completion_tokens:3000,
+        response_format:{type:'json_schema',json_schema:{name:'byterival_quiz'}}})
+      const input=JSON.parse(body.messages[1].content)
+      expect(input).toMatchObject({topic:'Python programming',source:'',objectives:'',types:['single']})
+      expect(body.messages[1].content).not.toContain('fictional-student-identity')
+      return Response.json({choices:[{message:{content:JSON.stringify({questions:[
+        {text:'Which type stores a whole number?',choices:['int','str','list','dict'],correct:[0]},
+      ]})},finish_reason:'stop'}],usage:{prompt_tokens:100,completion_tokens:52}})
+    })
+    vi.stubGlobal('fetch',fetch)
+    const draft=quizGenerationInput.parse({topic:'PYTHON PROGRAMMING',language:'en',difficulty:'easy',kinds:['single'],
+      count:1,consent:true,seconds:30,points:100,explanations:false})
+    for(const invalid of [{...draft,topic:'Private course notes'}, {...draft,prompt:'private prompt'},
+      {...draft,objectives:'private objective'}, {...draft,file:{name:'private.txt',content:'YQ=='}}]){
+      await expect(quizGeneration(db,'fictional-student-identity',invalid,undefined,'student')).rejects.toMatchObject({status:503})
+    }
+    await expect(generateLearning(db,{...task,purpose:'interview',catalogMaterial:true},validate)).rejects.toMatchObject({status:503})
+    expect(fetch).not.toHaveBeenCalled()
+    vi.stubEnv('BYTERIVAL_CLOUDFLARE_FREE_APPROVED','0')
+    await expect(quizGeneration(db,'fictional-student-identity',draft,undefined,'student')).rejects.toMatchObject({status:503})
+    expect(fetch).not.toHaveBeenCalled()
+    vi.stubEnv('BYTERIVAL_CLOUDFLARE_FREE_APPROVED','1')
+    expect(await quizGeneration(db,'fictional-student-identity',draft,undefined,'student'))
+      .toMatchObject({provider:'cloudflare',result:[{type:'single',answers:expect.arrayContaining([expect.objectContaining({text:'int',correct:true})])}]})
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(await db.one('SELECT provider,status FROM learning_ai_attempts')).toEqual({provider:'cloudflare',status:'complete'})
+  }finally{await db.close()}
+})
+
+it('keeps Workers AI within the daily safety cap even for failed or in-flight calls',async()=>{
+  configuredCloudflare()
+  const db=await openDatabase(':memory:')
+  try{
+    const fetch=vi.fn()
+    vi.stubGlobal('fetch',fetch)
+    const now=Date.now()
+    await db.transaction(async()=>{
+      await db.run("INSERT INTO learning_ai_usage (id,principal,purpose,model,created,status) VALUES ('cf-fixture','fixture','quiz','multi',?,'complete')",now)
+      for(let index=0;index<30;index++)await db.run(
+        "INSERT INTO learning_ai_attempts (id,usage_id,provider,model,created,elapsed_ms,status) VALUES (?,'cf-fixture','cloudflare','fixture-model',?,0,'reserved')",
+        'cf-attempt-'+index,now)
+    })
+    await expect(generateLearning(db,{...task,catalogMaterial:true},validate)).rejects.toMatchObject({status:503})
+    expect(fetch).not.toHaveBeenCalled()
   }finally{await db.close()}
 })
 

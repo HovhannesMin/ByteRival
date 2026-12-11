@@ -15,7 +15,7 @@ const formExample = {slug:'original-problem',title:'Original problem',difficulty
     topics:['Arithmetic'],examples:[{input:'',output:''}],starter:{Python:'def main():\n    pass\n'},timeMs:1000,memoryKb:65536},
   private:{tests:[{input:'',output:''}],reference:{}}}
 const endpoint='/admin/learning'
-const providerNames = {ollama:'Ollama',llamacpp:'llama.cpp',openrouter:'OpenRouter'} as const
+const providerNames = {ollama:'Ollama',llamacpp:'llama.cpp',openrouter:'OpenRouter',cloudflare:'Cloudflare Workers AI'} as const
 const taskNames = {quiz:'AI Quiz Studio',interview:'AI Interview Arena',code:'AI practice hint',analytics:'AI study guidance'} as const
 
 export function LearningControl({recent}:{recent:boolean}) {
@@ -92,7 +92,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
           value={routing.concurrency} onChange={e=>setRouting({...routing,concurrency:Number(e.target.value)})}/></label>
         {(Object.keys(taskNames) as (keyof typeof taskNames)[]).map(task=><fieldset key={task} className="aurora2-routing">
           <legend>{t(taskNames[task])}</legend>
-          {value.providers.filter(node=>task==='quiz'||node.provider!=='openrouter').map(({provider})=>{
+          {value.providers.filter(node=>task==='quiz'||node.provider==='ollama'||node.provider==='llamacpp').map(({provider})=>{
             const order=routing[task]
             const index=order.indexOf(provider)
             return <div key={provider} className="learning-filters">

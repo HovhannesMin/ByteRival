@@ -32,7 +32,7 @@ test.beforeAll(async()=>{
   }
   backend=spawn(process.execPath,['--import','tsx','server/index.ts'],{stdio:'ignore',env:{
     ...process.env,...vars,PORT:port,WEB_PORT:process.env.QA_E2E_WEB_PORT||'54173',BIND_HOST:'127.0.0.1',
-    PUBLIC_ORIGIN:web,QA_LOAD_KEY:'',BYTERIVAL_JUDGE_VERIFIED:'0',BYTERIVAL_ISOLATED_STAGING:'0',BYTERIVAL_OLLAMA_LOCAL_ONLY:'0',BYTERIVAL_LLAMA_CPP_LOCAL_ONLY:'0',BYTERIVAL_OPENROUTER_POLICY_APPROVED:'0',
+    PUBLIC_ORIGIN:web,QA_LOAD_KEY:'',BYTERIVAL_JUDGE_VERIFIED:'0',BYTERIVAL_ISOLATED_STAGING:'0',BYTERIVAL_OLLAMA_LOCAL_ONLY:'0',BYTERIVAL_LLAMA_CPP_LOCAL_ONLY:'0',BYTERIVAL_OPENROUTER_POLICY_APPROVED:'0',BYTERIVAL_CLOUDFLARE_FREE_APPROVED:'0',
   }})
   await expect.poll(async()=>{try{return (await fetch('http://127.0.0.1:'+port+'/api/health')).status}catch{return 0}}).toBe(200)
 })
@@ -132,6 +132,32 @@ test('personal studio preserves quiz ownership, immutable practice and official 
     expect(academicAfter.history).toEqual(academicBefore.history)
     expect(academicAfter.achievements).toEqual(academicBefore.achievements)
   } finally {await Promise.all([host.close(),friend.close(),anonymous.close(),unverified.close()])}
+})
+
+test('Cloudflare-only studio sends the chosen public topic and saves a private draft',async({browser})=>{
+  const context=await browser.newContext()
+  try {
+    await login(context,'student',learningPreview.independent)
+    const page=await context.newPage()
+    const endpoint='**/api/learning/student/quiz-ai'
+    await page.route(endpoint,route=>route.request().method()==='GET'
+      ? route.fulfill({json:{provider:'multi',catalogOnly:true,privateMaterial:false}})
+      : route.continue())
+    await page.goto(web+'/student/quiz-studio')
+    await page.getByRole('textbox',{name:'Quiz title'}).fill('Public Python practice')
+    await page.getByRole('combobox',{name:'Public study topic'}).selectOption('Python programming')
+    await expect(page.getByText('Prompt or learning material')).toHaveCount(0)
+    await expect(page.locator('input[type="file"]')).toHaveCount(0)
+    const preview=page.waitForRequest(req=>req.method()==='POST'&&req.url().endsWith('/api/learning/student/quiz-ai'))
+    await page.getByRole('checkbox',{name:/I allow the selected public topic/}).check()
+    await page.getByRole('button',{name:'Generate draft'}).click()
+    const sent=(await preview).postDataJSON() as Record<string,unknown>
+    expect(sent.topic).toBe('Python programming')
+    for(const field of ['prompt','objectives','file','title'])expect(sent).not.toHaveProperty(field)
+    await expect(page.locator('.learning-question')).toHaveCount(8)
+    await page.getByRole('button',{name:'Save to My Quizzes'}).click()
+    await expect(page.getByRole('heading',{name:'Public Python practice'})).toBeVisible()
+  } finally {await context.close()}
 })
 
 const screenshots=process.env.QA_LEARNING_EVIDENCE
@@ -250,7 +276,9 @@ test('only a fresh Super Admin session can change per-module flags',async({brows
     await page.goto(web+'/admin/learning')
     await expect(page.getByRole('heading',{name:'Feature Management'})).toBeVisible()
     await expect(page.getByRole('heading',{name:'Multi-AI Engine'})).toBeVisible()
-    await expect(page.getByRole('region',{name:'Provider network'}).getByText('Not configured')).toHaveCount(3)
+    const providers = page.getByRole('region',{name:'Provider network'})
+    await expect(providers.getByText('Cloudflare Workers AI',{exact:true})).toBeVisible()
+    await expect(providers.getByText('Not configured')).toHaveCount(4)
     await expect(page.getByRole('checkbox',{name:'AI Interview'})).toBeChecked()
     if(screenshots)await page.screenshot({path:screenshot('learning-control-center'),fullPage:true,animations:'disabled'})
     const settings=await (await context.request.get(web+'/api/admin/learning')).json()

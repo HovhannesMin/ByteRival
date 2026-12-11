@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { difficulties, isInteractive, questionSchema, types, type Question } from '../shared/model'
 import { id, Problem, type DB } from './db'
 import { aiProvider, educationalText, generateLearning, requireArmenian } from './learning-ai'
+import { catalogQuizTopic } from '../shared/quiz-ai-topics'
 import { materialFile, materialText } from './learning-materials'
 
 const kinds = z.array(z.enum(types)).min(1).max(12)
@@ -149,10 +150,12 @@ function providerQuizSchema(input:Input){
 }
 
 export async function quizGeneration(db: DB, owner:string, input: Input, signal?:AbortSignal, role:'lecturer'|'student'='lecturer') {
+  const topicOnly = !input.file && !input.prompt.trim() && !input.objectives.trim()
+  const catalogTopic = topicOnly ? catalogQuizTopic(input.topic) : undefined
   const source = educationalText([input.prompt,await materialText(input.file)].filter(Boolean).join('\n')).slice(0,12_000)
   return generateLearning(db,{
-    principal:role+':'+owner,purpose:'quiz',signal,publicMaterial:role==='lecturer'&&!input.file&&!input.prompt.trim()&&!input.objectives.trim(),
-    input:{topic:educationalText(input.topic),source,objectives:educationalText(input.objectives),language:input.language,
+    principal:role+':'+owner,purpose:'quiz',signal,publicMaterial:role==='lecturer'&&topicOnly,catalogMaterial:catalogTopic!==undefined,
+    input:{topic:catalogTopic ?? educationalText(input.topic),source,objectives:educationalText(input.objectives),language:input.language,
       types:Array.from({length:input.count},(_,index)=>input.kinds[index%input.kinds.length]),
       difficulty:input.difficulty,difficultyByQuestion:input.difficulty==='mixed'
         ? Array.from({length:input.count},(_,index)=>questionDifficulty(input,index)) : undefined,

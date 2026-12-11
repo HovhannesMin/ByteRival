@@ -19,9 +19,9 @@ export async function aiSettings(db: DB) {
     outputUsdPerMillion: Number(process.env.BYTERIVAL_AI_OUTPUT_USD_PER_MILLION) || 0,
   }
 }
-export function aiProvider(purpose:AiPurpose='quiz', publicMaterial=true, routing?:Awaited<ReturnType<typeof aiRouting>>) {
+export function aiProvider(purpose:AiPurpose='quiz', publicMaterial=true, routing?:Awaited<ReturnType<typeof aiRouting>>, catalogMaterial=false) {
   if (process.env.NODE_ENV !== 'production' && process.env.BYTERIVAL_AI_PROVIDER === 'mock') return 'mock'
-  if (process.env.BYTERIVAL_AI_PROVIDER === 'multi' && multiAiConfigured(purpose,publicMaterial,routing)) return 'multi'
+  if (process.env.BYTERIVAL_AI_PROVIDER === 'multi' && multiAiConfigured(purpose,publicMaterial,routing,catalogMaterial)) return 'multi'
   return 'disabled'
 }
 
@@ -43,10 +43,10 @@ const providerUnavailable = 'The AI provider could not complete this request.'
 let requests = 0
 
 type Request = { principal: string; purpose: AiPurpose; instructions: string; input: unknown;
-  mock: () => unknown; maxOutput?: number; publicMaterial?: boolean; signal?:AbortSignal; providerOnly?:Provider; schema?:Record<string,unknown> }
+  mock: () => unknown; maxOutput?: number; publicMaterial?: boolean; catalogMaterial?: boolean; signal?:AbortSignal; providerOnly?:Provider; schema?:Record<string,unknown> }
 export async function generateLearning<T>(db:DB, request:Request, validate: (value:unknown)=>T) {
   const routing = await aiRouting(db)
-  const provider = aiProvider(request.purpose,Boolean(request.publicMaterial),routing)
+  const provider = aiProvider(request.purpose,Boolean(request.publicMaterial),routing,request.catalogMaterial)
   if (provider === 'disabled') throw new Problem(503,'AI has not been configured.')
   const input = JSON.stringify(request.input)
   if (Buffer.byteLength(input,'utf8') > 48_000 || request.instructions.length > 8000)
@@ -77,7 +77,7 @@ export async function generateLearning<T>(db:DB, request:Request, validate: (val
     const output = provider === 'mock'
       ? { result:validate(request.mock()),provider,model:'mock',inputTokens:null,outputTokens:null }
       : await dispatchLearning(db,usage,{purpose:request.purpose,instructions:request.instructions,input,
-        maxOutput:Math.min(request.maxOutput??6000,6000),publicMaterial:request.publicMaterial,signal:request.signal,schema:request.schema},resolvedRouting,validate)
+        maxOutput:Math.min(request.maxOutput??6000,6000),publicMaterial:request.publicMaterial,catalogMaterial:request.catalogMaterial,signal:request.signal,schema:request.schema},resolvedRouting,validate)
     if(request.signal?.aborted)throw new Problem(499,'AI request cancelled.')
     if(!output)throw new Problem(503,providerUnavailable)
     measured={inputTokens:output.inputTokens,outputTokens:output.outputTokens,cost:provider==='mock'?null:0}
