@@ -30,7 +30,7 @@ test.beforeAll(async()=>{
   }
   backend=spawn(process.execPath,['--import','tsx','server/index.ts'],{stdio:'ignore',env:{
     ...process.env,...vars,PORT:port,WEB_PORT:process.env.QA_E2E_WEB_PORT||'54173',BIND_HOST:'127.0.0.1',
-    PUBLIC_ORIGIN:web,QA_LOAD_KEY:'',BYTERIVAL_JUDGE_VERIFIED:'0',BYTERIVAL_ISOLATED_STAGING:'0',
+    PUBLIC_ORIGIN:web,QA_LOAD_KEY:'',BYTERIVAL_JUDGE_VERIFIED:'0',BYTERIVAL_ISOLATED_STAGING:'0',BYTERIVAL_OLLAMA_LOCAL_ONLY:'0',BYTERIVAL_OPENROUTER_POLICY_APPROVED:'0',
   }})
   await expect.poll(async()=>{try{return (await fetch('http://127.0.0.1:'+port+'/api/health')).status}catch{return 0}}).toBe(200)
 })
@@ -71,7 +71,16 @@ test('lecturer AI draft and authorized group analytics stay within existing work
     await page.getByRole('button',{name:'Generate draft'}).click()
     await expect(page.getByRole('heading',{name:'Review draft'})).toBeVisible()
     await expect(page.locator('.learning-question')).toHaveCount(8)
-    if(screenshots)await page.screenshot({path:screenshot('quiz-generator'),animations:'disabled'})
+    await expect(page.locator('[data-question-kind="typed"]')).toContainText('Accepted answers')
+    await expect(page.locator('[data-question-kind="match"]')).toContainText('Correct pairs')
+    await page.getByRole('combobox',{name:'Animation quality'}).selectOption('reduced')
+    await expect(page.locator('html')).toHaveAttribute('data-aurora-motion','reduced')
+    if(screenshots){
+      await page.getByRole('heading',{name:'Review draft'}).scrollIntoViewIfNeeded()
+      await page.screenshot({path:screenshot('quiz-studio-review'),animations:'disabled'})
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}))
+      await page.screenshot({path:screenshot('quiz-generator'),animations:'disabled'})
+    }
     await page.getByRole('button',{name:'Save Draft',exact:true}).click()
     await expect(page).toHaveURL(/\/quizzes\/[a-z0-9-]+\/edit/)
     const key=page.url().split('/').at(-2)
@@ -103,6 +112,9 @@ test('verified mobile student practices independently and the judge stays disabl
     const page=await context.newPage()
     await page.goto(web+'/student/analytics')
     await expect(page.getByRole('heading',{name:'Recent practice mistakes'})).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Knowledge Map'})).toHaveCount(2)
+    await page.emulateMedia({reducedMotion:'reduce'})
+    await expect(page.locator('.aurora2-hero')).toHaveAttribute('data-motion-running','false')
     if(screenshots)await page.screenshot({path:screenshot('student-learning-mobile'),fullPage:true,animations:'disabled'})
     await page.goto(web+'/student/interview')
     await page.getByLabel('I allow my practice answers',{exact:false}).check()
@@ -124,11 +136,18 @@ test('verified mobile student practices independently and the judge stays disabl
     await expect(page.getByRole('heading',{name:'Weather Swing'})).toBeVisible()
     await expect(page.getByRole('button',{name:'Submit to assignment'})).toBeDisabled()
     await page.getByLabel('Programming language').selectOption('Python')
-    await page.getByLabel('Code editor').fill('print(8)')
+    const editor=page.getByLabel('Code editor', {exact:true})
+    await editor.fill('print(8)')
+    await expect(editor).toContainText('print(8)')
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
     await expect(page.getByRole('button',{name:'Run Code'})).toBeDisabled()
     expect((await context.request.post(web+'/api/learning/code/submissions',{headers:{Origin:web},
       data:{language:'Python',problem:'weather-swing',mode:'submit',source:'print(8)'}})).status()).toBe(503)
     if(screenshots)await page.screenshot({path:screenshot('coding-mobile'),fullPage:true,animations:'disabled'})
+    await page.getByRole('combobox',{name:'Appearance'}).selectOption('dark')
+    await expect(page.locator('html')).toHaveAttribute('data-theme','dark')
+    await expect(page.locator('.cm-editor')).toHaveCount(1)
+    if(screenshots)await page.screenshot({path:screenshot('coding-mobile-dark'),fullPage:true,animations:'disabled'})
   }finally{await context.close()}
 })
 test('only a fresh Super Admin session can change per-module flags',async({browser})=>{
@@ -140,6 +159,8 @@ test('only a fresh Super Admin session can change per-module flags',async({brows
     const page=await context.newPage()
     await page.goto(web+'/admin/learning')
     await expect(page.getByRole('heading',{name:'Feature Management'})).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Multi-AI Engine'})).toBeVisible()
+    await expect(page.getByRole('region',{name:'Provider network'}).getByText('Not configured')).toHaveCount(2)
     await expect(page.getByRole('checkbox',{name:'AI Interview'})).toBeChecked()
     if(screenshots)await page.screenshot({path:screenshot('learning-control-center'),fullPage:true,animations:'disabled'})
     const settings=await (await context.request.get(web+'/api/admin/learning')).json()

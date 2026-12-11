@@ -4,9 +4,10 @@ import { api, date } from './api'
 import { useLearningFlags } from './learning-context'
 import { useTranslation } from './i18n'
 import { useResource } from './state'
-import { Alert, Empty, Header, Modal } from './ui'
+import { Alert, Empty, Modal } from './ui'
 import { dimensions, interviewKinds, interviewLevels } from '../shared/learning-interview'
 import type { interviewDetail } from '../server/learning-interview'
+import { AuroraHero } from './aurora-experience'
 import './learning-workspace.css'
 
 type Interview = Awaited<ReturnType<typeof interviewDetail>>
@@ -36,12 +37,15 @@ function Workspace() {
     finally{setBusy(false)}
   }
 
-  return <div className="learning-space">
-    <Header title={t('AI Interview')} description={t('Practice interviews and receive study feedback. This is an educational simulation.')}/>
+  const orbState=busy?'Processing request':listing.data?.provider==='disabled'?'Provider unavailable':session?.state==='completed'?'Interview completed'
+    :session?.state==='paused'?'Interview paused':session?.position?'Follow-up question':session?'Waiting for your answer':'Ready for practice'
+  return <div className="learning-space aurora2-workspace aurora2-interview-workspace">
+    <AuroraHero scene="interview" title={t('AI Interview Arena')} state={t(orbState)}
+      description={t('Practice interviews and receive study feedback. This is an educational simulation.')}/>
     <Alert>{t(error || listing.error || '')}</Alert>
     {(session?.provider ?? listing.data?.provider)==='mock' && <p className="learning-notice" role="status">{t('Mock provider. These are fictional preview examples.')}</p>}
     {listing.data?.provider==='disabled' && <p role="status">{t('AI has not been configured.')}</p>}
-    {listing.data && !session && <div className="learning-columns">
+    {listing.data && !session && <div className="learning-columns aurora2-interview-setup">
       <form className="panel learning-panel" onSubmit={event=>{
         event.preventDefault()
         const form=new FormData(event.currentTarget)
@@ -51,11 +55,11 @@ function Workspace() {
         }))
       }}>
         <h2>{t('Start an interview')}</h2>
-        <label>{t('Career field')}<select name="career">{listing.data.careers.map(name=><option value={name} key={name}>{t(name)}</option>)}</select></label>
+        <div className="aurora2-fields"><label>{t('Career field')}<select name="career">{listing.data.careers.map(name=><option value={name} key={name}>{t(name)}</option>)}</select></label>
         <label>{t('Experience level')}<select name="level">{interviewLevels.map(level=><option key={level} value={level}>{t(level)}</option>)}</select></label>
         <label>{t('Interview type')}<select name="kind">{interviewKinds.map(kind=><option key={kind} value={kind}>{t(kind)}</option>)}</select></label>
         <label>{t('Language')}<select name="language" defaultValue={language}><option value="en">English</option><option value="hy">Հայերեն</option></select></label>
-        <label>{t('Number of questions')}<select name="length">{[3,5,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label>
+        <label>{t('Number of questions')}<select name="length">{[3,5,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
         <label className="learning-checkbox"><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/>
           {t('I allow my practice answers to be processed by the configured AI provider. I will avoid sharing personal information.')}</label>
         <button className="button primary" disabled={busy||listing.data.provider==='disabled'}>{t(busy?'Working…':'Start interview')}</button>
@@ -65,7 +69,7 @@ function Workspace() {
           void perform(()=>api<Interview>(route+'/'+item.id))}>{t(item.career)} · {date(item.updated)} · {t(item.state)}</button>) : <p>{t('No interviews yet.')}</p>}
       </section>
     </div>}
-    {session && <section className="panel learning-panel">
+    {session && <section className="panel learning-panel aurora2-conversation">
       <header className="learning-filters"><h2>{t(session.career)} · {t(session.level)}</h2>
         <button className="button secondary" disabled={busy} onClick={()=>setSession(undefined)}>{t('Interview history')}</button>
         {session.state!=='completed' && <button className="button secondary" disabled={busy} onClick={()=>
@@ -74,7 +78,7 @@ function Workspace() {
         <button className="button secondary" disabled={busy} onClick={()=>setDeleting(true)}>{t('Delete interview')}</button></header>
       <p>{t(session.state)} · {session.position+1}/{session.length}</p>
       <progress max={session.length} value={session.position+Number(session.state==='completed')} aria-label={t('Interview progress')}/>
-      <ol className="interview-turns">{session.turns.map(turn=><li key={turn.position}><strong>{turn.question}</strong>
+      <ol className="interview-turns">{session.turns.map(turn=><li className="aurora2-enter" key={turn.position}><strong>{turn.question}</strong>
         {turn.answer && <p>{turn.answer}</p>}</li>)}</ol>
       {session.state==='active' && <form className="form-stack" onSubmit={event=>{
         event.preventDefault()
@@ -83,7 +87,7 @@ function Workspace() {
         <label>{t('Your answer')}<textarea required minLength={2} maxLength={2000} rows={5} value={answer} onChange={e=>setAnswer(e.target.value)}/></label>
         <button className="button primary" disabled={busy}>{t(busy?'Working…':'Submit answer')}</button>
       </form>}
-      {session.feedback && <div className="learning-space">
+      {session.feedback && <div className="learning-space aurora2-enter aurora2-feedback">
         <h3>{t('Educational feedback')}</h3><p>{t('AI feedback can contain errors. The rubric uses 1 for missing evidence and 4 for a well-supported answer.')}</p>
         <ul className="learning-bars">{dimensions.map(key=><li key={key}><span>{t(key)} · {session.feedback!.rubric[key].note}</span>
           <progress max={4} value={session.feedback!.rubric[key].score} aria-label={t(key)}/><span>{session.feedback!.rubric[key].score}/4</span></li>)}</ul>

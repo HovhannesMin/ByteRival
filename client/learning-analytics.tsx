@@ -1,9 +1,10 @@
+import { AuroraHero } from './aurora-experience'
 import { useState } from 'react'
 import { Download, GraduationCap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { date, percent, saveFile } from './api'
 import { useResource } from './state'
-import { Alert, Empty, Header } from './ui'
+import { Alert, Empty } from './ui'
 import { useLearningFlags } from './learning-context'
 import { useTranslation } from './i18n'
 import type { groupLearning, learnerAnalytics } from '../server/learning-analytics'
@@ -70,8 +71,8 @@ function StudentAnalyticsBody() {
   const { t } = useTranslation()
   const dates = useDates()
   const {data,error} = useResource<Learner>('/learning/me?' + dates.query)
-  return <div className="learning-space">
-    <Header title={t('Learning Analytics')} description={t('Compare classroom results and independent practice over time.')} />
+  return <div className="learning-space aurora2-workspace">
+    <AuroraHero scene="analytics" title={t('Learning Analytics')} description={t('Compare classroom results and independent practice over time.')} />
     <Dates value={dates} />
     <Alert>{error && t(error)}</Alert>
     {data && <>
@@ -79,7 +80,7 @@ function StudentAnalyticsBody() {
         {(['classroom','practice'] as const).map(source => <section className="panel learning-panel" key={source}>
           <h2>{t(source === 'classroom' ? 'Official classroom results' : 'Independent practice')}</h2>
           <ScoreSummary data={data[source]} />
-          <h3>{t('Topic mastery')}</h3><TopicRows rows={data[source].topics} /><DifficultyRows rows={data[source].topics}/>
+          <KnowledgeMap rows={data[source].topics} /><ActivityChart rows={data[source].history}/><DifficultyRows rows={data[source].topics}/>
           <h3>{t('Recent results')}</h3>
           <ul className="learning-bars">{data[source].history.map(row => <li key={row.id}>
             <span>{row.title} · {date(row.date)}</span><progress max={Math.max(1,row.questions)} value={row.correct} aria-label={row.title} />
@@ -114,8 +115,8 @@ function LecturerBody() {
   const [selected, select] = useState('')
   const dates = useDates()
   const group = selected || groups.data?.[0]?.id || ''
-  return <div className="learning-space">
-    <Header title={t('Learning Analytics')} description={t('View official classroom activity within your groups.')} />
+  return <div className="learning-space aurora2-workspace">
+    <AuroraHero scene="analytics" title={t('Learning Analytics')} description={t('View official classroom activity within your groups.')} />
     <div className="learning-filters"><label>{t('Group')}<select value={group} onChange={event => select(event.target.value)}>
       {(groups.data ?? []).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
     </select></label><Dates value={dates} /></div>
@@ -138,8 +139,8 @@ function GroupAnalytics({ group, query }: { group:string;query:string }) {
   if (!data) return <Alert>{error && t(error)}</Alert>
   return <><section className="panel learning-panel"><h2>{data.group.name}</h2><ScoreSummary data={data} /></section>
     <div className="learning-columns">
-      <section className="panel learning-panel"><h2>{t('Topic mastery')}</h2><TopicRows rows={data.topics} /><DifficultyRows rows={data.topics}/></section>
-      <section className="panel learning-panel"><h2>{t('Classroom trends')}</h2>
+      <section className="panel learning-panel"><KnowledgeMap rows={data.topics} /><DifficultyRows rows={data.topics}/></section>
+      <section className="panel learning-panel"><h2>{t('Classroom trends')}</h2><ActivityChart rows={data.trend}/>
         <ul className="learning-bars">{data.trend.map(row => <li key={row.id}><span>{row.title} · {date(row.date)}</span>
           <progress max={Math.max(1,row.questions)} value={row.correct} aria-label={row.title} /><span>{row.correct}/{row.questions}</span></li>)}</ul>
         <h3>{t('Performance distribution')}</h3>
@@ -159,4 +160,33 @@ function GroupAnalytics({ group, query }: { group:string;query:string }) {
           <td>{row.questions ? percent(row.correct/row.questions) : '—'}</td><td>{row.points}</td></tr>)}</tbody></table></div>
     </section>
   </>
+}
+
+function KnowledgeMap({rows}:{rows:Topics}){
+  const {t}=useTranslation()
+  const [selected,setSelected]=useState<string>()
+  const topics=[...new Set(rows.map(row=>row.topic))]
+  const current=selected!==undefined&&topics.includes(selected)?selected:topics[0]
+  return <div className="learning-space">
+    <h3>{t('Knowledge Map')}</h3>
+    {topics.length>0&&<div className="aurora2-map" aria-label={t('Topic mastery')}>
+      {topics.map(topic=><button type="button" className="button secondary" key={topic} aria-pressed={topic===current}
+        onClick={()=>setSelected(topic)}>{topic||t('Unspecified')}</button>)}
+    </div>}
+    <TopicRows rows={rows.filter(row=>row.topic===current)}/>
+  </div>
+}
+function ActivityChart({rows}:{rows:{id:string;title:string;date:number;correct:number;questions:number}[]}){
+  const {t}=useTranslation()
+  const [selected,setSelected]=useState<string>()
+  const points=rows.filter(row=>row.questions>0).slice(0,12).reverse()
+  const active=points.find(row=>row.id===selected)??points.at(-1)
+  if(!active)return null
+  return <figure className="aurora2-trend">
+    <figcaption>{t('Accuracy trend')} · {active.title} · {date(active.date)} · {percent(active.correct/active.questions)}</figcaption>
+    <div className="aurora2-bars">{points.map(row=><button type="button" key={row.id} aria-pressed={row.id===active.id}
+      aria-label={row.title+' · '+date(row.date)+' · '+percent(row.correct/row.questions)} onClick={()=>setSelected(row.id)}>
+      <progress max={row.questions} value={row.correct} aria-hidden="true"/>
+    </button>)}</div>
+  </figure>
 }

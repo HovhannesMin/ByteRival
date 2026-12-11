@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { api } from './api'
+import { api, date } from './api'
 import { useResource } from './state'
 import { Alert, Modal } from './ui'
 import { useTranslation } from './i18n'
 import { learningModules, type LearningModule } from '../shared/learning-modules'
 import type { learningControl } from '../server/learning-control'
+import { AuroraHero } from './aurora-experience'
 import './learning-workspace.css'
 
 type View = Awaited<ReturnType<typeof learningControl>>
@@ -18,13 +19,14 @@ const endpoint='/admin/learning'
 export function LearningControl({recent}:{recent:boolean}) {
   const source=useResource<View>(endpoint)
   const {t}=useTranslation()
-  return source.data?<ControlBody key={JSON.stringify([source.data.flags,source.data.ai,source.data.careers,source.data.judge])}
+  return source.data?<ControlBody key={JSON.stringify([source.data.flags,source.data.ai,source.data.routing,source.data.careers,source.data.judge])}
     value={source.data} refresh={source.refresh} recent={recent}/>:<Alert>{t(source.error || '')}</Alert>
 }
 function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:boolean}) {
   const {t}=useTranslation()
   const [flags,setFlags]=useState(value.flags)
   const [ai,setAi]=useState(value.ai)
+  const [routing,setRouting]=useState(value.routing)
   const [careers,setCareers]=useState(value.careers.join('\n'))
   const [judge,setJudge]=useState(value.judge)
   const [reason,setReason]=useState('')
@@ -47,7 +49,20 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
     void run(async()=>{await api('/admin/reauthenticate','POST',{password:data.get('password'),code:data.get('code')});setReauth(false)},'Identity confirmed')
   }
   const formatCost=(value:number|null)=>value===null?'—':'$'+(value/1_000_000).toFixed(5)
-  return <div className="learning-space">
+  return <div className="learning-space aurora2-workspace">
+    <AuroraHero scene="gateway" title={t('Multi-AI Engine')} state={t('Free-only routing')}
+      description={t('Control which providers can handle each task and inspect actual request activity.')}/>
+    <section className="aurora2-provider-network" aria-label={t('Provider network')}>
+      {value.providers.map(node=><article className="panel learning-panel" key={node.provider} data-active={node.active>0}>
+        <h2>{node.provider==='openrouter'?'OpenRouter':'Ollama'}</h2>
+        <span role="status">{t(node.active?'Processing request':node.models.some(entry=>entry.usage?.last_success)?'Verified connection':node.models.length?'Configured; connection not yet verified':'Not configured')}</span>
+        {node.models.map(entry=><div key={entry.model}><code>{entry.model}</code>
+          <p>{entry.cooldown&&entry.cooldown>Date.now()?t('Cooldown'):entry.usage?.last_success?t('Last success')+' '+date(entry.usage.last_success):t('No successful requests recorded')}</p>
+          {entry.usage&&<p>{entry.usage.successes}/{entry.usage.requests} · {Math.round(entry.usage.latency??0)} ms</p>}</div>)}
+        {!!node.models.length&&<button type="button" className="button secondary" disabled={!approved||pending} onClick={()=>void run(()=>
+          api(endpoint+'/providers/test','POST',{provider:node.provider,reason,confirm}),'Real provider response validated')}>{t('Test connection')}</button>}
+      </article>)}
+    </section>
     {reauth && <form className="panel learning-panel" onSubmit={validate}>
       <h2>{t('Confirm your identity')}</h2>
       <label>{t('Password')}<input name="password" type="password" required autoComplete="current-password"/></label>
@@ -62,12 +77,21 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
         <ul>{value.interviews.map(item=><li key={item.state}>{t(item.state)} · {item.total}</li>)}</ul>
       </section>
       <section className="panel learning-panel"><h2>{t('AI Management')}</h2><p>{t('Provider status')} · {value.provider}</p>
-        <label>{t('Model')}<input value={ai.model} maxLength={80} onChange={e=>setAi({...ai,model:e.target.value})}/></label>
         {([
-          ['dailyUser','Daily requests per user',1,60,1],['dailyTotal','Daily platform requests',1,500,1],
-          ['inputUsdPerMillion','Input USD per million tokens',0,1000,.01],['outputUsdPerMillion','Output USD per million tokens',0,1000,.01],
-        ] as const).map(([key,label,min,max,step])=><label key={key}>{t(label)}<input type="number" min={min} max={max}
-          step={step} value={ai[key]} onChange={e=>setAi({...ai,[key]:Number(e.target.value)})}/></label>)}
+          ['dailyUser','Daily requests per user',1,60],['dailyTotal','Daily platform requests',1,500],
+        ] as const).map(([key,label,min,max])=><label key={key}>{t(label)}<input type="number" min={min} max={max}
+          value={ai[key]} onChange={e=>setAi({...ai,[key]:Number(e.target.value)})}/></label>)}
+        <label>{t('Concurrent AI requests')}<input type="number" min={1} max={2}
+          value={routing.concurrency} onChange={e=>setRouting({...routing,concurrency:Number(e.target.value)})}/></label>
+        <label>{t('Quiz provider order')}<select value={routing.quiz.join(',')} onChange={event=>{
+          const order=event.target.value.split(',').filter((item):item is 'openrouter'|'ollama'=>item==='openrouter'||item==='ollama')
+          setRouting({...routing,quiz:order})
+        }}>
+          <option value="ollama,openrouter">Ollama → OpenRouter</option><option value="openrouter,ollama">OpenRouter → Ollama</option>
+          <option value="ollama">Ollama</option><option value="openrouter">OpenRouter</option><option value="">{t('Disabled')}</option>
+        </select></label>
+        <label className="learning-checkbox"><input type="checkbox" checked={routing.interview.includes('ollama')}
+          onChange={e=>setRouting({...routing,interview:e.target.checked?['ollama']:[]})}/>{t('Allow local interview inference')}</label>
         <h3>{t('AI usage over 30 days')}</h3><ul>{value.usage.map(row=><li key={row.purpose+row.model+row.status}>
           {row.model} · {row.purpose} · {row.status} · {row.requests} · {row.input_tokens}/{row.output_tokens} · {formatCost(row.cost_microusd)}</li>)}</ul>
       </section>
@@ -97,7 +121,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
       <h2>{t('Confirm changes')}</h2><label>{t('Reason')}<input value={reason} maxLength={240} onChange={e=>setReason(e.target.value)}/></label>
       <label className="learning-checkbox"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>{t('I confirm this administrative change.')}</label>
       <button className="button primary" disabled={!approved||pending} onClick={()=>void run(async()=>{
-        await api(endpoint,'PUT',{flags,ai,careers:careers.split('\n').map(x=>x.trim()).filter(Boolean),judge,reason,confirm})
+        await api(endpoint,'PUT',{flags,ai,routing,careers:careers.split('\n').map(x=>x.trim()).filter(Boolean),judge,reason,confirm})
         window.dispatchEvent(new Event('byterival-learning-settings'))
       },'Learning settings saved')}>{t('Save settings')}</button>
       <Alert>{t(error)}</Alert>{note && <p role="status">{t(note)}</p>}

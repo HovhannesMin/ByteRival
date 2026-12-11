@@ -1,3 +1,5 @@
+import { aiProvider, generateLearning } from './learning-ai'
+import { providers } from './multi-ai'
 import { changeLearningSettings, learningControl, learningControlInput } from './learning-control'
 import { codingProblemInput, publishCodingProblem, storeCodingProblem } from './learning-code'
 import express from 'express'
@@ -170,6 +172,16 @@ export function controlRouter(db:DB,deps:ControlDeps) {
     const input=body(learningControlInput,req.body)
     await withControlChange(db,res.locals.control,'learning-settings',undefined,input.reason,()=>changeLearningSettings(db,input))
     res.sendStatus(204)
+  })
+  router.post('/learning/providers/test',changes,async(req,res)=>{
+    const input=body(z.strictObject({provider:z.enum(providers),reason:z.string().trim().min(5).max(240),confirm:z.literal(true)}),req.body)
+    await withControlChange(db,res.locals.control,'learning-provider-test',input.provider,input.reason,async()=>{})
+    if(aiProvider()!=='multi')throw new Problem(503,'Real AI has not been configured.')
+    const result=await generateLearning(db,{principal:'super-admin-probe',purpose:'quiz',providerOnly:input.provider,
+      publicMaterial:true,instructions:'Return only a JSON object with ok set to true.',input:{fixture:'ByteRival public connectivity check'},
+      maxOutput:96,mock:()=>({ok:true})},value=>z.object({ok:z.literal(true)}).parse(value))
+    if(result.provider!==input.provider)throw new Problem(503,'Real AI has not been configured.')
+    res.json({provider:result.provider,completed:true})
   })
   router.get('/learning/problems/:id', async (req,res)=>{
     const row=required(await db.one<{id:string;slug:string;title:string;difficulty:string;status:string;public_spec:string;private_spec:string}>(

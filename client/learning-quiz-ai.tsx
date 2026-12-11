@@ -1,17 +1,19 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Papa from 'papaparse'
 import { api, saveFile } from './api'
 import { useResource } from './state'
-import { Alert, Empty, Header, Modal, QuestionCode } from './ui'
+import { Alert, Empty, Modal, QuestionCode } from './ui'
 import { useLearningFlags } from './learning-context'
 import { useTranslation } from './i18n'
 import { difficulties, questionSchema, types, type Course, type Question } from '../shared/model'
+import { AuroraHero } from './aurora-experience'
+import { InteractionSolution } from './interactive'
 import './learning-workspace.css'
 
 const labels: Record<Question['type'],string> = { single:'Single Choice',boolean:'True or False',multiple:'Multiple Correct',
   code:'Code Challenge',poll:'Fun Poll',puzzle:'Code Puzzle',typed:'Type the Answer',match:'Match the Pairs' }
-type Provider = 'mock' | 'openai' | 'disabled'
+type Provider = 'mock' | 'multi' | 'openrouter' | 'ollama' | 'disabled'
 
 function fileContent(file?: File) {
   if (!file) return Promise.resolve(undefined)
@@ -61,25 +63,50 @@ function Generator() {
   const [editing,setEditing] = useState<{id:string;json:string}>()
   const [course,setCourse] = useState('')
   const [busy,setBusy] = useState(false)
+  const [stage,setStage] = useState<'prepare'|'generate'>()
+  const activeRequest=useRef<AbortController>(undefined)
+  useEffect(()=>()=>activeRequest.current?.abort(),[])
   const [error,setError] = useState('')
   const [notice,setNotice] = useState('')
   const activeCourses = (courses.data ?? []).filter(x=>!x.archived)
   const courseId = course || activeCourses[0]?.id || ''
 
   async function generate(replace: string[] = [], force?: Question['type']) {
-    setBusy(true); setError(''); setNotice('')
+    if(activeRequest.current)return
+    const request=new AbortController()
+    activeRequest.current=request
+    setBusy(true); setError(''); setNotice('');setStage('prepare')
     try {
+      const material=await fileContent(file)
+      request.signal.throwIfAborted()
+      setStage('generate')
       const targets = replace.map(key=>questions.find(q=>q.id===key)!).filter(Boolean)
       const requested = targets.length ? targets.map(q=>force ?? q.type) : kinds
       const data = await api<{result:Question[];provider:Provider}>('/learning/quiz-ai','POST',{
-        topic,prompt,objectives,file:await fileContent(file),consent,language:locale,difficulty,kinds:requested,seconds,points,
+        topic,prompt,objectives,file:material,consent,language:locale,difficulty,kinds:requested,seconds,points,
         count:targets.length || count,explanations,
-      })
+      },request.signal)
       const replacements = new Map(targets.map((q,index)=>[q.id,data.result[index]]))
       setQuestions(targets.length ? questions.map(q=>replacements.get(q.id) ?? q) : data.result)
       setSelection([]); setProvider(data.provider)
-    } catch (error) { setError((error as Error).message) }
-    finally { setBusy(false) }
+    } catch (error) {
+      if(request.signal.aborted)setNotice('Generation cancelled.')
+      else setError((error as Error).message)
+    } finally {
+      activeRequest.current=undefined
+      setStage(undefined);setBusy(false)
+    }
+  }
+
+  function revise(key:string,values:Partial<Pick<Question,'seconds'|'points'>>){
+    setQuestions(current=>current.map(question=>question.id===key?{...question,...values}:question))
+  }
+  function reorder(index:number,direction:number){
+    const destination=index+direction
+    if(destination<0||destination>=questions.length)return
+    const next=[...questions]
+    ;[next[index],next[destination]]=[next[destination],next[index]]
+    setQuestions(next)
   }
 
   async function save(bank = false) {
@@ -100,13 +127,15 @@ function Generator() {
   }
 
   const mock = (provider ?? status.data?.provider) === 'mock'
-  return <div className="learning-space">
-    <Header title={t('AI Quiz Generator')} description={t('Generate questions, review their answer keys, then save a draft for the Quiz Editor.')} />
+  const stageLabel=stage==='prepare'?'Preparing learning material':stage==='generate'?'Generating and validating questions':questions.length?'Draft ready for review':'Draft configuration'
+  return <div className="learning-space aurora2-workspace aurora2-studio-workspace">
+    <AuroraHero scene="studio" title={t('AI Quiz Studio')} state={t(stageLabel)}
+      description={t('Generate questions, review their answer keys, then save a draft for the Quiz Editor.')}/>
     <Alert>{status.error && t(status.error)}</Alert>
     {mock && <p className="learning-notice" role="status">{t('Mock provider. These are fictional preview examples.')}</p>}
     {status.data?.provider === 'disabled' && <p role="status">{t('AI has not been configured.')}</p>}
-    <form className="panel learning-panel" onSubmit={(event:FormEvent) => { event.preventDefault(); void generate() }}>
-      <div className="learning-filters">
+    <form className="panel learning-panel aurora2-studio-form" onSubmit={(event:FormEvent) => { event.preventDefault(); void generate() }}>
+      <div className="learning-filters aurora2-studio-settings">
         <label>{t('Course')}<select value={courseId} onChange={e=>setCourse(e.target.value)}>
           {activeCourses.map(x=><option value={x.id} key={x.id}>{x.title}</option>)}
         </select></label>
@@ -118,22 +147,27 @@ function Generator() {
         <label>{t('Seconds')}<input type="number" min={3} max={300} required value={seconds} onChange={e=>setSeconds(Number(e.target.value))}/></label>
         <label>{t('Points')}<input type="number" min={0} max={10000} required value={points} onChange={e=>setPoints(Number(e.target.value))}/></label>
       </div>
+      <div className="aurora2-studio-material">
       <label>{t('Topics, separated by commas')}<input required minLength={2} maxLength={300} value={topic} onChange={e=>setTopic(e.target.value)}/></label>
       <label>{t('Prompt or learning material')}<textarea rows={4} maxLength={12_000} value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
       <label>{t('Learning objectives')}<input maxLength={1000} value={objectives} onChange={e=>setObjectives(e.target.value)}/></label>
       <label>{t('Document or source file (up to 1 MiB)')}<input type="file" accept=".pdf,.docx,.txt,.c,.cc,.h,.cpp,.py,.js,.ts,.java,.go,.rs" onChange={e=>setFile(e.target.files?.[0])}/></label>
-      <fieldset className="learning-filters"><legend>{t('Question types')}</legend>
+      </div>
+      <fieldset className="aurora2-types"><legend>{t('Question types')}</legend>
         {types.map(key=><label className="learning-checkbox" key={key}><input type="checkbox" checked={kinds.includes(key)}
           onChange={e=>setKinds(e.target.checked ? [...kinds,key] : kinds.filter(x=>x!==key))}/>{t(labels[key])}</label>)}
       </fieldset>
+      <div className="aurora2-studio-actions">
       <label className="learning-checkbox"><input type="checkbox" checked={explanations} onChange={e=>setExplanations(e.target.checked)}/>{t('Include explanations')}</label>
       <label className="learning-checkbox"><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/>
         {t('I allow educational text to be processed by the configured AI provider. I removed private student and account information.')}</label>
-      <button className="button primary" disabled={busy || !kinds.length || status.data?.provider === 'disabled'}>{t(busy ? 'Working…' : 'Generate draft')}</button>
+      <div className="learning-filters"><button className="button primary" disabled={busy || !kinds.length || status.data?.provider === 'disabled'}>{t(busy ? 'Working…' : 'Generate draft')}</button>
+        {stage&&<button type="button" className="button secondary" onClick={()=>activeRequest.current?.abort()}>{t('Cancel generation')}</button>}</div>
+      </div>
     </form>
     <Alert>{error && t(error)}</Alert>
     {notice && <p role="status">{t(notice)}</p>}
-    {questions.length > 0 && <section className="panel learning-panel">
+    {questions.length > 0 && <section className="panel learning-panel aurora2-enter aurora2-review">
       <h2>{t('Review draft')}</h2>
       <p>{t('AI-generated questions and answer keys can contain errors. Review each question before publishing in Quiz Editor.')}</p>
       <div className="learning-filters">
@@ -143,12 +177,24 @@ function Generator() {
         <button className="button secondary" onClick={()=>saveFile('byterival-ai-draft.csv',exportQuestions(questions))}>{t('Export CSV')}</button>
         <button className="button primary" disabled={busy || !courseId} onClick={()=>void save()}>{t('Save Draft')}</button>
       </div>
-      {questions.map((question,index)=><article className="learning-question panel learning-panel" key={question.id}>
+      {questions.map((question,index)=><article className="learning-question panel learning-panel" data-question-kind={question.type} key={question.id}>
         <label className="learning-checkbox"><input type="checkbox" checked={selection.includes(question.id)} onChange={e=>
           setSelection(e.target.checked ? [...selection,question.id] : selection.filter(x=>x!==question.id))}/>{index+1}. {t(labels[question.type])} · {t('AI-generated')}</label>
         <h3>{question.text}</h3>{question.code && <QuestionCode code={question.code} language={question.language}/>}
-        {question.answers.length > 0 && <ul>{question.answers.map(a=><li key={a.id}>{a.text}{a.correct && ' ✓'}</li>)}</ul>}
-        {question.interaction && <pre className="learning-safe-json">{JSON.stringify(question.interaction,null,2)}</pre>}
+        {question.answers.length > 0 && <ul className="aurora2-options">{question.answers.map((a,i)=><li key={a.id} data-correct={a.correct}>
+          <span aria-hidden="true">{['◆','●','▲','■','⬟','✦'][i]}</span><strong>{a.text}</strong>{a.correct&&<small>{t('Correct')}</small>}
+        </li>)}</ul>}
+        {question.interaction && <InteractionSolution value={question.interaction} language={question.language}/>}
+        <div className="learning-filters">
+          <label>{t('Seconds')}<input type="number" min={3} max={300} value={question.seconds} disabled={busy} onChange={event=>{
+            const field=event.currentTarget
+            if(field.value!==''&&field.validity.valid)revise(question.id,{seconds:field.valueAsNumber})
+          }}/></label>
+          <label>{t('Points')}<input type="number" min={0} max={10000} value={question.points} disabled={busy} onChange={event=>{
+            const field=event.currentTarget
+            if(field.value!==''&&field.validity.valid)revise(question.id,{points:field.valueAsNumber})
+          }}/></label>
+        </div>
         {question.explanation && <p>{question.explanation}</p>}
         <div className="learning-filters">
           <button className="button secondary" onClick={()=>setEditing({id:question.id,json:JSON.stringify(question,null,2)})}>{t('Edit question')}</button>
@@ -156,6 +202,8 @@ function Generator() {
           <label>{t('Change question type')}<select value={question.type} disabled={busy || !consent} onChange={e=>void generate([question.id],e.target.value as Question['type'])}>
             {types.map(key=><option key={key} value={key}>{t(labels[key])}</option>)}
           </select></label>
+          <button className="button secondary" disabled={busy||index===0} onClick={()=>reorder(index,-1)}>{t('Move up')}</button>
+          <button className="button secondary" disabled={busy||index===questions.length-1} onClick={()=>reorder(index,1)}>{t('Move down')}</button>
           <button className="button secondary" onClick={()=>{setQuestions(questions.filter(q=>q.id!==question.id));setSelection(selection.filter(key=>key!==question.id))}}>{t('Remove')}</button>
         </div>
       </article>)}

@@ -162,7 +162,7 @@ export function interviewRouter(db:DB) {
     next()
   })
   router.get('/',async(_req,res)=>{
-    res.json({ provider:aiProvider(), careers:await careerOptions(db),sessions:await db.all<Omit<Interview,'feedback'>>(
+    res.json({ provider:aiProvider('interview'), careers:await careerOptions(db),sessions:await db.all<Omit<Interview,'feedback'>>(
       `SELECT id,career,level,kind,language,length,position,state,updated,provider FROM learning_interviews
       WHERE learner_id=? AND updated>? ORDER BY updated DESC,id LIMIT 30`,res.locals.learner,Date.now()-age)})
   })

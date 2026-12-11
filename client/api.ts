@@ -1,8 +1,8 @@
 import { getLanguage } from './i18n'
 
-export async function api<T>(path: string, method = 'GET', data?: unknown): Promise<T> {
+export async function api<T>(path: string, method = 'GET', data?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
-    method,
+    method,signal,
     headers: data === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: data === undefined ? undefined : JSON.stringify(data),
   })

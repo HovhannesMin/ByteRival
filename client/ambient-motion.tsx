@@ -17,11 +17,11 @@ export function useAmbientMotion(region: RefObject<HTMLElement | null>) {
     const node = region.current
     if (!node) return
     const query = matchMedia(reduceQuery)
-    const motion = () => setReduced(query.matches || document.documentElement.dataset.motion === 'reduced')
+    const motion = () => setReduced(query.matches || document.documentElement.dataset.motion === 'reduced' || document.documentElement.dataset.auroraMotion === 'reduced')
     motion()
     query.addEventListener('change', motion)
     const root = new MutationObserver(motion)
-    root.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] })
+    root.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion','data-aurora-motion'] })
 
     const visibility = () => setForeground(!document.hidden)
     document.addEventListener('visibilitychange', visibility)

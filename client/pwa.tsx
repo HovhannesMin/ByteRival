@@ -92,7 +92,11 @@ export function PwaTools() {
       {!inGame && !installed && pathname === '/' && <button className="secondary button" onClick={() => void install()}><Download size={16} />{text('Install ByteRival', 'Տեղադրել ByteRival-ը')}</button>}
     </aside>}
     {guide && <Modal title={text('Install ByteRival', 'Տեղադրել ByteRival-ը')} close={() => setGuide(false)}>
-      <ul>
+      <div className="pwa-install-intro"><img src="/brand/byterival-icon-192.png" width="64" height="64" alt=""/>
+        <div><strong>ByteRival</strong><p>{text('Open ByteRival directly from your Home Screen. Classroom games and AI need an internet connection.',
+          'Բացեք ByteRival-ը հիմնական էկրանից։ Դասարանային խաղերի և AI-ի համար անհրաժեշտ է ինտերնետ կապ։')}</p></div>
+      </div>
+      <ul className="pwa-install-platforms">
         <li>{text('iPhone or iPad · Safari → Share → Add to Home Screen.', 'iPhone կամ iPad · Safari → Share → Add to Home Screen։')}</li>
         <li>{text('Android · Chrome menu → Install app or Add to Home screen.', 'Android · Chrome → Install app կամ Add to Home screen։')}</li>
         <li>{text('Desktop · Use the install button in Chrome or Edge’s address bar.', 'Համակարգիչ · Օգտագործեք Chrome-ի կամ Edge-ի հասցեի տողի տեղադրման կոճակը։')}</li>

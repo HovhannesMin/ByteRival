@@ -7,6 +7,12 @@ ByteRival is a modular Node and Express application. Vite builds a split React c
 The ByteRival UI uses bundled brand vectors, themed role-based surfaces and a shared CSS palette. A small same-origin startup script applies the system or saved browser preference before rendering. The interface theme is independent of the six persisted room themes. Existing lecturer audio and motion preferences, room palettes, character mappings, QR paths and session identities remain compatible. The rebrand renames the existing production database and schema in place. Startup checks their identities and the existing migration history before applying updates. The fictional review launcher explicitly uses its own SQLite file.
 
 
+## Aurora 2.0 and the Multi-AI Engine
+
+The revised workspaces share an intersection- and visibility-aware motion preference. The quiz studio renders the same authoritative interaction types as the editor. CodeMirror is loaded only when a coding problem is opened, and no publishing, grading, or judging logic depends on rendering.
+
+Multi-AI validates configured routes, reserves request quotas before provider I/O, and keeps normalized attempt data separate from academic records. Local-only models handle private requests. Cloud requests use only explicitly approved text quiz routes with confirmed zero charges and no data collection. Classrooms do not share the inference queue. See the [Armenian Aurora guide](docs/AURORA_2_HY.md).
+
 ## Neural Digital Arena
 
 The single lazy join route accepts manual PINs, QR prefills and guest link redirects through the existing join API. Six visual cells share one native text input. The character picker reuses the canonical IDs and native dialog focus management. A successful join can show a brief arrival effect in the existing lobby while the normal Socket.IO handshake runs.

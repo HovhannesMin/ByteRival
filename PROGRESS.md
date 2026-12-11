@@ -1,6 +1,12 @@
 # ByteRival progress
 
-Updated 2026-12-10.
+Updated 2026-12-11.
+
+## Aurora 2.0
+
+- Added new interview, quiz studio, Code, analytics and Super Admin workspaces, motion-quality controls and an updated PWA install guide.
+- Implemented Free-Only AI routing, validated structured replies, private local-only processing, bounded fallback, request quotas and audited provider health. Verified 84 tests in each database mode and rehearsed migration 032 on 75 prior tables.
+- Review the [Armenian Aurora guide](docs/AURORA_2_HY.md). The branch is local and has not changed the live deployment.
 
 ## Intelligence & Learning Universe
 

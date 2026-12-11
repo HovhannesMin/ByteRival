@@ -75,10 +75,10 @@ export function nativeGenerated(value: unknown, input: Input) {
   })
 }
 
-export async function quizGeneration(db: DB, owner:string, input: Input) {
+export async function quizGeneration(db: DB, owner:string, input: Input, signal?:AbortSignal) {
   const source = educationalText([input.prompt,await materialText(input.file)].filter(Boolean).join('\n')).slice(0,12_000)
   return generateLearning(db,{
-    principal:'lecturer:'+owner,purpose:'quiz',
+    principal:'lecturer:'+owner,purpose:'quiz',signal,publicMaterial:!input.file&&!input.prompt.trim()&&!input.objectives.trim(),
     input:{topic:educationalText(input.topic),source,objectives:educationalText(input.objectives),language:input.language,
       types:Array.from({length:input.count},(_,index)=>input.kinds[index%input.kinds.length]),difficulty:input.difficulty,
       seconds:input.seconds,points:input.points,explanations:input.explanations},

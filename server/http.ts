@@ -426,7 +426,16 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     await requireLearning(db,'quizAi')
     const staff = await signedIn(db,req.headers.cookie)
     if (!staff) throw new Problem(401,'Sign in as a lecturer.')
-    res.json(await quizGeneration(db,staff.id,body(quizGenerationInput,req.body)))
+    const input=body(quizGenerationInput,req.body)
+    const controller=new AbortController()
+    const onClose=()=>controller.abort()
+    res.once('close',onClose)
+    try {
+      const output=await quizGeneration(db,staff.id,input,controller.signal)
+      if(!controller.signal.aborted)res.json(output)
+    } catch(error) {
+      if(!controller.signal.aborted)throw error
+    } finally { res.off('close',onClose) }
   })
   api.use('/learning/interviews', limit(65,60_000,'Too many requests.'), interviewRouter(db))
   api.use('/learning/code', limit(100,60_000,'Too many requests.'), studentCodeRouter(db))

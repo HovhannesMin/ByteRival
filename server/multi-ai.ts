@@ -1,0 +1,196 @@
+import { z } from 'zod'
+import { id, type DB } from './db'
+
+export const providers = ['ollama','openrouter'] as const
+export type Provider = typeof providers[number]
+export type AiPurpose = 'quiz' | 'interview'
+type Outcome = 'complete' | 'unavailable' | 'rate-limited' | 'quota-exhausted' | 'invalid' | 'restricted' | 'cancelled'
+type Target = {provider:Provider;model:string}
+type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;signal?:AbortSignal}
+type Reply = {value:unknown;inputTokens:number|null;outputTokens:number|null}
+const local = 'http://127.0.0.1:11434'
+const router = 'https://openrouter.ai/api/v1'
+const selectors = z.array(z.enum(providers)).max(providers.length).refine(values=>new Set(values).size===values.length)
+export const aiRoutingInput = z.strictObject({quiz:selectors,interview:selectors,concurrency:z.number().int().min(1).max(2)})
+export type AiRouting = z.infer<typeof aiRoutingInput>
+export async function aiRouting(db:DB):Promise<AiRouting> {
+  const row=await db.one<{value:string}>("SELECT value FROM learning_settings WHERE key='multi-ai'")
+  return row?aiRoutingInput.parse(JSON.parse(row.value)):{quiz:[...providers],interview:['ollama'],concurrency:2}
+}
+
+function allowList(value:string|undefined,pattern:RegExp) {
+  return [...new Set((value??'').split(',').map(item=>item.trim()).filter(item=>pattern.test(item)))].slice(0,5)
+}
+function localModels() {
+  if(process.env.NODE_ENV==='production'||process.env.BYTERIVAL_OLLAMA_LOCAL_ONLY!=='1')return []
+  return allowList(process.env.BYTERIVAL_OLLAMA_MODELS,/^(?!.*(?:cloud|https?))[a-z0-9][a-z0-9._/:-]{0,95}$/i)
+}
+function approvedHosts() {
+  return allowList(process.env.BYTERIVAL_OPENROUTER_ENDPOINTS,/^[a-z0-9-]+(?:\/[a-z0-9-]+)?$/i)
+}
+function cloudModels() {
+  if(!process.env.BYTERIVAL_OPENROUTER_KEY||process.env.BYTERIVAL_OPENROUTER_POLICY_APPROVED!=='1'||!approvedHosts().length)return []
+  return allowList(process.env.BYTERIVAL_OPENROUTER_MODELS,/^[a-z0-9-]+\/[a-z0-9.-]+:free$/i)
+}
+function targets(purpose:AiPurpose,order:Provider[],publicMaterial=false) {
+  return order.flatMap(provider=>(provider==='ollama'?localModels():purpose==='quiz'&&publicMaterial?cloudModels():[])
+    .map(model=>({provider,model})))
+}
+export function multiAiConfigured(purpose:AiPurpose='quiz') {
+  return targets(purpose,[...providers],true).length>0
+}
+
+export async function boundedJson(response:Response,max:number):Promise<unknown> {
+  const reader=response.body?.getReader()
+  if(!reader)throw new Error('Empty response')
+  let size=0
+  const fragments:Uint8Array[]=[]
+  try{
+    for(;;){
+      const {done,value}=await reader.read()
+      if(done)break
+      size+=value.byteLength
+      if(size>max)throw new Error('Response exceeds configured limit')
+      fragments.push(value)
+    }
+  }finally{
+    await reader.cancel().catch(()=>{})
+    reader.releaseLock()
+  }
+  return JSON.parse(Buffer.concat(fragments).toString('utf8')) as unknown
+}
+class ProviderFailure extends Error {
+  constructor(readonly outcome:Outcome,readonly retryMs=0){super(outcome)}
+}
+function retryDelay(value:string|null){
+  if(!value)return 30_000
+  const parsed=/^\d+$/.test(value)?Number(value)*1000:Date.parse(value)-Date.now()
+  return Number.isFinite(parsed)?Math.max(1_000,Math.min(parsed,86_400_000)):30_000
+}
+async function requestJson(url:string, options:RequestInit, limit:number) {
+  const response=await fetch(url,{...options,redirect:'error'})
+  if(response.ok)return boundedJson(response,limit)
+  await response.body?.cancel()
+  if(response.status===429)throw new ProviderFailure('rate-limited',retryDelay(response.headers.get('retry-after')))
+  if(response.status===402)throw new ProviderFailure('quota-exhausted',60*60_000)
+  if([400,401,403,404].includes(response.status))throw new ProviderFailure('restricted',15*60_000)
+  throw new ProviderFailure('unavailable',30_000)
+}
+const remoteModels = z.object({data:z.array(z.object({
+  id:z.string(),context_length:z.number().int().positive(),supported_parameters:z.array(z.string()),
+  pricing:z.record(z.string(),z.union([z.string(),z.number()])),
+}))})
+function zeroPrice(value:unknown) {
+  return value===0||typeof value==='string'&&/^0+(?:\.0+)?$/.test(value)
+}
+const cloudReply=z.object({
+  choices:z.array(z.object({message:z.object({content:z.string().max(56_000)}),finish_reason:z.literal('stop').optional()})).min(1),
+  usage:z.object({prompt_tokens:z.number().int().nonnegative(),completion_tokens:z.number().int().nonnegative(),cost:z.number().optional()}).optional(),
+})
+const ollamaReply=z.object({message:z.object({content:z.string().max(56_000)}),
+  done:z.literal(true),done_reason:z.literal('stop').optional(),prompt_eval_count:z.number().int().nonnegative().optional(),
+  eval_count:z.number().int().nonnegative().optional()})
+const ollamaTags=z.object({models:z.array(z.object({name:z.string(),digest:z.string(),
+  remote_model:z.string().optional(),remote_host:z.string().optional(),size:z.number().nonnegative()}))})
+
+async function call(target:Target,input:Input,signal:AbortSignal):Promise<Reply> {
+  const messages=[{role:'system',content:input.instructions},{role:'user',content:input.input}]
+  const {model}=target
+  const headers={'content-type':'application/json'}
+  const conservativeInputBytes=Buffer.byteLength(input.input)+Buffer.byteLength(input.instructions)
+  if(target.provider==='ollama'){
+    if(conservativeInputBytes+input.maxOutput>32_768)throw new ProviderFailure('restricted')
+    const tags=ollamaTags.parse(await requestJson(local+'/api/tags',{signal},128_000))
+    const modelName=model.includes(':')?model:model+':latest'
+    if(!tags.models.some(entry=>entry.name===modelName&&/^(?:sha256:)?[a-f0-9]{64}$/i.test(entry.digest)&&entry.size>0&&!entry.remote_model&&!entry.remote_host))
+      throw new ProviderFailure('restricted',60_000)
+    const context=Math.max(4096,2**Math.ceil(Math.log2(conservativeInputBytes+input.maxOutput)))
+    const result=ollamaReply.parse(await requestJson(local+'/api/chat',{method:'POST',signal,headers,
+      body:JSON.stringify({model,messages,stream:false,format:'json',options:{num_predict:input.maxOutput,num_ctx:context}})},160_000))
+    return {value:JSON.parse(result.message.content),inputTokens:result.prompt_eval_count??null,outputTokens:result.eval_count??null}
+  }
+  const catalog=remoteModels.parse(await requestJson(router+'/models?max_price=0&supported_parameters=response_format&zdr=true',
+    {signal,cache:'no-store'},768_000))
+  const item=catalog.data.find(row=>row.id===model)
+  if(!item||item.context_length<conservativeInputBytes+input.maxOutput||!item.supported_parameters.includes('response_format')||
+    !zeroPrice(item.pricing.prompt)||!zeroPrice(item.pricing.completion)||!zeroPrice(item.pricing.request)||
+    !Object.values(item.pricing).every(zeroPrice)) throw new ProviderFailure('restricted',60_000)
+  const result=cloudReply.parse(await requestJson(router+'/chat/completions',{method:'POST',signal,
+    headers:{...headers,authorization:'Bearer '+process.env.BYTERIVAL_OPENROUTER_KEY},
+    body:JSON.stringify({model,messages,max_tokens:input.maxOutput,stream:false,response_format:{type:'json_object'},
+      provider:{only:approvedHosts(),allow_fallbacks:false,data_collection:'deny',zdr:true,require_parameters:true,
+        max_price:{prompt:0,completion:0,request:0,image:0,audio:0}}})},160_000))
+  if(result.usage?.cost && !zeroPrice(result.usage.cost))throw new ProviderFailure('restricted',86_400_000)
+  return {value:JSON.parse(result.choices[0].message.content),inputTokens:result.usage?.prompt_tokens??null,outputTokens:result.usage?.completion_tokens??null}
+}
+
+const active=new Map<Provider,number>()
+const health=new Map<string,{until:number;failures:number}>()
+const attemptKey=(target:Target)=>target.provider+':'+target.model
+function available(target:Target){return (health.get(attemptKey(target))?.until??0)<=Date.now()}
+
+async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,now:number){
+  return db.transaction(async()=>{
+    if(target.provider==='openrouter'){
+      const day=now-now%86_400_000
+      const counts=await db.one<{daily:number;recent:number}>(`SELECT coalesce(sum(CASE WHEN created>=? THEN 1 ELSE 0 END),0) AS daily,
+        coalesce(sum(CASE WHEN created>? THEN 1 ELSE 0 END),0) AS recent
+        FROM learning_ai_attempts WHERE provider='openrouter' AND created>=?`,day,now-60_000,Math.min(day,now-60_000))
+      if((counts?.daily??0)>=50||(counts?.recent??0)>=20)return false
+    }
+    await db.run("INSERT INTO learning_ai_attempts (id,usage_id,provider,model,created,elapsed_ms,status) VALUES (?,?,?,?,?,0,'reserved')",
+      attempt,usage,target.provider,target.model,now)
+    return true
+  })
+}
+
+export async function dispatchLearning<T>(db:DB,usage:string,input:Input,settings:AiRouting,validate:(value:unknown)=>T){
+  const eligible=targets(input.purpose,settings[input.purpose],input.publicMaterial).filter(available)
+  const primary=eligible[0]
+  const backup=eligible.find(candidate=>candidate.provider!==primary?.provider)??eligible[1]
+  const candidates=primary?(backup?[primary,backup]:[primary]):[]
+  const total=AbortSignal.any([AbortSignal.timeout(24_000),...(input.signal?[input.signal]:[])])
+  for(const [index,target] of candidates.entries()){
+    if(total.aborted)break
+    const key=attemptKey(target)
+    const started=Date.now()
+    const attempt=id()
+    if(!await reserveAttempt(db,attempt,usage,target,started))continue
+    let outcome:Outcome='invalid'
+    active.set(target.provider,(active.get(target.provider)??0)+1)
+    try{
+      const reply=await call(target,input,AbortSignal.any([total,AbortSignal.timeout(index===0&&candidates.length>1?10_000:19_000)]))
+      const result=validate(reply.value)
+      if(total.aborted)throw new ProviderFailure('cancelled')
+      outcome='complete'
+      health.delete(key)
+      return {result,provider:target.provider,model:target.model,inputTokens:reply.inputTokens,outputTokens:reply.outputTokens}
+    }catch(error){
+      outcome=input.signal?.aborted?'cancelled':error instanceof ProviderFailure?error.outcome
+        :error instanceof SyntaxError||error instanceof z.ZodError?'invalid':'unavailable'
+      if(outcome!=='cancelled'){
+        const failures=(health.get(key)?.failures??0)+1
+        const delay=error instanceof ProviderFailure&&error.retryMs?error.retryMs:Math.min(120_000,2000*2**Math.min(6,failures))
+        health.set(key,{failures,until:Date.now()+delay})
+      }
+    }finally{
+      active.set(target.provider,(active.get(target.provider)??1)-1)
+      await db.run('UPDATE learning_ai_attempts SET elapsed_ms=?,status=?,cooldown_until=? WHERE id=?',
+        Date.now()-started,outcome,health.get(key)?.until??null,attempt).catch(()=>{})
+    }
+  }
+}
+
+export async function multiAiStatus(db:DB) {
+  const since=Date.now()-30*86_400_000
+  const attempts=await db.all<{provider:Provider;model:string;requests:number;successes:number;latency:number|null;last_success:number|null}>(`
+    SELECT provider,model,count(*) AS requests,sum(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS successes,
+    avg(elapsed_ms) AS latency,max(CASE WHEN status='complete' THEN created ELSE NULL END) AS last_success
+    FROM learning_ai_attempts WHERE created>? GROUP BY provider,model ORDER BY provider,model LIMIT 40`,since)
+  return providers.map(provider=>({provider,active:active.get(provider)??0,
+    models:(provider==='ollama'?localModels():cloudModels()).map(model=>({model,
+      cooldown:health.get(provider+':'+model)?.until??null,
+      usage:attempts.find(row=>row.provider===provider&&row.model===model)??null})),
+    history:attempts.filter(row=>row.provider===provider),
+  }))
+}

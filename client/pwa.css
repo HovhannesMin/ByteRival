@@ -3,3 +3,7 @@
 .pwa-tools > * { background: var(--panel); color: var(--ink); border: 1px solid var(--stroke); border-radius: var(--radius); }
 .pwa-tools > span { padding: .4rem .75rem; }
 @media (display-mode: standalone) { body { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); } }
+.pwa-install-intro { display:flex; align-items:center; gap:.9rem; background:var(--panel); border:1px solid var(--stroke); border-radius:.85rem; padding:.8rem; }
+.pwa-install-intro img { flex:none; border-radius:.85rem; }
+.pwa-install-intro p { margin:.25rem 0 0; color:var(--muted); }
+.pwa-install-platforms { display:grid; gap:.7rem; padding-inline-start:1.1rem; }

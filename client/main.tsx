@@ -1,3 +1,4 @@
+import { initializeAuroraMotion } from './aurora-motion-preference'
 import { useTranslation } from './i18n'
 import { lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -17,6 +18,8 @@ import { BrandLoading } from './brand'
 import { Empty } from './ui'
 import { LearningProvider } from './learning-context'
 import { PwaTools } from './pwa'
+
+initializeAuroraMotion()
 
 const Admin = lazy(() => import('./admin').then((m) => ({ default: m.Admin })))
 const Overview = lazy(() => import('./admin').then((m) => ({ default: m.Overview })))
@@ -185,4 +188,8 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<LearningProvider><App /></LearningProvider>)
+const container=document.getElementById('root')!
+const root=import.meta.hot?.data.root as ReturnType<typeof createRoot> | undefined
+const application=root??createRoot(container)
+if(import.meta.hot)import.meta.hot.data.root=application
+application.render(<LearningProvider><App /></LearningProvider>)

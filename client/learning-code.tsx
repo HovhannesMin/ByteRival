@@ -1,9 +1,10 @@
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { AuroraHero } from './aurora-experience'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Code2, Search } from 'lucide-react'
 import { api, date, percent } from './api'
 import { useResource } from './state'
-import { Alert, Empty, Header, QuestionCode } from './ui'
+import { Alert, Empty } from './ui'
 import { useTranslation } from './i18n'
 import { useLearningFlags } from './learning-context'
 import { judgeLanguages } from '../shared/learning-code'
@@ -20,6 +21,7 @@ type History = {records:Submission[]; stats:{language:string;difficulty:string;a
 type Assignment = {id:string;title:string;slug:string;deadline:number;name:string;completed:number}
 const catalog = '/learning/code'
 const root = '/student/code'
+const CodeEditor=lazy(()=>import('./learning-code-editor'))
 
 export function LearningCode() {
   const {t}=useTranslation()
@@ -43,8 +45,8 @@ function Library() {
   const stats=history.data?.stats
   const attempts=stats?.reduce((sum,row)=>sum+Number(row.attempts),0)??0
   const accepted=stats?.reduce((sum,row)=>sum+Number(row.accepted),0)??0
-  return <div className="learning-space">
-    <Header title="ByteRival Code" description={t('Practice C, C++ and Python with original programming problems.')}/>
+  return <div className="learning-space aurora2-workspace aurora2-code-workspace">
+    <AuroraHero scene="code" title="ByteRival Code" description={t('Practice C, C++ and Python with original programming problems.')}/>
     <Alert>{t(data.error || history.error || '')}</Alert>
     {data.data && !data.data.judge && <p className="learning-notice" role="status">{t('Isolated code execution is disabled. You can still read problems and write solutions.')}</p>}
     <form className="panel learning-panel" onSubmit={e=>{e.preventDefault();setPage(1);setSearch(value)}}>
@@ -59,7 +61,7 @@ function Library() {
         <button className="button secondary"><Search size={16}/>{t('Search')}</button>
       </div>
     </form>
-    <div className="learning-columns">
+    <div className="aurora2-problem-list">
       {(data.data?.rows??[]).map(problem=><Link className="panel learning-panel learning-problem" key={problem.id} to={root+'/'+problem.slug}>
         <Code2 size={22}/><h2>{problem.title}</h2><p>{t(problem.difficulty)} · {problem.topics.join(' · ')}</p>
       </Link>)}
@@ -94,8 +96,8 @@ function ProblemPage({slug}:{slug:string}) {
   const [query]=useSearchParams()
   const assignment=query.get('assignment')
   if(!data.data)return <Alert>{t(data.error||setup.error||'')}</Alert>
-  return <div className="learning-space"><Link to={root}>{t('ByteRival Code')}</Link>
-    <Header title={data.data.title} description={t(data.data.difficulty)+' · '+data.data.topics.join(' · ')}/>
+  return <div className="learning-space aurora2-workspace aurora2-code-workspace"><Link to={root}>{t('ByteRival Code')}</Link>
+    <AuroraHero scene="code" title={data.data.title} description={t(data.data.difficulty)+' · '+data.data.topics.join(' · ')}/>
     <ExerciseBody key={data.data.id+':'+(assignment??'')} exercise={data.data} judge={setup.data?.judge===true} assignment={assignment}/>
   </div>
 }
@@ -111,7 +113,8 @@ function ExerciseBody({exercise,judge,assignment}:{exercise:Exercise;judge:boole
   const [pending,setPending]=useState('')
   const history=useResource<History>(catalog+'/submissions?problem='+exercise.id,revision)
   const source=drafts[language]??exercise.starter[language]??''
-  const stillQueued=Boolean(pending && !history.data?.records.some(row=>row.id===pending && !['Queued','Running'].includes(row.status)))
+  const submission=history.data?.records.find(row=>row.id===pending)
+  const stillQueued=Boolean(pending && (!submission||['Queued','Running'].includes(submission.status)))
   useEffect(()=>{
     if(!stillQueued)return
     const timer=window.setInterval(()=>setRevision(n=>n+1),2400)
@@ -119,14 +122,6 @@ function ExerciseBody({exercise,judge,assignment}:{exercise:Exercise;judge:boole
     return()=>{clearInterval(timer);clearTimeout(end)}
   },[stillQueued])
   function edit(value:string){setDrafts(previous=>({...previous,[language]:value}))}
-  function indent(event:KeyboardEvent<HTMLTextAreaElement>){
-    if(event.code!=='KeyI'||!event.altKey)return
-    event.preventDefault()
-    const {selectionStart,selectionEnd}=event.currentTarget
-    edit(source.slice(0,selectionStart)+'    '+source.slice(selectionEnd))
-    const field=event.currentTarget
-    requestAnimationFrame(()=>field.setSelectionRange(selectionStart+4,selectionStart+4))
-  }
   async function send(mode:'run'|'submit'){
     setBusy(true);setError('')
     try{
@@ -135,7 +130,7 @@ function ExerciseBody({exercise,judge,assignment}:{exercise:Exercise;judge:boole
     }catch(error){setError((error as Error).message)}
     finally{setBusy(false)}
   }
-  return <div className="learning-columns">
+  return <div className="learning-columns aurora2-editor-grid">
     <section className="panel learning-panel"><h2>{t('Problem description')}</h2><p>{exercise.description}</p>
       <h3>{t('Input')}</h3><p>{exercise.inputFormat}</p><h3>{t('Output')}</h3><p>{exercise.outputFormat}</p>
       <h3>{t('Constraints')}</h3><p>{exercise.constraints}</p>
@@ -145,13 +140,14 @@ function ExerciseBody({exercise,judge,assignment}:{exercise:Exercise;judge:boole
     <section className="panel learning-panel">
       <label>{t('Programming language')}<select value={language} onChange={e=>setLanguage(e.target.value as Language)}>
         {available.map(name=><option key={name}>{name}</option>)}</select></label>
-      <label>{t('Code editor')}<textarea rows={12} className="learning-editor" maxLength={16_000} spellCheck={false} value={source}
-        onChange={e=>edit(e.target.value)} onKeyDown={indent}/></label>
-      <p className="muted">{t('Alt+I indents in the editor. Tab moves to the next control.')}</p>
-      <details><summary>{t('Highlighted code')}</summary><QuestionCode code={source} language={language}/></details>
+      <Suspense fallback={<div className="aurora2-editor" role="status">{t('Loading…')}</div>}>
+        <CodeEditor source={source} language={language} onChange={edit}/>
+      </Suspense>
       <label>{t('Custom input')}<textarea rows={3} maxLength={4096} value={input} onChange={e=>setInput(e.target.value)}/></label>
       {assignment!==null && <p className="learning-notice">{t('Your lecturer can review solutions submitted from this assignment. Runs stay private.')}</p>}
-      {!judge && <p role="status">{t('Isolated code execution is disabled.')}</p>}
+      <div className="aurora2-execution" role="status">
+        <strong>{t('Execution status')}</strong><span>{t(judge?(submission?.status??(pending?'Queued':'Ready')):'Isolated code execution is disabled.')}</span>
+      </div>
       <Alert>{t(error || history.error || '')}</Alert>
       <div className="learning-filters"><button className="button secondary" disabled={!judge||busy||stillQueued||!source.trim()} onClick={()=>void send('run')}>{t('Run Code')}</button>
         <button className="button primary" disabled={!judge||busy||stillQueued||!source.trim()} onClick={()=>void send('submit')}>{t(assignment===null?'Submit Solution':'Submit to assignment')}</button>
