@@ -3,7 +3,6 @@
 .workspace-top-shell .topbar .brand { flex: 0 0 auto; margin: 0 .45rem; }
 .workspace-top-shell .topbar .brand-lockup { width: 7.8rem; }
 .workspace-top-shell .skip-link:not(:focus-visible), .universe .skip-link:not(:focus-visible) { clip-path: inset(50%); }
-.universe-nav-toggle { display: none; }
 .workspace-top-shell .workspace-main { animation: universe-enter 240ms ease-out both; }
 .grouped-nav { position: relative; }
 .grouped-nav-panel {
@@ -47,9 +46,6 @@
 .universe-tools, .universe-avatar { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
 .universe-tools > svg, .universe-avatar > svg { flex: 0 0 auto; }
 .universe-tools h2 { margin: 0; }
-.universe-tabs { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; padding: .35rem; background: var(--panel); border: 1px solid var(--stroke); border-radius: 1rem; margin-bottom: 1rem; }
-.universe-tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: .45rem .7rem; border-radius: .7rem; text-decoration: none; color: var(--text); }
-.universe-tabs a[aria-current], .universe-tabs a:hover { background: var(--purple-soft); color: var(--purple-strong); }
 .universe-stack { display: grid; gap: 1rem; min-width: 0; animation: universe-enter 240ms ease-out both; }
 .universe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .85rem; }
 .universe-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
@@ -119,9 +115,6 @@
 @keyframes universe-aurora { from { transform: translate3d(-4%, -1%, 0) rotate(-8deg); } to { transform: translate3d(5%, 3%, 0) rotate(12deg); } }
 @keyframes universe-node { from { transform: scale(.7); } to { transform: scale(1); } }
 @media (max-width: 670px) {
-  .universe-navigation { margin-bottom: .85rem; }
-  .universe-nav-toggle { display: inline-flex; margin-bottom: .45rem; }
-  .universe-tabs:not(.expanded) { display: none; }
   .universe-entry, .universe-answers { grid-template-columns: minmax(0, 1fr); }
   .universe-entry .universe-hero { min-height: 13rem; }
   .universe-hero .aurora-artwork { opacity: .29; }

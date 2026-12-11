@@ -8,6 +8,11 @@ Updated 2026-12-11.
 - Implemented Free-Only AI routing, validated structured replies, private local-only processing, bounded fallback, request quotas and audited provider health. Verified 84 tests in each database mode and rehearsed migration 032 on 75 prior tables.
 - Review the [Armenian Aurora guide](docs/AURORA_2_HY.md). The branch is local and has not changed the live deployment.
 
+## Student Portal navigation
+
+- Grouped the existing student destinations into Learn, Live quizzes and Progress. Kept Overview and Settings in the navigation header and added a compact mobile disclosure with the current page.
+- Verified Light and Dark themes, Armenian and English labels, optional module visibility, keyboard focus, and 320–1920 px boundaries. The existing mobile student classroom scenario, 87 automated tests, lint and the production build passed.
+
 ## Free AI follow-up
 
 - Verified Ollama and llama.cpp with real loopback inference, configured zero cloud billing, and verified failover. Cloud credentials have not been created. OpenRouter lacks explicit per-request price evidence for the checked catalog models.

@@ -1,7 +1,7 @@
 import { BoardMetricControl, BoardValue, RankingModeBadge } from './ranking'
 import type { LeaderboardMetric } from '../shared/ranking'
 import { createContext, useContext, useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BookOpen, BrainCircuit, Eye, EyeOff, GraduationCap, Layers, LogOut, Presentation, Radio, Trophy, Zap } from 'lucide-react'
 import { type PracticeQuiz, type PracticeMode, type StudentBoard, type StudentHome, type StudentIdentity, lightningTimes, practiceModes } from '../shared/practice'
 import { demoStudent } from '../shared/student-preview'
@@ -28,10 +28,9 @@ const modeDescriptions: Record<PracticeMode, string> = {
 }
 const modeIcons = { classic: BookOpen, lightning: Zap, level: Layers, neural: BrainCircuit }
 
-import { useLearningFlags } from './learning-context'
+import { StudentNavigation } from './student-navigation'
 
 export function StudentShell() {
-  const learning = useLearningFlags()
   const { t } = useTranslation()
   const auth = useResource<{ user: StudentIdentity | null; preview?: boolean; independent?: boolean }>('/student/auth')
   const location = useLocation()
@@ -43,7 +42,6 @@ export function StudentShell() {
   const [activationSent, setActivationSent] = useState(false)
   const [resent, setResent] = useState(false)
   const user = auth.data?.user
-  const [navOpen, setNavOpen] = useState(false)
   const activating = location.pathname === '/student/activate'
   const registering = location.pathname === '/student/register'
   const pendingPin = new URLSearchParams(location.search).get('livePin')
@@ -171,22 +169,7 @@ export function StudentShell() {
         </div>
       </section>
     </main> : <main id="student-main" className="universe-content">
-      {!location.pathname.startsWith('/student/room/') && <div className="universe-navigation" onKeyDown={(event) => {
-        if (event.key === 'Escape' && navOpen) { setNavOpen(false); event.currentTarget.querySelector('button')?.focus() }
-      }}>
-        <button type="button" className="button secondary universe-nav-toggle" onClick={() => setNavOpen(!navOpen)}
-          aria-expanded={navOpen} aria-controls="student-navigation">{t('Student navigation')}</button>
-        <nav id="student-navigation" className={'universe-tabs' + (navOpen ? ' expanded' : '')} aria-label={t('Student navigation')}>
-        {[
-          ['Overview', '/student'], ['Quiz Library', '/student/library'], ['Practice Arena', '/student/practice'],
-          ['Join a Group', '/student/enrollment'], ['Host a Live Quiz', '/student/live'],
-          ['Join private room', '/student/join'], ['Join live class', '/join'], ['Monthly Leaderboard', '/student/leaderboard'],
-          ['My Results', '/student/results'], ...(learning.analytics ? [['Learning Analytics', '/student/analytics']] : []),
-          ...(learning.interview ? [['AI Interview','/student/interview']] : []),
-          ...(learning.code ? [['ByteRival Code','/student/code']] : []), ['Settings', '/student/settings'],
-        ].map(([label, path]) => <NavLink key={path} to={path} end onClick={() => setNavOpen(false)}>{t(label)}</NavLink>)}
-        </nav>
-      </div>}
+      {!location.pathname.startsWith('/student/room/') && <StudentNavigation />}
       <Alert>{error}</Alert>
       <StudentContext.Provider value={user}><div className="aurora-page-enter" key={location.pathname}><Outlet context={auth.refresh} /></div></StudentContext.Provider>
     </main>}
