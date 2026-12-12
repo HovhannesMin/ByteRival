@@ -49,7 +49,7 @@ export function armenianPythonQuestion(kind:Question['type'], variant:number, in
       const output=pythonList(squares)
       return {text:'Ի՞նչ է արտածում հետևյալ Python կոդը։',code:'print([value ** 2 for value in '+source+'])',language:'Python',
         choices:[String(squares.reduce((sum,value)=>sum+value,0)),source,output,String(squares[2])],correct:[2],
-        explanation:'Կոդը հաշվում է յուրաքանչյուր տարրի քառակուսին ու արտածում '+output+' ցուցակը։ Գումար չի հաշվում։'}
+        explanation:'Կոդը հաշվում է յուրաքանչյուր տարրի քառակուսին ու արտածում '+output+' ցուցակը։ Արտածվող արժեքը ցուցակ է։'}
     }
     case 'poll': {
       const topics=['Ցուցակներ','Ցիկլեր','Ֆունկցիաներ','Բառարաններ','Տողեր','Սխալների մշակում']
@@ -64,7 +64,7 @@ export function armenianPythonQuestion(kind:Question['type'], variant:number, in
     }
     case 'typed': {
       const [name,definition]=functions[variant]
-      return {text:'Python-ի ո՞ր ներկառուցված ֆունկցիան է '+definition+'։ Գրեք միայն անունը՝ առանց փակագծերի։',
+      return {text:'Python-ի ո՞ր ներկառուցված ֆունկցիան '+definition+'։ Գրեք միայն անունը՝ առանց փակագծերի։',
         accepted:[name],explanation:'`'+name+'` ֆունկցիան '+definition+'։'}
     }
     case 'match': {

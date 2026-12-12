@@ -244,8 +244,9 @@ it('uses the cloud plan to build eight Armenian Python questions from the same f
     expect(code.code).toBe('print([value ** 2 for value in [14, 15, 16]])')
     expect(code.answers.find(answer=>answer.correct)?.text).toBe('[196, 225, 256]')
     expect(code.explanation).toContain('[196, 225, 256]')
-    expect(code.explanation).toContain('Գումար չի հաշվում։')
+    expect(code.explanation).toContain('Արտածվող արժեքը ցուցակ է։')
     expect(quiz.result[4].answers.every(answer=>!answer.correct)).toBe(true)
+    expect(quiz.result[6].text).toContain('ֆունկցիան վերադարձնում է')
     expect(quiz.result[6].interaction).toMatchObject({kind:'typed',accepted:['len']})
     expect(fetch).toHaveBeenCalledTimes(1)
   }finally{await db.close()}
