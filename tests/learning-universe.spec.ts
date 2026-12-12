@@ -149,7 +149,7 @@ test('Cloudflare-only studio sends the chosen public topic and saves a private d
     await expect(page.getByText('Prompt or learning material')).toHaveCount(0)
     await expect(page.locator('input[type="file"]')).toHaveCount(0)
     const preview=page.waitForRequest(req=>req.method()==='POST'&&req.url().endsWith('/api/learning/student/quiz-ai'))
-    await page.getByRole('checkbox',{name:/I allow Cloudflare Workers AI to use the public topic/}).check()
+    await page.getByRole('checkbox',{name:/I allow Groq or Cloudflare Workers AI to use the public topic/}).check()
     await page.getByRole('button',{name:'Generate draft'}).click()
     const sent=(await preview).postDataJSON() as Record<string,unknown>
     expect(sent.topic).toBe('Python programming')
@@ -338,6 +338,19 @@ test('Ask AI protects owners, persists public turns, and recovers from duplicate
     await panel.getByRole('button',{name:'History',exact:true}).click()
     await panel.getByRole('button',{name:'Understand Python lists',exact:true}).click()
     await expect(panel.getByText(transcript.turns[1].response)).toBeVisible()
+    const freeform={mode:'public',text:'Explain binary search using a tiny sorted list.',language:'en',
+      processing:'external-education-v1',submission:randomUUID(),consent:true}
+    expect((await owner.request.post(chat+'/turns',{headers:origin,data:{...freeform,consent:false}})).status()).toBe(400)
+    expect((await owner.request.post(chat+'/turns',{headers:origin,data:{...freeform,processing:undefined}})).status()).toBe(400)
+    expect((await other.request.post(chat+'/turns',{headers:origin,data:freeform})).status()).toBe(404)
+    await panel.getByRole('textbox',{name:'Write a question or follow up'}).fill(freeform.text)
+    await expect(panel.getByRole('button',{name:'Send question'})).toBeDisabled()
+    await panel.getByRole('checkbox',{name:/I allow Groq or Cloudflare/}).check()
+    await panel.getByRole('button',{name:'Send question'}).click()
+    await expect(panel.getByText(freeform.text,{exact:true})).toBeVisible()
+    const saved=await (await owner.request.get(chat)).json()
+    expect(saved.turns).toHaveLength(3)
+    expect(saved.turns.at(-1)).toMatchObject({prompt:freeform.text,response:'This is an educational practice explanation.'})
     expect((await other.request.delete(chat,{headers:origin})).status()).toBe(404)
     expect((await owner.request.delete(chat,{headers:origin})).status()).toBe(204)
     const studentChat=await other.request.post(endpoint+'/chats',{headers:origin,data:{title:'Guard check',mode:'public'}})
@@ -350,6 +363,7 @@ test('Ask AI protects owners, persists public turns, and recovers from duplicate
     expect(joined.status()).toBe(200)
     expect((await (await other.request.get(endpoint)).json()).access.restricted).toBe(true)
     const during=endpoint+'/chats/'+(await studentChat.json()).id+'/turns'
+    expect((await other.request.post(during,{headers:origin,data:freeform})).status()).toBe(403)
     expect((await other.request.post(during,{headers:origin,data:{...data,submission:randomUUID()}})).status()).toBe(403)
   }finally{await owner.close();await other.close();await teacher.close()}
 })

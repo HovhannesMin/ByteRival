@@ -322,6 +322,8 @@ it('falls back from rate-limited Cloudflare to an eligible Groq model while keep
   vi.stubEnv('BYTERIVAL_GROQ_MODELS','openai/gpt-oss-20b')
   const db=await openDatabase(':memory:')
   try{
+    await db.run("INSERT INTO learning_settings VALUES ('multi-ai',?)",JSON.stringify({
+      strategy:'manual',quiz:['cloudflare','groq'],ask:['cloudflare','groq'],interview:[],concurrency:2}))
     const fetch=vi.fn(async (url:string)=>{
       if(url.includes('api.cloudflare.com'))return new Response('',{status:429,headers:{'Retry-After':'1'}})
       if(url.endsWith('/models'))return Response.json({data:[{id:'openai/gpt-oss-20b',active:true,context_window:131072}]})

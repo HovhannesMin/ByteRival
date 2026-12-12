@@ -1,4 +1,4 @@
-import { aiProvider, generateLearning } from './learning-ai'
+import { aiProvider, generateLearning, requireArmenian } from './learning-ai'
 import { providers } from './multi-ai'
 import { changeLearningSettings, learningControl, learningControlInput } from './learning-control'
 import { codingProblemInput, publishCodingProblem, storeCodingProblem } from './learning-code'
@@ -173,16 +173,44 @@ export function controlRouter(db:DB,deps:ControlDeps) {
     await withControlChange(db,res.locals.control,'learning-settings',undefined,input.reason,()=>changeLearningSettings(db,input))
     res.sendStatus(204)
   })
-  router.post('/learning/providers/test',changes,async(req,res)=>{
-    const input=body(z.strictObject({provider:z.enum(providers),reason:z.string().trim().min(5).max(240),confirm:z.literal(true)}),req.body)
+  router.post('/learning/providers/test',changes,limit(6,60_000,'Too many connection tests.'),async(req,res)=>{
+    const input=body(z.strictObject({provider:z.enum(providers),test:z.enum(['connection','hy','en','coding','interview','stream','json','fallback']).default('connection'),reason:z.string().trim().min(5).max(240),confirm:z.literal(true)}),req.body)
     await withControlChange(db,res.locals.control,'learning-provider-test',input.provider,input.reason,async()=>{})
     if(aiProvider('quiz',true,undefined,true)!=='multi')throw new Problem(503,'Real AI has not been configured.')
-    const probe=z.object({ok:z.literal(true)})
-    const result=await generateLearning(db,{principal:'super-admin-probe',purpose:'quiz',providerOnly:input.provider,
-      publicMaterial:true,catalogMaterial:true,instructions:'Return only a JSON object with ok set to true.',input:{fixture:'ByteRival public connectivity check'},
-      maxOutput:96,schema:z.toJSONSchema(probe),mock:()=>({ok:true})},value=>probe.parse(value))
-    if(result.provider!==input.provider)throw new Problem(503,'Real AI has not been configured.')
-    res.json({provider:result.provider,completed:true})
+    const probes={
+      connection:'Return the single word ready.',
+      json:'Return an object with exactly one string field named answer containing the word ready.',
+      fallback:'Return the single word ready.',
+      hy:'Բացատրեք հայերենով, թե ինչ է զույգ թիվը և բերեք երկու օրինակ։',
+      en:'Explain in English what an even number is, with two examples.',
+      coding:'What is the exact integer value of sum(range(2,7,2)) in Python? Give only the number.',
+      interview:'Ask a short interview follow-up question about a queue after a learner mentioned FIFO. Use the word queue.',
+      stream:'Explain a queue to a beginner in three short paragraphs. Use the word queue.',
+    }
+    const fallback=input.test==='fallback'
+    const streaming=input.test==='stream'
+    if(streaming&&input.provider!=='groq')throw new Problem(400,'Streaming test unavailable.')
+    const probe=z.strictObject({answer:z.string().trim().min(1).max(2000)})
+    const start=Date.now()
+    let updates=0
+    const result=await generateLearning(db,{principal:'super-admin-probe',
+      purpose:streaming?'ask':input.test==='interview'?'interview':'quiz',providerOnly:fallback?undefined:input.provider,
+      fallbackFrom:fallback?input.provider:undefined,
+      publicMaterial:true,catalogMaterial:true,externalEducation:streaming||input.test==='interview',
+      instructions:'Return JSON {answer:string}. Follow the educational task exactly.',input:{question:probes[input.test]},
+      preview:streaming?async text=>{if(text)updates++}:undefined,includeModel:true,
+      maxOutput:1200,schema:z.toJSONSchema(probe),cloudflareSchema:z.toJSONSchema(probe),mock:()=>{throw new Problem(503,'Real AI has not been configured.')}
+    },value=>{
+      const {answer}=probe.parse(value)
+      if(input.test==='hy')requireArmenian(answer,'hy')
+      if(['connection','json','fallback'].includes(input.test)&&!/^ready[.!]?$/i.test(answer)||
+        input.test==='en'&&!/even/i.test(answer)||input.test==='coding'&&answer!=='12'||
+        input.test==='interview'&&(!answer.includes('?')||!(/queue/i.test(answer)))||
+        streaming&&(!updates||!(/queue/i.test(answer))))throw new Problem(422,'Quality check failed.')
+      return true
+    })
+    if((result.provider===input.provider)===fallback)throw new Problem(503,'Real AI has not been configured.')
+    res.json({provider:result.provider,model:result.model,completed:true,elapsed:Date.now()-start,updates})
   })
   router.get('/learning/problems/:id', async (req,res)=>{
     const row=required(await db.one<{id:string;slug:string;title:string;difficulty:string;status:string;public_spec:string;private_spec:string}>(

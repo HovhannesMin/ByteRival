@@ -1,6 +1,13 @@
 # ByteRival progress
 
-Updated 2026-12-12.
+Updated 2026-12-13.
+
+## AI Engine 2.0
+
+- Added consented English and Armenian free text and follow-ups, ownership checks, bounded context, live Groq answer streaming, safe Markdown and cancellation. Kept private inference separate and disabled it on the public service.
+- Enabled opt-in processing paths for educational interviews, teacher and personal quiz drafts, and anonymized practice guidance. Existing global flags and routing remain under the MFA-protected Control Center. No new migrations.
+- Added measured model comparisons, task-aware routing, diagnostics, limited fallback and a regression suite. Additional cloud integrations and code execution remain gated. Two independent cloud providers were verified with three models. The student work remains separate from official scores.
+- See the [Armenian verification report](docs/AI_ENGINE_2_HY.md) for actual limits, test data, decisions and rollback instructions.
 
 ## Ask AI and a second free provider
 

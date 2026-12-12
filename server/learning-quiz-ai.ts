@@ -10,7 +10,7 @@ import { armenianPythonQuestion } from './learning-python-quiz-hy'
 const kinds = z.array(z.enum(types)).min(1).max(12)
 export const quizGenerationInput = z.strictObject({
   topic: z.string().trim().min(2).max(300), prompt:z.string().max(12_000).default(''),
-  objectives:z.string().max(1000).default(''), file:materialFile.optional(), consent:z.literal(true),
+  objectives:z.string().max(1000).default(''), file:materialFile.optional(), processing:z.literal('external-education-v1').optional(), consent:z.literal(true),
   language:z.enum(['en','hy']), difficulty:z.enum([...difficulties,'mixed']), kinds,
   count:z.number().int().min(1).max(12), seconds:z.number().int().min(3).max(300),
   points:z.number().int().min(0).max(10000), explanations:z.boolean(),
@@ -98,6 +98,8 @@ export function wireToNative(value:unknown,input:Input){
   const wire=quizWire.parse(value)
   const topics=input.topic.split(',')
   if(wire.questions.length!==input.count)throw new Problem(422,'AI returned an incomplete draft.')
+  const signatures=wire.questions.map(row=>[row.text,row.code??''].join(' ').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))
+  if(new Set(signatures).size!==signatures.length)throw new Problem(422,'AI returned duplicate questions.')
   const questions=wire.questions.map((row,index)=>{
     const type=input.kinds[index%input.kinds.length]
     const base={id:id(),text:row.text,type,seconds:input.seconds,points:input.points,mode:'accuracy',shuffle:true,
@@ -109,15 +111,23 @@ export function wireToNative(value:unknown,input:Input){
     }
     if(type==='typed')return {...base,interaction:{kind:'typed',accepted:row.accepted,caseSensitive:false,collapseSpaces:true}}
     if(type==='puzzle'){
-      const items=(row.ordered??[]).map(textItem)
+      const ordered=row.ordered??[]
+      if(new Set(ordered.map(line=>line.normalize('NFKC').trim())).size!==ordered.length)
+        throw new Problem(422,'AI returned indistinguishable puzzle steps.')
+      const items=ordered.map(textItem)
       return {...base,interaction:{kind:'puzzle',items,sequences:[items.map(item=>item.id)]}}
     }
     if(type==='match'){
       const pairs=row.pairs??[]
+      for(const side of ['left','right'] as const){
+        const unique=new Set(pairs.map(pair=>pair[side].normalize('NFKC').trim().toLowerCase()))
+        if(unique.size!==pairs.length)throw new Problem(422,'AI returned ambiguous matching pairs.')
+      }
       const left=pairs.map(pair=>textItem(pair.left)),right=pairs.map(pair=>textItem(pair.right))
       return {...base,interaction:{kind:'match',left,right,pairs:left.map((item,i)=>[item.id,right[i].id])}}
     }
     const choices=row.choices??[]
+    if(new Set(choices.map(item=>item.trim().toLowerCase())).size!==choices.length)throw new Problem(422,'AI returned duplicate choices.')
     if(type!=='poll'&&(!row.correct?.length||new Set(row.correct).size!==row.correct.length||row.correct.some(i=>i>=choices.length)))
       throw new Problem(422,'AI produced an invalid answer key.')
     return {...base,code:type==='code'?row.code??'':'',language:type==='code'?row.language:undefined,
@@ -156,7 +166,8 @@ export async function quizGeneration(db: DB, owner:string, input: Input, signal?
   const topicOnly = !input.file && !input.prompt.trim() && !input.objectives.trim()
   const catalogTopic = topicOnly ? catalogQuizTopic(input.topic) : undefined
   const principal=role+':'+owner
-  const publicMaterial=role==='lecturer'&&topicOnly
+  const external=Boolean(input.processing)
+  const publicMaterial=role==='lecturer'&&topicOnly&&!external
   const requested=Array.from({length:input.count},(_,index)=>input.kinds[index%input.kinds.length])
   if(input.language==='hy'&&catalogTopic==='Python programming'){
     const routing=await aiRouting(db)
@@ -180,15 +191,15 @@ export async function quizGeneration(db: DB, owner:string, input: Input, signal?
   const source = educationalText([input.prompt,await materialText(input.file)].filter(Boolean).join('\n')).slice(0,12_000)
   const schema = providerQuizSchema(input)
   const generated=await generateLearning(db,{
-    principal,purpose:'quiz',signal,publicMaterial,catalogMaterial:catalogTopic!==undefined,
+    principal,purpose:'quiz',signal,publicMaterial,catalogMaterial:catalogTopic!==undefined,externalEducation:external,
     input:{topic:catalogTopic ?? educationalText(input.topic),source,objectives:educationalText(input.objectives),language:input.language,
       types:requested,
       difficulty:input.difficulty,difficultyByQuestion:input.difficulty==='mixed'
         ? Array.from({length:input.count},(_,index)=>questionDifficulty(input,index)) : undefined,
       seconds:input.seconds,points:input.points,explanations:input.explanations},
     schema:z.toJSONSchema(schema,{target:'draft-7'}),
-    cloudflareSchema:catalogTopic ? z.toJSONSchema(schema,{target:'draft-2020-12'}) : undefined,
-    groqQuizSchema:catalogTopic ? z.toJSONSchema(providerQuizSchema(input,true),{target:'draft-2020-12'}) : undefined,
+    cloudflareSchema:catalogTopic||external ? z.toJSONSchema(schema,{target:'draft-2020-12'}) : undefined,
+    groqQuizSchema:catalogTopic||external ? z.toJSONSchema(providerQuizSchema(input,true),{target:'draft-2020-12'}) : undefined,
     cloudflareQuizMode:input.count>3?(input.language==='hy'?'large-armenian':'large'):undefined,
     instructions:`Write a quiz in the requested language. If hy, write the question and explanation in natural Armenian (հայերեն).
     Return ONLY JSON {questions:[...]}. Produce exactly one question for each requested type, in order. Every item has text.
@@ -205,12 +216,12 @@ export async function quizGeneration(db: DB, owner:string, input: Input, signal?
     return {questions:wireToNative(wire,input),wire}
   })
   const {questions,wire}=generated.result
-  if(!['cloudflare','groq','openrouter'].includes(generated.provider)||!catalogTopic||!input.explanations||!wire)
+  if(!['cloudflare','groq','openrouter'].includes(generated.provider)||(!catalogTopic&&!external)||!input.explanations||!wire)
     return {result:questions,provider:generated.provider}
 
   const reviewSchema=z.strictObject({supported:z.array(z.boolean()).length(questions.length)})
   const reviewed=await generateLearning(db,{
-    principal,purpose:'quiz',signal,publicMaterial,catalogMaterial:true,cloudflareQuizMode:'review',maxOutput:400,
+    principal,purpose:'quiz',signal,publicMaterial,catalogMaterial:Boolean(catalogTopic),externalEducation:external,cloudflareQuizMode:'review',maxOutput:400,
     schema:z.toJSONSchema(reviewSchema,{target:'draft-7'}),
     cloudflareSchema:z.toJSONSchema(reviewSchema,{target:'draft-2020-12'}),
     instructions:`Independently audit the answer key and explanation for each generated draft item.

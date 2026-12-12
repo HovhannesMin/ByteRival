@@ -3,7 +3,7 @@ import type { DB } from './db'
 
 export const askSettingsInput=z.strictObject({
   enabled:z.boolean(),students:z.boolean(),independent:z.boolean(),lecturers:z.boolean(),admin:z.boolean(),
-  dailyUser:z.number().int().min(1).max(20),dailyTotal:z.number().int().min(1).max(100),
+  dailyUser:z.number().int().min(1).max(50),dailyTotal:z.number().int().min(1).max(1000),
   retentionDays:z.number().int().min(1).max(90),
 })
 export async function askSettings(db:DB) {

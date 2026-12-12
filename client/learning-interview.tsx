@@ -28,6 +28,10 @@ function Workspace() {
   const [busy,setBusy]=useState(false)
   const [deleting,setDeleting]=useState(false)
   const [consent,setConsent]=useState(false)
+  const external=listing.data?.provider==='multi'
+  const disclosure=language==='hy'
+    ? 'Համաձայն եմ այս փորձնական հարցազրույցի հարցերն ու պատասխանները փոխանցել Groq-ին կամ Cloudflare-ին։ Անձնական կամ գաղտնի տվյալներ չեմ ներառում։'
+    : 'I allow Groq or Cloudflare to process this practice interview, including my previous answers. I will omit personal and confidential details.'
   async function perform(work:()=>Promise<Interview | undefined>) {
     setBusy(true);setError('')
     try {
@@ -51,7 +55,7 @@ function Workspace() {
         const form=new FormData(event.currentTarget)
         void perform(()=>api<Interview>(route,'POST',{
           career:String(form.get('career')),level:String(form.get('level')),kind:String(form.get('kind')),
-          language:String(form.get('language')),length:Number(form.get('length')),consent,
+          language:String(form.get('language')),length:Number(form.get('length')),consent,processing:external&&consent?'external-education-v1':undefined,
         }))
       }}>
         <h2>{t('Start an interview')}</h2>
@@ -61,12 +65,12 @@ function Workspace() {
         <label>{t('Language')}<select name="language" defaultValue={language}><option value="en">English</option><option value="hy">Հայերեն</option></select></label>
         <label>{t('Number of questions')}<select name="length">{[3,5,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label></div>
         <label className="learning-checkbox"><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-          {t('I allow my practice answers to be processed by the configured AI provider. I will avoid sharing personal information.')}</label>
+          {external?disclosure:t('I allow my practice answers to be processed by the configured AI provider. I will avoid sharing personal information.')}</label>
         <button className="button primary" disabled={busy||listing.data.provider==='disabled'}>{t(busy?'Working…':'Start interview')}</button>
       </form>
       <section className="panel learning-panel"><h2>{t('Interview history')}</h2>
         {listing.data.sessions.length ? listing.data.sessions.map(item=><button className="button secondary" key={item.id} disabled={busy} onClick={()=>
-          void perform(()=>api<Interview>(route+'/'+item.id))}>{t(item.career)} · {date(item.updated)} · {t(item.state)}</button>) : <p>{t('No interviews yet.')}</p>}
+          {setConsent(false);void perform(()=>api<Interview>(route+'/'+item.id))}}>{t(item.career)} · {date(item.updated)} · {t(item.state)}</button>) : <p>{t('No interviews yet.')}</p>}
       </section>
     </div>}
     {session && <section className="panel learning-panel aurora2-conversation">
@@ -82,8 +86,9 @@ function Workspace() {
         {turn.answer && <p>{turn.answer}</p>}</li>)}</ol>
       {session.state==='active' && <form className="form-stack" onSubmit={event=>{
         event.preventDefault()
-        void perform(()=>api<Interview>(route+'/'+session.id+'/answer','POST',{position:session.position,answer}))
+        void perform(()=>api<Interview>(route+'/'+session.id+'/answer','POST',{position:session.position,answer,processing:external&&consent?'external-education-v1':undefined}))
       }}>
+        {external&&<label className="learning-checkbox"><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/>{disclosure}</label>}
         <label>{t('Your answer')}<textarea required minLength={2} maxLength={2000} rows={5} value={answer} onChange={e=>setAnswer(e.target.value)}/></label>
         <button className="button primary" disabled={busy}>{t(busy?'Working…':'Submit answer')}</button>
       </form>}

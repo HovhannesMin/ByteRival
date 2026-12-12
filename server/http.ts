@@ -1,4 +1,4 @@
-import { coachingAvailable, coachingLocale, learningCoaching } from './learning-coaching'
+import { anonymousPractice, coachingAvailable, coachingLocale, learningCoaching } from './learning-coaching'
 import { studentCodeRouter } from './learning-code'
 import { interviewRouter } from './learning-interview'
 import { askAiRouter } from './learning-ask'
@@ -413,17 +413,20 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     await requireLearning(db,'analytics')
     const learner = await verifiedLearner(db,req.headers.cookie)
     const data=await learnerAnalytics(db,learner.id,body(learningDates,req.query))
-    res.json({...data,coach:await coachingAvailable(db,'analytics')})
+    const local=await coachingAvailable(db,'analytics')
+    const externalCoach=!local&&await coachingAvailable(db,'analytics',true)
+    res.json({...data,coach:local||externalCoach,externalCoach})
   })
   api.post('/learning/me/coach',limit(12,60_000,'Too many AI requests.'),async(req,res)=>{
     await requireLearning(db,'analytics')
     const learner=await verifiedLearner(db,req.headers.cookie)
-    const input=body(z.strictObject({language:coachingLocale,consent:z.literal(true),range:learningDates}),req.body)
+    const input=body(z.strictObject({language:coachingLocale,consent:z.literal(true),processing:z.literal('external-education-v1').optional(),range:learningDates}),req.body)
     const practice=(await learnerAnalytics(db,learner.id,input.range)).practice
     const measured=practice.topics.filter(row=>row.attempts>=3&&row.topic).slice(0,8)
       .map(({topic,difficulty,attempts,correct})=>({topic,difficulty,attempts,correct}))
     if(!measured.length)throw new Problem(422,'Recommendations appear after enough graded attempts.')
-    res.json(await learningCoaching(db,learner.id,'analytics',input.language,measured))
+    const external=Boolean(input.processing)
+    res.json(await learningCoaching(db,learner.id,'analytics',input.language,external?anonymousPractice(measured):measured,external))
   })
   api.get('/learning/groups/:id', limit(45, 60_000, 'Too many requests.'), async (req,res) => {
     await requireLearning(db,'analytics')
@@ -440,7 +443,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const routing = await aiRouting(db)
     const standard = aiProvider('quiz',role==='lecturer',routing)
     const provider = aiProvider('quiz',role==='lecturer',routing,true)
-    res.json({ provider, catalogOnly:standard==='disabled'&&provider!=='disabled',
+    res.json({ provider, externalMaterial:aiProvider('quiz',false,routing,false,true)!=='disabled',catalogOnly:standard==='disabled'&&provider!=='disabled',
       privateMaterial:aiProvider('quiz',false,routing)!=='disabled' })
   })
   api.post(path, limit(16,60_000,'Too many AI requests.'), async (req,res) => {

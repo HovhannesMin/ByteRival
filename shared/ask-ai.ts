@@ -15,4 +15,4 @@ export type AskRole = 'student'|'lecturer'|'admin'
 export type AskMode = 'public'|'private'
 export type AskChat = {id:string;title:string;mode:AskMode;updated:number}
 export type AskTurn = {id:string;prompt:string;response:string;provider:string;model:string;created:number}
-export type AskAccess = {public:boolean;private:boolean;restricted:boolean}
+export type AskAccess = {external?:boolean;public:boolean;private:boolean;restricted:boolean}

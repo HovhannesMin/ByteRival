@@ -9,10 +9,21 @@ import './ask-ai.css'
 type Language='en'|'hy'
 type Lobby={access:AskAccess;chats:AskChat[];more:boolean}
 type Draft={mode:'public';topic:string;angle:string;language:Language;submission:string;consent:true}
+  | {mode:'public';processing:'external-education-v1';text:string;language:Language;submission:string;consent:true}
   | {mode:'private';text:string;language:Language;submission:string;consent:true}
+const externalDisclosure='I allow Groq or Cloudflare to process this question and recent messages. I will omit personal details, credentials and confidential schoolwork.'
 const words={
+  [externalDisclosure]:'Թույլ եմ տալիս Groq-ին կամ Cloudflare-ին մշակել իմ հարցն ու այս զրույցի վերջին հաղորդագրությունները։ Չեմ ներառում անձնական տվյալներ, գաղտնաբառեր կամ գաղտնի ուսումնական նյութ։',
+  'Write a question or follow up':'Գրեք հարց կամ շարունակեք զրույցը',
+  'The provider declined this request.':'Մատակարարը մերժել է այս հարցումը։',
+  'Free AI capacity is temporarily exhausted. Try again later.':'Անվճար AI հարցումների սահմանաչափը լրացել է։ Ավելի ուշ կրկին փորձեք։',
+  'AI is busy. Try again shortly.':'AI-ն զբաղված է։ Քիչ անց կրկին փորձեք։',
+  'The daily AI request limit has been reached.':'AI-ի օրական սահմանաչափը լրացել է։',
+  'Ask again':'Կրկին հարցնել',
+  'Study chat':'Ուսումնական զրույց',
+
   'Ask AI':'Հարցրու AI-ին','Learning assistant':'Ուսումնական օգնական','Free · Auto routing':'Անվճար · Ավտոմատ ընտրություն',
-  'Your learning workspace':'Քո ուսումնական օգնականը','Pick a topic or start a private conversation.':'Ընտրեք թեմա կամ սկսեք մասնավոր զրույց։',
+  'Your learning workspace':'Քո ուսումնական օգնականը','Ask a study question or choose a topic.':'Գրեք ձեր ուսումնական հարցը կամ ընտրեք թեմա։',
   'History':'Զրույցներ','New chat':'Նոր զրույց','Expand':'Ընդարձակել','Minimize':'Փոքրացնել','Close':'Փակել','Rename':'Վերանվանել',
   'Delete chat':'Ջնջել զրույցը','Clear chat':'Մաքրել զրույցը','Confirm deletion':'Հաստատել ջնջումը','Cancel':'Չեղարկել','Save':'Պահել',
   'Public topics':'Հանրային թեմաներ','Private chat':'Մասնավոր զրույց','Ask a question':'Գրեք ձեր հարցը',
@@ -34,6 +45,16 @@ function inline(value:string):ReactNode[] {
   })
 }
 
+function highlight(code:string,language:string){
+  if(!/^(?:c|c\+\+|cpp|python|py|js|javascript|ts|typescript)$/i.test(language.trim()))return code
+  const tokens=code.split(/("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/\/[^\n]*|#[^\n]*|\b(?:if|else|elif|for|while|return|const|def|class|from|import|let|int|void|float|bool|auto|function|in|pass|break|continue|try|except|True|False|None|true|false|new|using)\b|\b\d+(?:\.\d+)?\b)/gu)
+  return tokens.map((token,index)=>{
+    if(index%2===0)return token
+    const kind=/^[#/]/.test(token)?'comment':/^["']/.test(token)?'string':/^\d/.test(token)?'number':'keyword'
+    return <span className={'ask-'+kind} key={index}>{token}</span>
+  })
+}
+
 function Answer({value,copy,label}:{value:string;copy:(value:string)=>void;label:string}){
   const groups=value.split(/(^\x60{3}[^\n]*\n[\s\S]*?^\x60{3}[ \t]*$)/m)
   return groups.map((group,index)=>{
@@ -41,7 +62,7 @@ function Answer({value,copy,label}:{value:string;copy:(value:string)=>void;label
       const [language,...lines]=group.slice(3).trimEnd().slice(0,-3).split('\n')
       const code=lines.join('\n').trimEnd()
       return <div className="ask-code" key={index}><header><span>{language.trim()||'Code'}</span>
-        <button type="button" onClick={()=>copy(code)}>{label}</button></header><pre><code>{code}</code></pre></div>
+        <button type="button" onClick={()=>copy(code)}>{label}</button></header><pre><code>{highlight(code,language)}</code></pre></div>
     }
     return group.trim().split(/\n{2,}/).filter(Boolean).map((block,i)=>{
       const lines=block.split('\n')
@@ -56,6 +77,35 @@ function Answer({value,copy,label}:{value:string;copy:(value:string)=>void;label
         ?<h4 key={j}>{inline(line.replace(/^#{1,6} /,''))}</h4>:<p key={j}>{inline(line)}</p>)}</div>
     })
   })
+}
+
+async function askTurn(path:string,draft:Draft,signal:AbortSignal,preview:(value:string)=>void):Promise<AskTurn>{
+  if(!('processing' in draft))return api<AskTurn>(path,'POST',draft,signal)
+  const response=await fetch('/api'+path,{method:'POST',signal,
+    headers:{'Content-Type':'application/json',Accept:'application/x-ndjson'},body:JSON.stringify(draft)})
+  if(!response.headers.get('Content-Type')?.includes('application/x-ndjson')){
+    const data=await response.json().catch(()=>null)
+    if(!response.ok||!data?.id)throw new Error(data?.error||'The AI provider could not complete this request.')
+    return data
+  }
+  if(!response.body)throw new Error('The AI provider could not complete this request.')
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let pending=''
+  try{
+    for(;;){
+      const part=await reader.read()
+      if(part.done)break
+      const lines=(pending+part.value).split('\n')
+      pending=lines.pop()!
+      for(const line of lines){
+        const frame=JSON.parse(line)
+        if(frame.error)throw new Error(frame.error)
+        if(frame.turn)return frame.turn
+        if(typeof frame.preview==='string')preview(frame.preview)
+      }
+    }
+    throw new Error('The AI provider could not complete this request.')
+  }finally{await reader.cancel().catch(()=>{})}
 }
 
 export function AskAi({role}:{role:AskRole}) {
@@ -83,6 +133,7 @@ export function AskAi({role}:{role:AskRole}) {
   const [text,setText]=useState('')
   const [consent,setConsent]=useState(false)
   const [busy,setBusy]=useState(false)
+  const [preview,setPreview]=useState('')
   const [error,setError]=useState('')
   const [retry,setRetry]=useState<Draft>()
   const [copied,setCopied]=useState(false)
@@ -102,7 +153,7 @@ export function AskAi({role}:{role:AskRole}) {
     if(open&&!blockedPage&&!dialog.current?.open)dialog.current?.showModal()
     if((!open||blockedPage)&&dialog.current?.open)dialog.current.close()
   },[open,blockedPage])
-  useEffect(()=>{if(turnPage===0)bottom.current?.scrollIntoView({block:'nearest'})},[turns,turnPage,open])
+  useEffect(()=>{if(turnPage===0)bottom.current?.scrollIntoView({block:'nearest'})},[turns,turnPage,open,preview])
 
   async function refresh(index=0) {
     const next=await api<Lobby>(endpoint+'?page='+index)
@@ -118,31 +169,33 @@ export function AskAi({role}:{role:AskRole}) {
       const next=await api<{turns:AskTurn[];more:boolean}>(endpoint+'/chats/'+entry.id+'?page='+index)
       setChat(entry);setTurns(current=>index?[...next.turns,...current]:next.turns)
       setOlder(next.more);setTurnPage(index);setMode(entry.mode);setHistory(false);setRetry(undefined)
-      if(!index)setConsent(false)
+      if(!index){setConsent(false);setText('')}
     }catch(fault){setError((fault as Error).message)}
   }
   async function send(previous?:Draft){
     if(controller.current||(!previous&&!consent)||lobby?.access.restricted)return
-    const draft:Draft=previous??(mode==='private'
+    const draft:Draft=previous??(mode==='public'&&lobby?.access.external&&text.trim()
+      ?{mode,text:text.trim(),processing:'external-education-v1',language,submission:crypto.randomUUID(),consent:true}
+      :mode==='private'
       ?{mode,text,language,submission:crypto.randomUUID(),consent:true}
       :{mode,topic,angle,language,submission:crypto.randomUUID(),consent:true})
     const request=new AbortController()
     controller.current=request
     setBusy(true);setError('');setCopied(false);setRetry(undefined)
     try {
-      const name=draft.mode==='public'?(askTopics.find(item=>item.id===draft.topic)?.[language]??t('New chat')):t('Private chat')
+      const name='processing' in draft?draft.text.slice(0,70):'topic' in draft?(askTopics.find(item=>item.id===draft.topic)?.[language]??t('New chat')):t('Private chat')
       const active=chat??await api<AskChat>(endpoint+'/chats','POST',{mode:draft.mode,title:name},request.signal)
       setChat(active)
-      const turn=await api<AskTurn>(endpoint+'/chats/'+active.id+'/turns','POST',draft,request.signal)
+      const turn=await askTurn(endpoint+'/chats/'+active.id+'/turns',draft,request.signal,setPreview)
       setTurns(current=>current.some(item=>item.id===turn.id)?current:[...current,turn])
-      setText('');setTurnPage(0)
+      setText('');setConsent(false);setTurnPage(0)
       void refresh().catch(()=>{})
     }catch(fault){
-      setRetry(draft)
+      if(!request.signal.aborted)setRetry(draft)
       if(!request.signal.aborted)setError((fault as Error).message)
     }finally{
       controller.current=undefined
-      setBusy(false)
+      setBusy(false);setPreview('')
     }
   }
   async function applyEdit(){
@@ -186,7 +239,7 @@ export function AskAi({role}:{role:AskRole}) {
           {page>0&&<button type="button" onClick={()=>void refresh(page-1).catch(()=>{})}>←</button>}
           {lobby.more&&<button type="button" onClick={()=>void refresh(page+1).catch(()=>{})}>{t('Load older')}</button>}</div>:<>
         <div className="ask-scroll" aria-live="polite">
-          {!chat?<section className="ask-empty"><span>{t('Learning assistant')}</span><h3>{t('Your learning workspace')}</h3><p>{t('Pick a topic or start a private conversation.')}</p></section>:
+          {!chat?<section className="ask-empty"><span>{t('Learning assistant')}</span><h3>{t('Your learning workspace')}</h3><p>{t('Ask a study question or choose a topic.')}</p></section>:
             <div className="ask-title"><h3>{chat.title}</h3><div>
               <button type="button" disabled={busy} onClick={()=>{setEdit('title');setTitle(chat.title)}}>{t('Rename')}</button>
               <button type="button" disabled={busy} onClick={()=>setEdit('clear')}>{t('Clear chat')}</button>
@@ -197,13 +250,18 @@ export function AskAi({role}:{role:AskRole}) {
             <button type="submit">{t(edit==='title'?'Save':edit==='delete'?'Delete chat':'Clear chat')}</button><button type="button" onClick={()=>setEdit(undefined)}>{t('Cancel')}</button>
           </form>}
           {older&&chat&&<button type="button" onClick={()=>void loadChat(chat,turnPage+1)}>{t('Load older')}</button>}
-          {turns.map(turn=><div className="ask-turn" key={turn.id}>
+          {turns.map((turn,index)=><div className="ask-turn" key={turn.id}>
             <p className="ask-prompt">{turn.prompt}</p><div className="ask-reply">
               <Answer value={turn.response} copy={copy} label={t('Copy code')}/><footer><small>{turn.provider} · {turn.model}</small>
-                <button type="button" onClick={()=>copy(turn.response)}>{t('Copy response')}</button></footer>
+                <button type="button" onClick={()=>copy(turn.response)}>{t('Copy response')}</button>
+                {index===turns.length-1&&mode==='public'&&lobby.access.external&&<button type="button" disabled={busy} onClick={()=>{
+                  setText(turn.prompt);setConsent(false);setError('');setRetry(undefined)
+                  dialog.current?.querySelector('textarea')?.focus()
+                }}>{t('Ask again')}</button>}</footer>
             </div>
           </div>)}
-          {busy&&<p role="status" className="ask-state">{t('Generating a response…')}</p>}
+          {busy&&preview&&<div className="ask-reply" aria-busy="true" style={{whiteSpace:'pre-wrap'}}>{preview}</div>}
+          {busy&&!preview&&<p role="status" className="ask-state">{t('Generating a response…')}</p>}
           {error&&<p role="alert" className="ask-error">{words[error as keyof typeof words]?t(error as keyof typeof words):error}</p>}
           {retry&&!busy&&<button type="button" onClick={()=>void send(retry)}>{t('Retry')}</button>}
           {copied&&<small role="status">{t('Copied')}</small>}
@@ -211,8 +269,8 @@ export function AskAi({role}:{role:AskRole}) {
         </div>
         <form className="ask-composer" onSubmit={event=>{event.preventDefault();void send()}}>
           {!chat&&<div className="ask-mode">
-            <button type="button" disabled={!lobby.access.public||busy} aria-pressed={mode==='public'} onClick={()=>reset('public')}>{t('Public topics')}</button>
-            <button type="button" disabled={!lobby.access.private||busy} aria-pressed={mode==='private'} onClick={()=>reset('private')}>{t('Private chat')}</button>
+            <button type="button" disabled={!lobby.access.public||busy} aria-pressed={mode==='public'} onClick={()=>reset('public')}>{t(lobby.access.external?'Study chat':'Public topics')}</button>
+            <button type="button" hidden={!lobby.access.private} disabled={!lobby.access.private||busy} aria-pressed={mode==='private'} onClick={()=>reset('private')}>{t('Private chat')}</button>
           </div>}
           {mode==='public'?<div className="ask-options">
             <select aria-label={t('Choose a public topic')} value={topic} onChange={event=>setTopic(event.target.value)}>
@@ -221,11 +279,13 @@ export function AskAi({role}:{role:AskRole}) {
               {askAngles.map(item=><option key={item.id} value={item.id}>{item[language]}</option>)}
             </select></div>:<textarea aria-label={t('Ask a question')} placeholder={t('Ask a question')} maxLength={2400}
             required value={text} onChange={event=>setText(event.target.value)}/>}
-          {!lobby.access.private&&<small>{t('Private inference is unavailable.')}</small>}
-          <div className="ask-send"><label><input type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)}/>
-            {t(mode==='public'?'Send this public topic to an eligible free AI provider.':'Process this conversation with the private AI provider.')}</label>
+          {mode==='public'&&lobby.access.external&&<textarea readOnly={busy} aria-label={t('Write a question or follow up')}
+            placeholder={t('Write a question or follow up')} maxLength={2400} value={text}
+            onChange={event=>{if(Boolean(text.trim())!==Boolean(event.target.value.trim()))setConsent(false);setRetry(undefined);setText(event.target.value)}}/>}
+          <div className="ask-send"><label><input type="checkbox" disabled={busy} checked={consent} onChange={event=>{setConsent(event.target.checked);setRetry(undefined)}}/>
+            {t(mode==='public'&&text.trim()?externalDisclosure:mode==='public'?'Send this public topic to an eligible free AI provider.':'Process this conversation with the private AI provider.')}</label>
             {busy?<button type="button" aria-label={t('Stop generation')} onClick={()=>controller.current?.abort()}><Square size={16}/></button>:
-              <button type="submit" aria-label={t('Send question')} disabled={!consent||!lobby.access[mode]||(mode==='private'&&text.trim().length<2)}><ArrowUp size={17}/></button>}
+              <button type="submit" aria-label={t('Send question')} disabled={!consent||(mode==='public'&&text.trim().length===1)||!lobby.access[mode]||(mode==='private'&&text.trim().length<2)}><ArrowUp size={17}/></button>}
           </div>
         </form></>}
     </dialog>

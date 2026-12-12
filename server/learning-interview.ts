@@ -15,9 +15,10 @@ export async function careerOptions(db:DB) {
   return row ? careerInput.parse(JSON.parse(row.value)) : defaultCareers
 }
 const age = 86_400_000 * interviewRetentionDays
+const externalProcessing=z.literal('external-education-v1').optional()
 const setup = z.strictObject({
   career:z.string().trim().min(2).max(80), level:z.enum(interviewLevels), kind:z.enum(interviewKinds),
-  language:z.enum(['en','hy']), length:z.number().int().min(3).max(8), consent:z.literal(true),
+  language:z.enum(['en','hy']), length:z.number().int().min(3).max(8), consent:z.literal(true),processing:externalProcessing,
 })
 type Setup = z.infer<typeof setup>
 const message = z.string().trim().min(5).max(1200)
@@ -85,7 +86,7 @@ async function nextQuestion(db:DB,learner:string,data:Setup,position:number,turn
   const prior=new Set(turns.map(turn=>normalize(turn.question)))
   const locale = data.language === 'hy' ? ' Հարցը գրիր գրական հայերենով և հայատառ։ Օրինակ՝ «Ինչպե՞ս կստուգեք օգտատիրոջ թույլտվությունները»։ Մի կրկնիր օրինակը։' : ''
   return generateLearning(db,{
-    principal:'student:'+learner,purpose:'interview',maxOutput:1700,schema:z.toJSONSchema(responseSchema),
+    principal:'student:'+learner,purpose:'interview',externalEducation:Boolean(data.processing),maxOutput:1700,schema:z.toJSONSchema(responseSchema,{target:'draft-7'}),cloudflareSchema:z.toJSONSchema(responseSchema),
     instructions:boundaries+' Return {question:string}. Ask a new concise question about '+focus+
       '. Refer to the last answer briefly where useful. Do not quote or repeat an earlier question.'+locale,
     input:{career:data.career,level:data.level,kind:data.kind,language:data.language,position,focus,
@@ -113,7 +114,7 @@ export async function startInterview(db:DB,learner:string,data:Setup) {
   })
   return interviewDetail(db,learner,key)
 }
-export async function answerInterview(db:DB,learner:string,key:string,position:number,answer:string) {
+export async function answerInterview(db:DB,learner:string,key:string,position:number,answer:string,processing?:'external-education-v1') {
   const current=await owned(db,learner,key)
   if(current.state!=='active'||current.position!==position) throw new Problem(409,'Refresh before submitting this answer.')
   const cleaned=educationalText(answer)
@@ -130,7 +131,7 @@ export async function answerInterview(db:DB,learner:string,key:string,position:n
     const context=[...turns.slice(0,-1),{...actual,answer:cleaned}]
     const finished=position+1>=current.length
     const feedback = finished ? await generateLearning(db,{
-      principal:'student:'+learner,purpose:'interview',maxOutput:2700,schema:z.toJSONSchema(feedbackSchema),
+      principal:'student:'+learner,purpose:'interview',externalEducation:Boolean(processing),maxOutput:2700,schema:z.toJSONSchema(feedbackSchema,{target:'draft-7'}),cloudflareSchema:z.toJSONSchema(feedbackSchema),
       instructions:boundaries+` Return JSON with rubric:{accuracy,completeness,reasoning,clarity,concepts}, each {score:1..4,note:string}.
       Score 1 missing, 2 partial, 3 adequate, 4 well supported. Include improvements:[strings], example:string, topics:[strings], roadmap:[strings].
       Grade only what was answered and provide actionable study recommendations. No hiring predictions.`+
@@ -143,7 +144,7 @@ export async function answerInterview(db:DB,learner:string,key:string,position:n
       requireArmenian(feedback.example,current.language)
       return feedback
     }) : undefined
-    const next = !finished ? await nextQuestion(db,learner,{...current,consent:true},position+1,context) : undefined
+    const next = !finished ? await nextQuestion(db,learner,{...current,consent:true,processing},position+1,context) : undefined
     await db.transaction(async()=>{
       const saved=await db.run(`UPDATE learning_interviews SET position=?,state=?,updated=?,feedback=?,claim=NULL,busy_until=NULL
         WHERE id=? AND learner_id=? AND position=? AND state='active' AND claim=?`,
@@ -175,15 +176,15 @@ export function interviewRouter(db:DB) {
     next()
   })
   router.get('/',async(_req,res)=>{
-    res.json({ provider:aiProvider('interview',false,await aiRouting(db)), careers:await careerOptions(db),sessions:await db.all<Omit<Interview,'feedback'>>(
+    res.json({ provider:aiProvider('interview',false,await aiRouting(db),false,true), careers:await careerOptions(db),sessions:await db.all<Omit<Interview,'feedback'>>(
       `SELECT id,career,level,kind,language,length,position,state,updated,provider FROM learning_interviews
       WHERE learner_id=? AND updated>? ORDER BY updated DESC,id LIMIT 30`,res.locals.learner,Date.now()-age)})
   })
   router.get('/:id',async(req,res)=>res.json(await interviewDetail(db,res.locals.learner,input(identifiers,req.params.id))))
   router.post('/',async(req,res)=>res.status(201).json(await startInterview(db,res.locals.learner,input(setup,req.body))))
   router.post('/:id/answer',async(req,res)=>{
-    const {position,answer}=input(z.strictObject({position:z.number().int().min(0).max(7),answer:z.string().trim().min(2).max(2000)}),req.body)
-    res.json(await answerInterview(db,res.locals.learner,input(identifiers,req.params.id),position,answer))
+    const {position,answer,processing}=input(z.strictObject({position:z.number().int().min(0).max(7),answer:z.string().trim().min(2).max(2000),processing:externalProcessing}),req.body)
+    res.json(await answerInterview(db,res.locals.learner,input(identifiers,req.params.id),position,answer,processing))
   })
   router.patch('/:id',async(req,res)=>{
     const next=input(z.strictObject({state:z.enum(['paused','active'])}),req.body).state

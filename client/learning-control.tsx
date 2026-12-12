@@ -16,6 +16,9 @@ const formExample = {slug:'original-problem',title:'Original problem',difficulty
   private:{tests:[{input:'',output:''}],reference:{}}}
 const endpoint='/admin/learning'
 const providerNames = {ollama:'Ollama',llamacpp:'llama.cpp',openrouter:'OpenRouter',cloudflare:'Cloudflare Workers AI',groq:'GroqCloud'} as const
+const strategyNames={balanced:'Balanced',auto:'Best available',quality:'Best quality',fastest:'Fastest eligible',
+  conserve:'Quota conservation',structured:'Structured output priority',coding:'Coding priority',manual:'Manual order'}
+const checks={connection:'Test connection',hy:'Test Armenian',en:'Test English',coding:'Test coding',interview:'Test interview',stream:'Test streaming',json:'Test structured JSON',fallback:'Test fallback'}
 const taskNames = {quiz:'AI Quiz Studio',interview:'AI Interview Arena',code:'AI practice hint',analytics:'AI study guidance',ask:'Ask AI'} as const
 
 export function LearningControl({recent}:{recent:boolean}) {
@@ -29,6 +32,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
   const [flags,setFlags]=useState(value.flags)
   const [ai,setAi]=useState(value.ai)
   const [routing,setRouting]=useState(value.routing)
+  const [probe,setProbe]=useState<{source:string;provider:string;model:string;elapsed:number;updates:number}>()
   const [careers,setCareers]=useState(value.careers.join('\n'))
   const [judge,setJudge]=useState(value.judge)
   const [askAi,setAskAi]=useState(value.askAi)
@@ -55,20 +59,45 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
   return <div className="learning-space aurora2-workspace">
     <AuroraHero scene="gateway" title={t('Multi-AI Engine')} state={t('Free-only routing')}
       description={t('Control which providers can handle each task and inspect actual request activity.')}/>
+    <div className="learning-filters">
+      <button type="button" className="button secondary" disabled={pending} onClick={refresh}>{t('Refresh configured models')}</button>
+      <small>{t('Test fallback skips the selected provider and sends one real quiz check to an eligible alternative.')}</small>
+    </div>
     <section className="aurora2-provider-network" aria-label={t('Provider network')}>
       {value.providers.map(node=><article className="panel learning-panel" key={node.provider} data-active={node.active>0}>
         <h2>{providerNames[node.provider]}</h2>
-        <span role="status">{t(node.active?'Processing request':node.models.some(entry=>entry.usage?.last_success)?'Verified connection':node.models.length?'Configured; connection not yet verified':'Not configured')}</span>
+        <span role="status">{t(node.blocked?'Credential rejected':node.active?'Processing request':node.models.some(entry=>entry.usage?.last_success)?'Verified connection':node.models.length?'Configured; connection not yet verified':'Not configured')}</span>
+        {node.errors.length>0&&<details><summary>{t('Errors over 30 days')}</summary>
+          {node.errors.map(row=><p key={row.status}>{row.status} · {row.total}</p>)}</details>}
+        {node.fingerprint&&<p>{t('Key fingerprint')} · <code>{node.fingerprint}</code></p>}
+        {node.budget&&node.models.length>0&&<div className="ai-budget">
+          <span>{t('Daily attempt budget')} · {node.budget.used}/{node.budget.cap}</span>
+          <progress aria-label={t('Daily attempt budget')} max={node.budget.cap} value={node.budget.used}/>
+          <small>Ask AI · {node.budget.ask}/{node.budget.askCap}</small>
+        </div>}
         {node.models.map(entry=>{
           const key=node.provider+':'+entry.model
           return <div key={entry.model}><label className="learning-checkbox"><input type="checkbox"
             checked={!routing.disabledModels.includes(key)} onChange={event=>setRouting({...routing,disabledModels:event.target.checked
               ?routing.disabledModels.filter(item=>item!==key):[...routing.disabledModels,key]})}/><code>{entry.model}</code></label>
           <p>{entry.cooldown&&entry.cooldown>Date.now()?t('Cooldown'):entry.usage?.last_success?t('Last success')+' '+date(entry.usage.last_success):t('No successful requests recorded')}</p>
-          {entry.usage&&<p>{entry.usage.successes}/{entry.usage.requests} · {Math.round(entry.usage.latency??0)} ms</p>}</div>
+          {entry.usage&&<p>{entry.usage.successes}/{entry.usage.requests} · {entry.usage.latency===null?'—':Math.round(entry.usage.latency)+' ms'}</p>}
+          {entry.benchmark&&<details><summary>{t('Model benchmark')} · 2026-12-13</summary>
+            <p>EN {entry.benchmark.en}/9 · HY {entry.benchmark.hy}/9 · {t('Code')} {entry.benchmark.code}/3</p>
+            <p>{t('Armenian language check')} · {t(entry.benchmark.armenian?'Passed':'Failed')}</p>
+            <small>{t('Two samples per model')} · {entry.benchmark.latency} ms</small>
+          </details>}</div>
         })}
-        {!!node.models.length&&<button type="button" className="button secondary" disabled={!approved||pending} onClick={()=>void run(()=>
-          api(endpoint+'/providers/test','POST',{provider:node.provider,reason,confirm}),'Real provider response validated')}>{t('Test connection')}</button>}
+        {!!node.models.length&&<div className="learning-filters">{Object.entries(checks).map(([test,label])=>{
+          if(test==='stream'&&node.provider!=='groq'||test==='interview'&&node.provider==='openrouter')return null
+          return <button type="button" key={test} className="button secondary" disabled={!approved||pending||node.blocked}
+            onClick={()=>void run(async()=>{
+              setProbe(undefined)
+              const checked=await api<{provider:string;model:string;elapsed:number;updates:number}>(endpoint+'/providers/test','POST',{provider:node.provider,test,reason,confirm})
+              setProbe({...checked,source:node.provider})
+            },'Real provider response validated')}>{t(label)}</button>
+        })}</div>}
+        {probe?.source===node.provider&&<output>{probe.source!==probe.provider&&probe.source+' → '}{probe.provider} · {probe.model} · {probe.elapsed} ms{probe.updates?' · '+probe.updates+' '+t('Updates'):''}</output>}
       </article>)}
     </section>
     {reauth && <form className="panel learning-panel" onSubmit={validate}>
@@ -85,7 +114,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
         {([['enabled','Enable Ask AI'],['students','Enrolled students'],['independent','Independent students'],['lecturers','Lecturers'],['admin','Super Admin']] as const).map(([key,label])=>
           <label className="learning-checkbox" key={key}><input type="checkbox" checked={askAi[key]}
             onChange={event=>setAskAi({...askAi,[key]:event.target.checked})}/>{t(label)}</label>)}
-        {([['dailyUser','Daily requests per user',20],['dailyTotal','Daily platform requests',100],['retentionDays','Conversation retention days',90]] as const).map(([key,label,max])=>
+        {([['dailyUser','Daily requests per user',50],['dailyTotal','Daily platform requests',1000],['retentionDays','Conversation retention days',90]] as const).map(([key,label,max])=>
           <label key={key}>{t(label)}<input type="number" min={1} max={max} value={askAi[key]}
             onChange={event=>setAskAi({...askAi,[key]:Number(event.target.value)})}/></label>)}
         <h3>{t('Interview Management')}</h3><label>{t('Career fields, one per line')}<textarea rows={5} value={careers} onChange={event=>setCareers(event.target.value)}/></label>
@@ -96,18 +125,32 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
           ['dailyUser','Daily requests per user',1,60],['dailyTotal','Daily platform requests',1,500],
         ] as const).map(([key,label,min,max])=><label key={key}>{t(label)}<input type="number" min={min} max={max}
           value={ai[key]} onChange={e=>setAi({...ai,[key]:Number(e.target.value)})}/></label>)}
+        <label>{t('Routing strategy')}<select value={routing.strategy} onChange={event=>setRouting({...routing,strategy:event.target.value as typeof routing.strategy})}>
+          {Object.entries(strategyNames).map(([key,name])=><option key={key} value={key}>{t(name)}</option>)}</select></label>
+        <label className="learning-checkbox"><input type="checkbox" checked={routing.fallback}
+          onChange={event=>setRouting({...routing,fallback:event.target.checked})}/>{t('Automatic fallback')}</label>
+        <label>{t('Maximum daily share for Ask AI (%)')}<input type="number" min={1} max={60}
+          value={routing.askShare} onChange={event=>setRouting({...routing,askShare:Number(event.target.value)})}/></label>
         <label>{t('Concurrent AI requests')}<input type="number" min={1} max={2}
           value={routing.concurrency} onChange={e=>setRouting({...routing,concurrency:Number(e.target.value)})}/></label>
         {(Object.keys(taskNames) as (keyof typeof taskNames)[]).map(task=><fieldset key={task} className="aurora2-routing">
           <legend>{t(taskNames[task])}</legend>
-          {value.providers.filter(node=>task==='quiz'||task==='ask'||node.provider==='ollama'||node.provider==='llamacpp').map(({provider})=>{
+          {value.providers.map(({provider,budget,models,blocked})=>{
             const order=routing[task]
             const index=order.indexOf(provider)
+            const eligible=task==='quiz'||task==='ask'||provider==='ollama'||provider==='llamacpp'||
+              (task!=='code'&&provider!=='openrouter')
+            const available=models.filter(item=>!routing.disabledModels.includes(provider+':'+item.model))
+            const exhausted=budget&&(budget.used>=budget.cap||task==='ask'&&budget.ask>=budget.askCap)
+            const status=!eligible?'Policy restricted':!models.length?'Not configured':blocked?'Credential rejected':
+              index<0||!available.length?'Disabled':exhausted?'Quota exhausted':
+              available.every(entry=>entry.cooldown&&entry.cooldown>Date.now())?'Cooldown':
+              available.some(entry=>entry.usage?.last_success)?'Verified connection':'Not verified'
             return <div key={provider} className="learning-filters">
-              <label className="learning-checkbox"><input type="checkbox" checked={index>=0} onChange={event=>{
+              <label className="learning-checkbox"><input type="checkbox" disabled={!eligible} checked={index>=0&&eligible} onChange={event=>{
                 setRouting({...routing,[task]:event.target.checked?[...order,provider]:order.filter(item=>item!==provider)})
-              }}/>{providerNames[provider]}</label>
-              {index>=0&&<button type="button" className="button secondary" disabled={index===0}
+              }}/>{providerNames[provider]}</label><small>{t(status)}</small>
+              {eligible&&index>=0&&<button type="button" className="button secondary" disabled={index===0}
                 aria-label={t('Move up')+' · '+providerNames[provider]} onClick={()=>{
                   const keys=[...order]
                   const before=keys[index-1]
@@ -117,8 +160,15 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
             </div>
           })}
         </fieldset>)}
+        <h3>{t('Fallback over 30 days')}</h3>
+        {!value.transitions.length&&<p>{t('No fallback attempts recorded')}</p>}
+        {value.transitions.map(row=><div className="ai-budget" key={row.source+row.destination+row.reason}>
+          <span>{row.source} → {row.destination} · {row.reason}</span>
+          <progress aria-label={t('Recovered requests')} max={row.attempts} value={row.recovered}/>
+          <small>{t('Recovered requests')} · {row.recovered}/{row.attempts}</small>
+        </div>)}
         <h3>{t('AI usage over 30 days')}</h3><ul>{value.usage.map(row=><li key={row.purpose+row.model+row.status}>
-          {row.model} · {row.purpose} · {row.status} · {row.requests} · {row.input_tokens}/{row.output_tokens} · {formatCost(row.cost_microusd)}</li>)}</ul>
+          {row.model} · {row.purpose} · {row.status} · {row.requests} · {row.input_tokens??'—'}/{row.output_tokens??'—'} · {formatCost(row.cost_microusd)}</li>)}</ul>
       </section>
     </div>
     <section className="panel learning-panel">

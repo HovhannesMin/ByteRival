@@ -144,6 +144,8 @@ async function fixture(db: DB, count: number) {
 async function run(db: DB, count: number) {
   const f = await fixture(db, count)
   const questions = f.questions
+  type AnswerSnapshot={participant_id:string;question_index:number;selected:string;points:number;correct:number;elapsed:number}
+  const roundAnswers:AnswerSnapshot[]=[]
   const competitiveCount = questions.filter((q) => q.type !== 'poll').length
   const clients: Client[] = []
   const joins: number[] = [], acks: number[] = [], requests: number[] = [], reconnects: number[] = []
@@ -421,6 +423,9 @@ async function run(db: DB, count: number) {
       answerRounds.push(performance.now() - started)
       await waitFor(() => host.state?.index === index && host.state.phase === 'ANSWER_REVEAL', 'answer reveal')
       if (index === 6) await reconnect(sample, true)
+      const round:AnswerSnapshot[]=await db.all<AnswerSnapshot>('SELECT participant_id,question_index,selected,points,correct,elapsed FROM answers WHERE game_id=? AND question_index=?',room,index)
+      assert.equal(round.length,count)
+      roundAnswers.push(...round)
       assert.equal(host.state?.submitted, count)
       const reveal = host.state?.reveal
       assert.deepEqual(reveal?.correct, q.type === 'poll' || q.interaction ? [] : ['yes'])
@@ -443,6 +448,8 @@ async function run(db: DB, count: number) {
     }
     await waitFor(() => host.state?.phase === 'FINAL_PODIUM' || host.state?.phase === 'COMPLETED', 'final podium')
     completed = true
+    const retention=await db.one<{retain_answers:number}>('SELECT retain_answers FROM games WHERE id=?',room)
+    const retained=Boolean(retention?.retain_answers)
     await mixedTrial?.verify()
     const report = (await api<SessionReport>('/reports/' + room, undefined, hostCookie)).data
     if (interactive) {
@@ -450,13 +457,15 @@ async function run(db: DB, count: number) {
       assert.equal(result.rows.length, count)
       assert(result.rows.every((row) => row.exits === 1 && row.copies === 1 && row.fullscreenExits === 1 && row.incomplete === 0))
       const analytics = (await api<{ total: { eligible: number; submitted: number }; rows: { kind: string; perPair: unknown[] }[] }>('/question-analytics?session=' + room, undefined, hostCookie)).data
-      assert.equal(analytics.total.eligible, count * competitiveCount)
-      assert.equal(analytics.total.submitted, count * competitiveCount)
-      if (multimedia) assert.equal(analytics.rows.find((row) => row.kind === 'match')?.perPair.length, 2)
+      assert.equal(analytics.total.eligible, retained ? count * competitiveCount : 0)
+      assert.equal(analytics.total.submitted, retained ? count * competitiveCount : 0)
+      if (multimedia && retained) assert.equal(analytics.rows.find((row) => row.kind === 'match')?.perPair.length, 2)
     }
     const board = (await api<Leader[]>('/groups/' + f.group + '/leaderboard', undefined, hostCookie)).data
-    const persisted = await db.all<{ participant_id: string; question_index: number; selected: string; points: number; correct: number; elapsed: number }>(
+    const storedAnswers = await db.all<{ participant_id: string; question_index: number; selected: string; points: number; correct: number; elapsed: number }>(
       'SELECT * FROM answers WHERE game_id=? ORDER BY question_index, participant_id', room)
+    assert.equal(storedAnswers.length,retained ? roundAnswers.length : 0)
+    const persisted=retained?storedAnswers:roundAnswers
     assert.equal(persisted.length, count * questions.length)
     assert.equal(new Set(persisted.map((a) => a.question_index + ':' + a.participant_id)).size, persisted.length)
     const positions = new Map(playerIds.map((id, i) => [id, i]))

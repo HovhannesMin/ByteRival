@@ -25,9 +25,9 @@ export async function learningControl(db:DB) {
   const cutoff=Date.now()-30*86_400_000
   const [flags,ai,careers,judge,usage,coding,interviews,mastery,problems,routing,providers,askAi]=await Promise.all([
     learningFlags(db),aiSettings(db),careerOptions(db),judgeSettings(db),
-    db.all<{purpose:string;model:string;status:string;requests:number;input_tokens:number;output_tokens:number;cost_microusd:number|null}>(`
-      SELECT purpose,model,status,count(*) AS requests,coalesce(sum(input_tokens),0) AS input_tokens,
-      coalesce(sum(output_tokens),0) AS output_tokens,sum(cost_microusd) AS cost_microusd
+    db.all<{purpose:string;model:string;status:string;requests:number;input_tokens:number|null;output_tokens:number|null;cost_microusd:number|null}>(`
+      SELECT purpose,model,status,count(*) AS requests,sum(input_tokens) AS input_tokens,
+      sum(output_tokens) AS output_tokens,sum(cost_microusd) AS cost_microusd
       FROM learning_ai_usage WHERE created>? GROUP BY purpose,model,status ORDER BY requests DESC LIMIT 36`,cutoff),
     db.all<{status:string;total:number}>("SELECT status,count(*) AS total FROM coding_submissions WHERE status IN ('Queued','Running') OR created>? GROUP BY status ORDER BY status",cutoff),
     db.all<{state:string;total:number}>('SELECT state,count(*) AS total FROM learning_interviews WHERE updated>? GROUP BY state ORDER BY state',cutoff),
@@ -36,7 +36,14 @@ export async function learningControl(db:DB) {
       'SELECT id,title,slug,difficulty,status FROM coding_problems ORDER BY updated DESC,id LIMIT 50'),
     aiRouting(db),multiAiStatus(db),askSettings(db),
   ])
-  return {flags,ai,routing,providers,askAi,careers,judge,usage,coding,interviews,mastery,problems,provider:aiProvider('quiz',true,routing,true),judgeConfigured:judgeConfigured()}
+  const transitions=await db.all<{source:string;destination:string;reason:string;attempts:number;recovered:number}>(`
+    SELECT a.provider AS source,b.provider AS destination,a.status AS reason,
+      count(*) AS attempts,sum(CASE WHEN b.status='complete' THEN 1 ELSE 0 END) AS recovered
+    FROM learning_ai_attempts a JOIN learning_ai_attempts b ON a.usage_id=b.usage_id AND a.id<>b.id
+    WHERE a.created>=? AND a.status NOT IN ('complete','reserved','cancelled')
+      AND (a.created<b.created OR (a.created=b.created AND b.status='complete'))
+    GROUP BY a.provider,b.provider,a.status ORDER BY attempts DESC LIMIT 30`,cutoff)
+  return {flags,ai,routing,providers,transitions,askAi,careers,judge,usage,coding,interviews,mastery,problems,provider:aiProvider('quiz',true,routing,true),judgeConfigured:judgeConfigured()}
 }
 
 export function startLearningRetention(db:DB) {

@@ -14,7 +14,7 @@ import './learning-workspace.css'
 
 const labels: Record<Question['type'],string> = { single:'Single Choice',boolean:'True or False',multiple:'Multiple Correct',
   code:'Code Challenge',poll:'Fun Poll',puzzle:'Code Puzzle',typed:'Type the Answer',match:'Match the Pairs' }
-type Provider = 'mock' | 'multi' | 'openrouter' | 'ollama' | 'llamacpp' | 'cloudflare' | 'disabled'
+type Provider = 'mock' | 'multi' | 'openrouter' | 'ollama' | 'llamacpp' | 'cloudflare' | 'groq' | 'disabled'
 
 function fileContent(file?: File) {
   if (!file) return Promise.resolve(undefined)
@@ -67,7 +67,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const { t, language } = useTranslation()
   const navigate = useNavigate()
   const endpoint = personal ? '/learning/student/quiz-ai' : '/learning/quiz-ai'
-  const status = useResource<{provider:Provider;privateMaterial?:boolean;catalogOnly?:boolean}>(endpoint)
+  const status = useResource<{provider:Provider;externalMaterial?:boolean;privateMaterial?:boolean;catalogOnly?:boolean}>(endpoint)
   const [title,setTitle] = useState(initial?.title ?? '')
   const [savedId,setSavedId] = useState(initial?.id)
   const [editingError,setEditingError] = useState('')
@@ -96,10 +96,12 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const [notice,setNotice] = useState('')
   const activeCourses = courses.filter(x=>!x.archived)
   const courseId = course || activeCourses[0]?.id || ''
-  const catalogOnly = status.data?.catalogOnly === true
+  const [custom,setCustom]=useState(false)
+  const external=Boolean(custom&&status.data?.externalMaterial)
+  const catalogOnly = status.data?.catalogOnly === true&&!external
   const chosenTopic = catalogQuizTopic(topic)
   const canGenerate = Boolean(status.data && status.data.provider !== 'disabled' &&
-    (catalogOnly ? chosenTopic : status.data.privateMaterial !== false || !(file || prompt.trim() || objectives.trim())))
+    (catalogOnly ? chosenTopic : external || status.data.privateMaterial !== false || !(file || prompt.trim() || objectives.trim())))
   const canSave = personal ? Boolean(title.trim()) && !initial?.archived : Boolean(courseId)
 
   async function generate(replace: string[] = [], force?: Question['type']) {
@@ -115,7 +117,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
       const requested = targets.length ? targets.map(q=>force ?? q.type) : kinds
       const data = await api<{result:Question[];provider:Provider;explanationsWithheld?:number}>(endpoint,'POST',{
         topic:catalogOnly ? chosenTopic : topic,consent,language:locale,difficulty,kinds:requested,seconds,points,
-        ...(catalogOnly ? {} : {prompt,objectives,file:material}),
+        ...(catalogOnly ? {} : {prompt,objectives,file:material,processing:external?'external-education-v1':undefined}),
         count:targets.length || count,explanations,
       },request.signal)
       const replacements = new Map(targets.map((q,index)=>[q.id,data.result[index]]))
@@ -196,6 +198,8 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
         <label>{t('Points')}<input type="number" min={0} max={10000} required value={points} onChange={e=>setPoints(Number(e.target.value))}/></label>
       </div>
       <div className="aurora2-studio-material">
+      {status.data?.catalogOnly&&status.data.externalMaterial&&<label className="learning-checkbox"><input type="checkbox" checked={custom}
+        onChange={event=>{setCustom(event.target.checked);setConsent(false)}}/>{locale==='hy'?'Օգտագործել սեփական թեմա կամ նյութ':'Use my own topic or material'}</label>}
       {catalogOnly ? <label>{t('Public study topic')}<select value={chosenTopic ?? ''} required onChange={event=>setTopic(event.target.value)}>
         <option value="">{t('Choose a topic')}</option>
         {publicQuizTopics.map(value=><option key={value} value={value}>{t(value)}</option>)}
@@ -213,7 +217,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
       <div className="aurora2-studio-actions">
       <label className="learning-checkbox"><input type="checkbox" checked={explanations} onChange={e=>setExplanations(e.target.checked)}/>{t('Include explanations')}</label>
       <label className="learning-checkbox"><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-        {t(catalogOnly ? 'I allow Cloudflare Workers AI to use the public topic and quiz settings and review the generated questions.'
+        {external?(locale==='hy'?'Թույլ եմ տալիս Groq-ին կամ Cloudflare-ին մշակել իմ թեման և կցված նյութը։ Անձնական կամ գաղտնի տվյալներ չեմ ներառում։':'I allow Groq or Cloudflare to process my topic and attached material. I have removed personal and confidential information.'):t(catalogOnly ? 'I allow Groq or Cloudflare Workers AI to use the public topic and quiz settings and review the generated questions.'
           : 'I allow educational text to be processed by the configured AI provider. I removed private student and account information.')}</label>
       <div className="learning-filters"><button className="button primary" disabled={busy || !kinds.length || !canGenerate}>{t(busy ? 'Working…' : 'Generate draft')}</button>
         {stage&&<button type="button" className="button secondary" onClick={()=>activeRequest.current?.abort()}>{t('Cancel generation')}</button>}</div>
