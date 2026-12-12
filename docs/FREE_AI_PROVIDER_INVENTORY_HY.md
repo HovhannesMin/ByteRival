@@ -13,7 +13,7 @@
 | Cerebras | Պաշտոնական սահմանները տարբերվում են ըստ կազմակերպության ու մոդելի։ | — / չկա | Հաշվի անվճար կիրառությունն այս նախագծի համար չի հաստատվել։ [Սահմաններ](https://inference-docs.cerebras.ai/support/rate-limits) |
 | SambaNova Cloud | Անվճար մշտական production երթուղի չի հաստատվել։ | — / չկա | Չստուգված։ [Պլաններ](https://cloud.sambanova.ai/plans/pricing) |
 | Mistral AI | Experiment/անվճար հասանելիության արտադրական և տվյալների սահմանները դեռ չեն հաստատվել այս նախագծի համար։ | — / չկա | Չի միացվել։ [Պլաններ](https://docs.mistral.ai/deployment/ai-studio/tier) |
-| Hugging Face Inference Providers | Փաստաթղթերում free հաշվի համար մինչև $0.10 ամսական փորձնական կրեդիտ՝ փոփոխման ենթակա։ Լրացուցիչ օգտագործումը վճարովի է։ | — / չկա | Փորձարկման կրեդիտ, այս թողարկման երթուղի չի սահմանվել։ [Գներ](https://huggingface.co/docs/inference-providers/pricing) |
+| Hugging Face Inference Providers | Ընթացիկ պաշտոնական փաստաթուղթը Free հաշվի համար ամսական inference կրեդիտ չի նշում։ Օգտագործումը պահանջում է գնված կրեդիտներ կամ վճարովի փաթեթ։ | — / չկա | Վճարովի, չի միացվել։ [Գներ](https://huggingface.co/docs/inference-providers/pricing) |
 | Cohere | Trial բանալին սահմանափակ անվճար է, սովորաբար 1,000 հարցում ամսական։ Production բանալին վճարովի է։ | — / չկա | Փորձնական։ [Սահմաններ և բանալիներ](https://docs.cohere.com/docs/rate-limits) |
 | NVIDIA NIM | Developer catalog հասանելի է։ Հաստատված մշտական $0 production հասանելիություն այս հաշվի համար չկա։ | — / չկա | Չստուգված։ [Պաշտոնական catalog](https://build.nvidia.com/explore/discover) |
 | Z.ai / GLM | Գնացուցակը տարբերվում է ըստ մոդելի։ Այս հաշվին հասանելի հաստատված անվճար ուղի չկա։ | — / չկա | Չստուգված։ [Գներ](https://docs.z.ai/guides/overview/pricing) |

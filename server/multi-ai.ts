@@ -1,18 +1,20 @@
 import { z } from 'zod'
 import { id, Problem, type DB } from './db'
 
-export const providers = ['ollama','llamacpp','openrouter','cloudflare'] as const
+export const providers = ['ollama','llamacpp','openrouter','cloudflare','groq'] as const
 export type Provider = typeof providers[number]
-export type AiPurpose = 'quiz' | 'interview' | 'code' | 'analytics'
+export type AiPurpose = 'quiz' | 'interview' | 'code' | 'analytics' | 'ask'
 export type CloudflareQuizMode = 'large' | 'large-armenian' | 'review'
 type Outcome = 'complete' | 'unavailable' | 'rate-limited' | 'quota-exhausted' | 'invalid' | 'restricted' | 'cancelled'
 type Target = {provider:Provider;model:string}
 type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;catalogMaterial?:boolean;signal?:AbortSignal;
-  schema?:Record<string,unknown>;cloudflareSchema?:Record<string,unknown>;cloudflareQuizMode?:CloudflareQuizMode}
+  schema?:Record<string,unknown>;cloudflareSchema?:Record<string,unknown>;cloudflareQuizMode?:CloudflareQuizMode;groqQuizSchema?:Record<string,unknown>}
 type Reply = {value:unknown;inputTokens:number|null;outputTokens:number|null}
 const local = 'http://127.0.0.1:11434'
 const llama = 'http://127.0.0.1:11435/v1'
 const router = 'https://openrouter.ai/api/v1'
+const groqApi = 'https://api.groq.com/openai/v1'
+const groqReviewedModels = ['openai/gpt-oss-20b']
 const cloudflareApi = 'https://api.cloudflare.com/client/v4/accounts/'
 const cloudflareModel = '@cf/google/gemma-4-26b-a4b-it'
 const cloudflareLargeQuizModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
@@ -24,6 +26,7 @@ const selectors = z.array(z.enum(providers)).max(providers.length).refine(values
 const privateOrder: Provider[]=['ollama','llamacpp']
 export const aiRoutingInput = z.strictObject({
   quiz:selectors,interview:selectors,code:selectors.default(privateOrder),analytics:selectors.default(privateOrder),
+  ask:selectors.default([...providers]),
   disabledModels:z.array(z.string().min(3).max(128)).max(20).default([]),
   concurrency:z.number().int().min(1).max(2),
 })
@@ -57,16 +60,22 @@ function cloudflareAccount() {
   if (process.env.BYTERIVAL_CLOUDFLARE_FREE_APPROVED !== '1' || !account || !/^[a-f0-9]{32}$/.test(account) || !token || !/^[a-zA-Z0-9_-]{30,200}$/.test(token)) return
   return {account,token}
 }
+function groqModels() {
+  const key=process.env.BYTERIVAL_GROQ_KEY
+  if(process.env.BYTERIVAL_GROQ_FREE_APPROVED!=='1'||!key||!/^gsk_[A-Za-z0-9_-]{25,160}$/.test(key))return []
+  return allowList(process.env.BYTERIVAL_GROQ_MODELS,/^[a-z0-9-]+\/[a-z0-9.-]+$/i).filter(model=>groqReviewedModels.includes(model))
+}
 function providerModels(provider:Provider) {
   if(provider==='ollama')return localModels()
   if(provider==='llamacpp')return llamaModels()
   if(provider==='cloudflare')return cloudflareAccount() ? cloudflareModels : []
+  if(provider==='groq')return groqModels()
   return cloudModels()
 }
 function targets(purpose:AiPurpose,order:Provider[],publicMaterial=false,catalogMaterial=false) {
   return order.filter(provider=>{
-    if(provider==='openrouter')return purpose==='quiz'&&publicMaterial
-    if(provider==='cloudflare')return purpose==='quiz'&&catalogMaterial
+    if(provider==='openrouter')return (purpose==='quiz'||purpose==='ask')&&publicMaterial
+    if(provider==='cloudflare'||provider==='groq')return (purpose==='quiz'||purpose==='ask')&&catalogMaterial
     return true
   }).flatMap(provider=>providerModels(provider).map(model=>({provider,model})))
 }
@@ -125,6 +134,7 @@ const cloudReply=z.object({
 const ollamaReply=z.object({message:z.object({content:z.string().max(56_000)}),
   done:z.literal(true),done_reason:z.literal('stop').optional(),prompt_eval_count:z.number().int().nonnegative().optional(),
   eval_count:z.number().int().nonnegative().optional()})
+const groqCatalog=z.object({data:z.array(z.object({id:z.string(),active:z.boolean().optional(),context_window:z.number().int().positive()}))})
 const ollamaTags=z.object({models:z.array(z.object({name:z.string(),digest:z.string(),
   remote_model:z.string().optional(),remote_host:z.string().optional(),size:z.number().nonnegative()}))})
 
@@ -157,7 +167,7 @@ async function call(target:Target,input:Input,signal:AbortSignal):Promise<Reply>
   }
   if(target.provider==='cloudflare'){
     const configuration=cloudflareAccount()
-    if (!configuration || input.purpose!=='quiz' || !input.catalogMaterial || !cloudflareModels.includes(model))
+    if (!configuration || (input.purpose!=='quiz' && input.purpose!=='ask') || !input.catalogMaterial || !cloudflareModels.includes(model))
       throw new ProviderFailure('restricted')
     const body=JSON.stringify({model,messages,store:false,max_completion_tokens:Math.min(input.maxOutput,cloudflareMaxOutput),
       stream:false,temperature:.2,...(model===cloudflareModel?{chat_template_kwargs:{enable_thinking:false}}:{}),
@@ -168,6 +178,26 @@ async function call(target:Target,input:Input,signal:AbortSignal):Promise<Reply>
     const result=cloudReply.parse(await requestJson(cloudflareApi+configuration.account+'/ai/v1/chat/completions',
       {method:'POST',signal,headers:{...headers,authorization:'Bearer '+configuration.token},body},160_000))
     return {value:JSON.parse(result.choices[0].message.content),inputTokens:result.usage?.prompt_tokens??null,outputTokens:result.usage?.completion_tokens??null}
+  }
+  if(target.provider==='groq'){
+    if(!input.catalogMaterial||!groqModels().includes(model))throw new ProviderFailure('restricted')
+    const auth={...headers,authorization:'Bearer '+process.env.BYTERIVAL_GROQ_KEY}
+    const catalog=groqCatalog.parse(await requestJson(groqApi+'/models',{headers:auth,signal,cache:'no-store'},128_000))
+    if(!catalog.data.some(entry=>entry.id===model&&entry.active!==false&&entry.context_window>=conservativeInputBytes+input.maxOutput))
+      throw new ProviderFailure('restricted',60_000)
+    const schema=input.groqQuizSchema??input.schema
+    const response_format=schema?{type:'json_schema',json_schema:{name:'byterival_output',strict:true,schema}}
+      :{type:'json_object'}
+    const slots=input.groqQuizSchema?.properties as Record<string,unknown>|undefined
+    if(slots)messages[0].content=input.instructions.replace('JSON {questions:[...]}',
+      'JSON with keys '+Object.keys(slots).join(', ')+' in question order')
+    const result=cloudReply.parse(await requestJson(groqApi+'/chat/completions',{
+      method:'POST',signal,headers:auth,body:JSON.stringify({model,messages,temperature:.2,stream:false,
+        max_completion_tokens:Math.min(3000,input.maxOutput),reasoning_effort:'low',response_format}),
+    },160_000))
+    const decoded=JSON.parse(result.choices[0].message.content) as Record<string,unknown>
+    return {value:slots?{questions:Object.keys(slots).map(key=>decoded[key])}:decoded,
+      inputTokens:result.usage?.prompt_tokens??null,outputTokens:result.usage?.completion_tokens??null}
   }
   const catalog=remoteModels.parse(await requestJson(router+'/models?max_price=0&supported_parameters=response_format&zdr=true',
     {signal,cache:'no-store'},768_000))
@@ -189,19 +219,22 @@ const health=new Map<string,{until:number;failures:number}>()
 const attemptKey=(target:Target)=>target.provider+':'+target.model
 function cooldown(target:Target,purpose?:AiPurpose){
   const key=attemptKey(target)
-  const taskKeys:AiPurpose[]=purpose?[purpose]:['quiz','interview','code','analytics']
+  const taskKeys:AiPurpose[]=purpose?[purpose]:['quiz','interview','code','analytics','ask']
   return Math.max(health.get(key)?.until??0,...taskKeys.map(task=>health.get(key+':'+task)?.until??0))
 }
 
-async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,now:number){
+async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,now:number,purpose:AiPurpose){
   return db.transaction(async()=>{
-    if(target.provider==='openrouter'||target.provider==='cloudflare'){
-      const perDay=target.provider==='cloudflare'?cloudflareDailyAttempts:50
+    if(target.provider==='openrouter'||target.provider==='cloudflare'||target.provider==='groq'){
+      const perDay=target.provider==='cloudflare'||target.provider==='groq'?cloudflareDailyAttempts:50
       const day=now-now%86_400_000
-      const counts=await db.one<{daily:number;recent:number}>(`SELECT coalesce(sum(CASE WHEN created>=? THEN 1 ELSE 0 END),0) AS daily,
-        coalesce(sum(CASE WHEN created>? THEN 1 ELSE 0 END),0) AS recent
-        FROM learning_ai_attempts WHERE provider=? AND created>=?`,day,now-60_000,target.provider,Math.min(day,now-60_000))
-      if((counts?.daily??0)>=perDay||(counts?.recent??0)>=20)return false
+      const counts=await db.one<{daily:number;recent:number;ask:number}>(`SELECT
+        coalesce(sum(CASE WHEN a.created>=? THEN 1 ELSE 0 END),0) AS daily,
+        coalesce(sum(CASE WHEN a.created>? THEN 1 ELSE 0 END),0) AS recent,
+        coalesce(sum(CASE WHEN a.created>=? AND u.purpose='ask' THEN 1 ELSE 0 END),0) AS ask
+        FROM learning_ai_attempts a JOIN learning_ai_usage u ON u.id=a.usage_id
+        WHERE a.provider=? AND a.created>=?`,day,now-60_000,day,target.provider,Math.min(day,now-60_000))
+      if((counts?.daily??0)>=perDay||(counts?.recent??0)>=20||(purpose==='ask'&&(counts?.ask??0)>=8))return false
     }
     await db.run("INSERT INTO learning_ai_attempts (id,usage_id,provider,model,created,elapsed_ms,status) VALUES (?,?,?,?,?,0,'reserved')",
       attempt,usage,target.provider,target.model,now)
@@ -211,8 +244,11 @@ async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,no
 
 export async function dispatchLearning<T>(db:DB,usage:string,input:Input,settings:AiRouting,validate:(value:unknown)=>T){
   const quizModel=input.cloudflareQuizMode?cloudflareLargeQuizModel:cloudflareModel
+  const groqSlots=input.groqQuizSchema?.properties
+  const groqCompatible=!groqSlots||Object.keys(groqSlots).length<=3
   const eligible=targets(input.purpose,settings[input.purpose],input.publicMaterial,input.catalogMaterial).filter(target=>
     (target.provider!=='cloudflare'||target.model===quizModel) &&
+    (target.provider!=='groq'||groqCompatible) &&
     cooldown(target,input.purpose)<=Date.now()&&!settings.disabledModels.includes(attemptKey(target)))
   const primary=eligible[0]
   const backup=eligible.find(candidate=>candidate.provider!==primary?.provider)??eligible[1]
@@ -226,7 +262,7 @@ export async function dispatchLearning<T>(db:DB,usage:string,input:Input,setting
     const key=attemptKey(target)
     const started=Date.now()
     const attempt=id()
-    if(!await reserveAttempt(db,attempt,usage,target,started))continue
+    if(!await reserveAttempt(db,attempt,usage,target,started,input.purpose))continue
     let outcome:Outcome='invalid'
     active.set(target.provider,(active.get(target.provider)??0)+1)
     let receivedContent = false

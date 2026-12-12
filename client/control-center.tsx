@@ -314,6 +314,8 @@ function SignIn({onSuccess,setup,recoveryMode=false}:{onSuccess:()=>void;setup:b
   </div>
 }
 
+import { AskAi } from './ask-ai'
+
 export function ControlCenter() {
   const {t}=useTranslation()
   const location=useLocation()
@@ -367,6 +369,7 @@ export function ControlCenter() {
           </>}
         </main>
       </div>}
+    {!browse&&<AskAi role="admin"/>}
     {form&&<ControlDialog form={form} onClose={()=>setForm(undefined)} onSave={refresh}/>}
   </div>
 }

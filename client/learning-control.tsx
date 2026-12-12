@@ -15,13 +15,13 @@ const formExample = {slug:'original-problem',title:'Original problem',difficulty
     topics:['Arithmetic'],examples:[{input:'',output:''}],starter:{Python:'def main():\n    pass\n'},timeMs:1000,memoryKb:65536},
   private:{tests:[{input:'',output:''}],reference:{}}}
 const endpoint='/admin/learning'
-const providerNames = {ollama:'Ollama',llamacpp:'llama.cpp',openrouter:'OpenRouter',cloudflare:'Cloudflare Workers AI'} as const
-const taskNames = {quiz:'AI Quiz Studio',interview:'AI Interview Arena',code:'AI practice hint',analytics:'AI study guidance'} as const
+const providerNames = {ollama:'Ollama',llamacpp:'llama.cpp',openrouter:'OpenRouter',cloudflare:'Cloudflare Workers AI',groq:'GroqCloud'} as const
+const taskNames = {quiz:'AI Quiz Studio',interview:'AI Interview Arena',code:'AI practice hint',analytics:'AI study guidance',ask:'Ask AI'} as const
 
 export function LearningControl({recent}:{recent:boolean}) {
   const source=useResource<View>(endpoint)
   const {t}=useTranslation()
-  return source.data?<ControlBody key={JSON.stringify([source.data.flags,source.data.ai,source.data.routing,source.data.careers,source.data.judge])}
+  return source.data?<ControlBody key={JSON.stringify([source.data.flags,source.data.ai,source.data.routing,source.data.careers,source.data.judge,source.data.askAi])}
     value={source.data} refresh={source.refresh} recent={recent}/>:<Alert>{t(source.error || '')}</Alert>
 }
 function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:boolean}) {
@@ -31,6 +31,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
   const [routing,setRouting]=useState(value.routing)
   const [careers,setCareers]=useState(value.careers.join('\n'))
   const [judge,setJudge]=useState(value.judge)
+  const [askAi,setAskAi]=useState(value.askAi)
   const [reason,setReason]=useState('')
   const [confirm,setConfirm]=useState(false)
   const [error,setError]=useState('')
@@ -80,6 +81,13 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
       <section className="panel learning-panel"><h2>{t('Feature Management')}</h2>
         {learningModules.map(key=><label className="learning-checkbox" key={key}><input type="checkbox" checked={flags[key]}
           onChange={event=>setFlags({...flags,[key]:event.target.checked})}/>{t(moduleNames[key])}</label>)}
+        <h3>{t('Ask AI')}</h3>
+        {([['enabled','Enable Ask AI'],['students','Enrolled students'],['independent','Independent students'],['lecturers','Lecturers'],['admin','Super Admin']] as const).map(([key,label])=>
+          <label className="learning-checkbox" key={key}><input type="checkbox" checked={askAi[key]}
+            onChange={event=>setAskAi({...askAi,[key]:event.target.checked})}/>{t(label)}</label>)}
+        {([['dailyUser','Daily requests per user',20],['dailyTotal','Daily platform requests',100],['retentionDays','Conversation retention days',90]] as const).map(([key,label,max])=>
+          <label key={key}>{t(label)}<input type="number" min={1} max={max} value={askAi[key]}
+            onChange={event=>setAskAi({...askAi,[key]:Number(event.target.value)})}/></label>)}
         <h3>{t('Interview Management')}</h3><label>{t('Career fields, one per line')}<textarea rows={5} value={careers} onChange={event=>setCareers(event.target.value)}/></label>
         <ul>{value.interviews.map(item=><li key={item.state}>{t(item.state)} · {item.total}</li>)}</ul>
       </section>
@@ -92,7 +100,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
           value={routing.concurrency} onChange={e=>setRouting({...routing,concurrency:Number(e.target.value)})}/></label>
         {(Object.keys(taskNames) as (keyof typeof taskNames)[]).map(task=><fieldset key={task} className="aurora2-routing">
           <legend>{t(taskNames[task])}</legend>
-          {value.providers.filter(node=>task==='quiz'||node.provider==='ollama'||node.provider==='llamacpp').map(({provider})=>{
+          {value.providers.filter(node=>task==='quiz'||task==='ask'||node.provider==='ollama'||node.provider==='llamacpp').map(({provider})=>{
             const order=routing[task]
             const index=order.indexOf(provider)
             return <div key={provider} className="learning-filters">
@@ -138,7 +146,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
       <h2>{t('Confirm changes')}</h2><label>{t('Reason')}<input value={reason} maxLength={240} onChange={e=>setReason(e.target.value)}/></label>
       <label className="learning-checkbox"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>{t('I confirm this administrative change.')}</label>
       <button className="button primary" disabled={!approved||pending} onClick={()=>void run(async()=>{
-        await api(endpoint,'PUT',{flags,ai,routing,careers:careers.split('\n').map(x=>x.trim()).filter(Boolean),judge,reason,confirm})
+        await api(endpoint,'PUT',{flags,ai,askAi,routing,careers:careers.split('\n').map(x=>x.trim()).filter(Boolean),judge,reason,confirm})
         window.dispatchEvent(new Event('byterival-learning-settings'))
       },'Learning settings saved')}>{t('Save settings')}</button>
       <Alert>{t(error)}</Alert>{note && <p role="status">{t(note)}</p>}

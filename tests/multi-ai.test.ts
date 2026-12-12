@@ -314,3 +314,27 @@ it('normalizes invalid credentials without exposing the provider response',async
     expect(await db.one('SELECT status FROM learning_ai_attempts')).toEqual({status:'restricted'})
   }finally{await db.close()}
 })
+
+it('falls back from rate-limited Cloudflare to an eligible Groq model while keeping private conversations local',async()=>{
+  configuredCloudflare()
+  vi.stubEnv('BYTERIVAL_GROQ_FREE_APPROVED','1')
+  vi.stubEnv('BYTERIVAL_GROQ_KEY','gsk_fixture_NotForExternalUse_001')
+  vi.stubEnv('BYTERIVAL_GROQ_MODELS','openai/gpt-oss-20b')
+  const db=await openDatabase(':memory:')
+  try{
+    const fetch=vi.fn(async (url:string)=>{
+      if(url.includes('api.cloudflare.com'))return new Response('',{status:429,headers:{'Retry-After':'1'}})
+      if(url.endsWith('/models'))return Response.json({data:[{id:'openai/gpt-oss-20b',active:true,context_window:131072}]})
+      expect(url).toBe('https://api.groq.com/openai/v1/chat/completions')
+      return Response.json({choices:[{message:{content:'{"ok":true}'},finish_reason:'stop'}]})
+    })
+    vi.stubGlobal('fetch',fetch)
+    await expect(generateLearning(db,{...task,purpose:'ask',publicMaterial:false,catalogMaterial:false},validate))
+      .rejects.toMatchObject({status:503})
+    expect(fetch).not.toHaveBeenCalled()
+    await expect(generateLearning(db,{...task,purpose:'ask',catalogMaterial:true},validate)).resolves.toEqual({result:{ok:true},provider:'groq'})
+    expect(await db.all('SELECT provider,status FROM learning_ai_attempts ORDER BY provider')).toEqual([
+      {provider:'cloudflare',status:'rate-limited'},{provider:'groq',status:'complete'},
+    ])
+  }finally{await db.close()}
+})

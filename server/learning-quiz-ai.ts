@@ -126,13 +126,13 @@ export function wireToNative(value:unknown,input:Input){
   return nativeGenerated({questions},input)
 }
 
-function providerQuizSchema(input:Input){
+function providerQuizSchema(input:Input, keyed=false){
   const item=quizWire.shape.questions.element
   const requested=Array.from({length:input.count},(_,i)=>input.kinds[i%input.kinds.length])
   const shape={text:item.shape.text,...(input.explanations?{explanation:item.shape.explanation.unwrap()}:{})}
   const choices=item.shape.choices.unwrap().length(4)
   const oneCorrect=z.array(z.number().int().min(0).max(3)).length(1)
-  const twoCorrect=z.union([
+  const twoCorrect=keyed?z.array(z.number().int().min(0).max(3)).length(2):z.union([
     z.tuple([z.literal(0),z.literal(1)]),z.tuple([z.literal(0),z.literal(2)]),z.tuple([z.literal(0),z.literal(3)]),
     z.tuple([z.literal(1),z.literal(2)]),z.tuple([z.literal(1),z.literal(3)]),z.tuple([z.literal(2),z.literal(3)]),
   ])
@@ -143,7 +143,8 @@ function providerQuizSchema(input:Input){
     single:{choices,correct:oneCorrect},multiple:{choices,correct:twoCorrect},
     code:{choices,correct:oneCorrect,code:item.shape.code.unwrap().min(1),language:item.shape.language.unwrap()},
   }
-  const forType=(kind:QuestionType)=>z.object({...shape,...answerShapes[kind]})
+  const forType=(kind:QuestionType)=>z.strictObject({...shape,...answerShapes[kind]})
+  if(keyed)return z.strictObject(Object.fromEntries(requested.map((kind,index)=>['q'+(index+1),forType(kind)])))
   const first=forType(requested[0])
   const questions=new Set(requested).size===1
     ?z.array(first).length(input.count)
@@ -162,7 +163,8 @@ export async function quizGeneration(db: DB, owner:string, input: Input, signal?
     if(aiProvider('quiz',publicMaterial,routing)==='disabled'&&aiProvider('quiz',publicMaterial,routing,true)==='multi'){
       const planSchema=z.strictObject({variants:z.array(z.number().int().min(0).max(5)).length(input.count)})
       const plan=await generateLearning(db,{
-        principal,purpose:'quiz',signal,catalogMaterial:true,providerOnly:'cloudflare',cloudflareQuizMode:'review',maxOutput:150,
+        principal,purpose:'quiz',signal,catalogMaterial:true,cloudflareQuizMode:'review',maxOutput:150,
+        schema:z.toJSONSchema(planSchema,{target:'draft-7'}),
         cloudflareSchema:z.toJSONSchema(planSchema,{target:'draft-2020-12'}),
         instructions:`Plan one public Python exercise variant for each requested question type, in order.
         Pick a varied index from 0 to 5 for each item. For typed questions, the indexes select len, sum, min, max, sorted and abs, respectively.
@@ -186,6 +188,7 @@ export async function quizGeneration(db: DB, owner:string, input: Input, signal?
       seconds:input.seconds,points:input.points,explanations:input.explanations},
     schema:z.toJSONSchema(schema,{target:'draft-7'}),
     cloudflareSchema:catalogTopic ? z.toJSONSchema(schema,{target:'draft-2020-12'}) : undefined,
+    groqQuizSchema:catalogTopic ? z.toJSONSchema(providerQuizSchema(input,true),{target:'draft-2020-12'}) : undefined,
     cloudflareQuizMode:input.count>3?(input.language==='hy'?'large-armenian':'large'):undefined,
     instructions:`Write a quiz in the requested language. If hy, write the question and explanation in natural Armenian (հայերեն).
     Return ONLY JSON {questions:[...]}. Produce exactly one question for each requested type, in order. Every item has text.
@@ -202,12 +205,13 @@ export async function quizGeneration(db: DB, owner:string, input: Input, signal?
     return {questions:wireToNative(wire,input),wire}
   })
   const {questions,wire}=generated.result
-  if(generated.provider!=='cloudflare'||!catalogTopic||!input.explanations||!wire)
+  if(!['cloudflare','groq','openrouter'].includes(generated.provider)||!catalogTopic||!input.explanations||!wire)
     return {result:questions,provider:generated.provider}
 
   const reviewSchema=z.strictObject({supported:z.array(z.boolean()).length(questions.length)})
   const reviewed=await generateLearning(db,{
-    principal,purpose:'quiz',signal,catalogMaterial:true,providerOnly:'cloudflare',cloudflareQuizMode:'review',maxOutput:400,
+    principal,purpose:'quiz',signal,publicMaterial,catalogMaterial:true,cloudflareQuizMode:'review',maxOutput:400,
+    schema:z.toJSONSchema(reviewSchema,{target:'draft-7'}),
     cloudflareSchema:z.toJSONSchema(reviewSchema,{target:'draft-2020-12'}),
     instructions:`Independently audit the answer key and explanation for each generated draft item.
     Use the question and compute its answer yourself. For code, trace it and compare its exact output and output type.

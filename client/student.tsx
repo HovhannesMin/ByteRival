@@ -29,6 +29,7 @@ const modeDescriptions: Record<PracticeMode, string> = {
 const modeIcons = { classic: BookOpen, lightning: Zap, level: Layers, neural: BrainCircuit }
 
 import { StudentNavigation } from './student-navigation'
+import { AskAi } from './ask-ai'
 
 export function StudentShell() {
   const { t } = useTranslation()
@@ -173,6 +174,7 @@ export function StudentShell() {
       <Alert>{error}</Alert>
       <StudentContext.Provider value={user}><div className="aurora-page-enter" key={location.pathname}><Outlet context={auth.refresh} /></div></StudentContext.Provider>
     </main>}
+    {user&&<AskAi role="student"/>}
   </div>
 }
 

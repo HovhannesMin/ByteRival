@@ -39,6 +39,10 @@ The shared AI service enforces database-backed daily quotas and short process co
 
 See the [Armenian preview, administration and rollout guide](docs/LEARNING_UNIVERSE_HY.md).
 
+Ask AI shares the provider gateway and uses its own user, daily and in-flight budgets. In cloud mode, the gateway receives only catalog topics and follow-up selections. The private mode requires an eligible local provider, and only sends a bounded conversation context. Conversation ownership is derived from the verified account and role. PostgreSQL stores chat and turn records separately from student and classroom data. The API checks ranked-room participation before generation and before committing a result. Visibility is scoped to authenticated workspaces and excludes gameplay.
+
+GroqCloud eligibility requires an operator-confirmed Free account, a dedicated key and an allowlisted model in the current official catalog. It can handle public Ask AI, validated short quiz drafts, and compact quiz plans and reviews. Model routing still applies the original trust scope when it falls back. Provider caps are shared across features, and at most eight daily attempts per cloud provider are available to Ask AI.
+
 ## Authority and identity
 
 - Lecturer password digests use individually salted scrypt. The server stores digests of opaque browser and participant tokens. Cookies are HttpOnly and same-site, with Secure enabled in production.

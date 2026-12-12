@@ -168,6 +168,8 @@ function Login({ onLogin }: { onLogin: (user: Lecturer) => void }) {
 
 import { useLearningFlags } from './learning-context'
 
+import { AskAi } from './ask-ai'
+
 export function Admin() {
   const { t } = useTranslation()
   const auth = useResource<Auth>('/auth')
@@ -335,6 +337,7 @@ function Shell({
           )}
         </main>
       </div>
+      <AskAi role="lecturer"/>
     </div>
   )
 }

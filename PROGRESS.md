@@ -2,6 +2,13 @@
 
 Updated 2026-12-12.
 
+## Ask AI and a second free provider
+
+- Connected a dedicated GroqCloud Free key alongside Cloudflare. The official models API returned an active GPT-OSS 20B model. Real English and Armenian JSON requests succeeded. A controlled Cloudflare 429 routed to real Groq inference.
+- Added Ask AI in the authenticated workspaces with separate budgets, owned conversation history, cancellation, idempotency and ranked-game authorization checks. The cloud path accepts a fixed public topic and follow-up catalog. Free-form messages are eligible only on private providers.
+- Rehearsed migrations 036 and 037 in a socket-only restore of a fresh Neon backup. The fingerprints of 15 protected tables matched production and the rehearsed migration. Large mixed English generation continues to use Cloudflare because the eight-question Groq response failed validation.
+- See [the Armenian provider and release notes](docs/MULTI_AI_ASK_RELEASE_HY.md).
+
 ## Cloudflare Workers AI
 
 - Added the public-topic Quiz Studio route, daily attempt ceiling and structured output validation. The Cloudflare path is restricted to built-in topics and the production switch requires a verified Workers Free account.
