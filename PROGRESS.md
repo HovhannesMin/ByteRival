@@ -1,11 +1,11 @@
 # ByteRival progress
 
-Updated 2026-12-11.
+Updated 2026-12-12.
 
 ## Cloudflare Workers AI
 
 - Added the public-topic Quiz Studio route, daily attempt ceiling and structured output validation. The Cloudflare path is restricted to built-in topics and the production switch requires a verified Workers Free account.
-- Enabled the catalog-only module on Render Free with a scoped Workers AI token. The first live mixed-format request exposed a schema dialect mismatch. The adapter now sends Cloudflare Draft 2020-12 tuples and disables optional model reasoning. The corrected request passed a real three-question Python smoke test. Larger English drafts use Llama 3.3 70B Fast with a 35-second provider deadline and start at eight questions. Gemma remains the route for smaller and Armenian drafts. [Cloudflare activation and rollback](docs/CLOUDFLARE_QUIZ_STUDIO_HY.md)
+- Enabled the catalog-only module on Render Free with a scoped Workers AI token. The first live mixed-format request exposed a schema dialect mismatch. The adapter now sends Cloudflare Draft 2020-12 tuples and disables optional model reasoning. The corrected request passed a real three-question Python smoke test. Larger English and Armenian drafts use Llama 3.3 70B Fast with respective 35- and 58-second provider deadlines and start at eight questions. An independent Free-tier review withholds unsupported explanations. A real review rejected a Python list-versus-sum contradiction and preserved a valid control. [Cloudflare activation and rollback](docs/CLOUDFLARE_QUIZ_STUDIO_HY.md)
 
 ## AI platform repair
 

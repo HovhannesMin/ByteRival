@@ -4,10 +4,11 @@ import { id, Problem, type DB } from './db'
 export const providers = ['ollama','llamacpp','openrouter','cloudflare'] as const
 export type Provider = typeof providers[number]
 export type AiPurpose = 'quiz' | 'interview' | 'code' | 'analytics'
+export type CloudflareQuizMode = 'large' | 'large-armenian' | 'review'
 type Outcome = 'complete' | 'unavailable' | 'rate-limited' | 'quota-exhausted' | 'invalid' | 'restricted' | 'cancelled'
 type Target = {provider:Provider;model:string}
 type Input = {purpose:AiPurpose;instructions:string;input:string;maxOutput:number;publicMaterial?:boolean;catalogMaterial?:boolean;signal?:AbortSignal;
-  schema?:Record<string,unknown>;cloudflareSchema?:Record<string,unknown>;cloudflareLargeQuiz?:boolean}
+  schema?:Record<string,unknown>;cloudflareSchema?:Record<string,unknown>;cloudflareQuizMode?:CloudflareQuizMode}
 type Reply = {value:unknown;inputTokens:number|null;outputTokens:number|null}
 const local = 'http://127.0.0.1:11434'
 const llama = 'http://127.0.0.1:11435/v1'
@@ -16,7 +17,7 @@ const cloudflareApi = 'https://api.cloudflare.com/client/v4/accounts/'
 const cloudflareModel = '@cf/google/gemma-4-26b-a4b-it'
 const cloudflareLargeQuizModel = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 const cloudflareModels = [cloudflareModel, cloudflareLargeQuizModel]
-const cloudflareLargeQuizTimeout = 35_000
+const cloudflareQuizTimeouts: Record<CloudflareQuizMode,number> = {large:35_000,'large-armenian':58_000,review:25_000}
 const cloudflareDailyAttempts = 30
 const cloudflareMaxOutput = 3000
 const selectors = z.array(z.enum(providers)).max(providers.length).refine(values=>new Set(values).size===values.length)
@@ -209,15 +210,16 @@ async function reserveAttempt(db:DB,attempt:string,usage:string,target:Target,no
 }
 
 export async function dispatchLearning<T>(db:DB,usage:string,input:Input,settings:AiRouting,validate:(value:unknown)=>T){
-  const quizModel=input.cloudflareLargeQuiz?cloudflareLargeQuizModel:cloudflareModel
+  const quizModel=input.cloudflareQuizMode?cloudflareLargeQuizModel:cloudflareModel
   const eligible=targets(input.purpose,settings[input.purpose],input.publicMaterial,input.catalogMaterial).filter(target=>
     (target.provider!=='cloudflare'||target.model===quizModel) &&
     cooldown(target,input.purpose)<=Date.now()&&!settings.disabledModels.includes(attemptKey(target)))
   const primary=eligible[0]
   const backup=eligible.find(candidate=>candidate.provider!==primary?.provider)??eligible[1]
   const candidates=primary?(backup?[primary,backup]:[primary]):[]
-  const largeCloudflareQuiz=candidates.some(target=>target.provider==='cloudflare'&&target.model===cloudflareLargeQuizModel)
-  const total=AbortSignal.any([AbortSignal.timeout(largeCloudflareQuiz?cloudflareLargeQuizTimeout+10_000:24_000),
+  const cloudflareTimeout=input.cloudflareQuizMode ? cloudflareQuizTimeouts[input.cloudflareQuizMode] : undefined
+  const usesCloudflare=candidates.some(target=>target.provider==='cloudflare')
+  const total=AbortSignal.any([AbortSignal.timeout(usesCloudflare&&cloudflareTimeout?cloudflareTimeout+10_000:24_000),
     ...(input.signal?[input.signal]:[])])
   for(const [index,target] of candidates.entries()){
     if(total.aborted)break
@@ -229,7 +231,8 @@ export async function dispatchLearning<T>(db:DB,usage:string,input:Input,setting
     active.set(target.provider,(active.get(target.provider)??0)+1)
     let receivedContent = false
     try{
-      const timeout=target.model===cloudflareLargeQuizModel?cloudflareLargeQuizTimeout:index===0&&candidates.length>1?10_000:19_000
+      const normalTimeout=index===0&&candidates.length>1?10_000:19_000
+      const timeout=target.provider==='cloudflare'?(cloudflareTimeout??normalTimeout):normalTimeout
       const reply=await call(target,input,AbortSignal.any([total,AbortSignal.timeout(timeout)]))
       receivedContent = true
       const result=validate(reply.value)

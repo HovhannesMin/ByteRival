@@ -79,7 +79,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const [consent,setConsent] = useState(false)
   const [locale,setLocale] = useState(language)
   const [difficulty,setDifficulty] = useState<NonNullable<Question['difficulty']>|'mixed'>('medium')
-  const [selectedCount,setCount] = useState<number>()
+  const [count,setCount] = useState(8)
   const [seconds,setSeconds] = useState(30)
   const [points,setPoints] = useState(1000)
   const [explanations,setExplanations] = useState(true)
@@ -97,7 +97,6 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
   const activeCourses = courses.filter(x=>!x.archived)
   const courseId = course || activeCourses[0]?.id || ''
   const catalogOnly = status.data?.catalogOnly === true
-  const count = selectedCount ?? (catalogOnly && locale==='hy' ? 3 : 8)
   const chosenTopic = catalogQuizTopic(topic)
   const canGenerate = Boolean(status.data && status.data.provider !== 'disabled' &&
     (catalogOnly ? chosenTopic : status.data.privateMaterial !== false || !(file || prompt.trim() || objectives.trim())))
@@ -114,7 +113,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
       setStage('generate')
       const targets = replace.map(key=>questions.find(q=>q.id===key)!).filter(Boolean)
       const requested = targets.length ? targets.map(q=>force ?? q.type) : kinds
-      const data = await api<{result:Question[];provider:Provider}>(endpoint,'POST',{
+      const data = await api<{result:Question[];provider:Provider;explanationsWithheld?:number}>(endpoint,'POST',{
         topic:catalogOnly ? chosenTopic : topic,consent,language:locale,difficulty,kinds:requested,seconds,points,
         ...(catalogOnly ? {} : {prompt,objectives,file:material}),
         count:targets.length || count,explanations,
@@ -122,6 +121,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
       const replacements = new Map(targets.map((q,index)=>[q.id,data.result[index]]))
       setQuestions(targets.length ? questions.map(q=>replacements.get(q.id) ?? q) : data.result)
       setSelection([]); setProvider(data.provider)
+      if(data.explanationsWithheld) setNotice('Some explanations were withheld because the AI could not confirm that they match the answer keys.')
     } catch (error) {
       if(request.signal.aborted)setNotice('Generation cancelled.')
       else setError((error as Error).message)
@@ -213,7 +213,7 @@ function QuizComposer({ personal=false, initial, courses=[] }:{personal?:boolean
       <div className="aurora2-studio-actions">
       <label className="learning-checkbox"><input type="checkbox" checked={explanations} onChange={e=>setExplanations(e.target.checked)}/>{t('Include explanations')}</label>
       <label className="learning-checkbox"><input type="checkbox" required checked={consent} onChange={e=>setConsent(e.target.checked)}/>
-        {t(catalogOnly ? 'I allow the selected public topic and quiz settings to be sent to Cloudflare Workers AI.'
+        {t(catalogOnly ? 'I allow Cloudflare Workers AI to use the public topic and quiz settings and review the generated questions.'
           : 'I allow educational text to be processed by the configured AI provider. I removed private student and account information.')}</label>
       <div className="learning-filters"><button className="button primary" disabled={busy || !kinds.length || !canGenerate}>{t(busy ? 'Working…' : 'Generate draft')}</button>
         {stage&&<button type="button" className="button secondary" onClick={()=>activeRequest.current?.abort()}>{t('Cancel generation')}</button>}</div>

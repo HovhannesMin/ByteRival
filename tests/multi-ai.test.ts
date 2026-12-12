@@ -180,7 +180,7 @@ it('sends only a canonical public quiz topic with validated structured options t
   }finally{await db.close()}
 })
 
-it('generates all eight English quiz formats in one bounded Workers AI call',async()=>{
+it.each([['en',35_000],['hy',58_000]] as const)('generates all eight quiz formats in one bounded %s Workers AI call',async(language,deadline)=>{
   configuredCloudflare()
   const db=await openDatabase(':memory:')
   const timeout=vi.spyOn(AbortSignal,'timeout')
@@ -192,7 +192,7 @@ it('generates all eight English quiz formats in one bounded Workers AI call',asy
       expect(body).toMatchObject({model,store:false,stream:false,max_completion_tokens:3000,
         response_format:{type:'json_schema',json_schema:{schema:{properties:{questions:{minItems:8,maxItems:8}}}}}})
       expect(body).not.toHaveProperty('chat_template_kwargs')
-      expect(JSON.parse(body.messages[1].content)).toMatchObject({types:kinds,language:'en',topic:'Python programming'})
+      expect(JSON.parse(body.messages[1].content)).toMatchObject({types:kinds,language,topic:'Python programming'})
       const questions=[
         {text:'Which type stores a whole number?',choices:['int','str','list','dict'],correct:[0]},
         {text:'A Python tuple is immutable.',truth:true},
@@ -203,18 +203,53 @@ it('generates all eight English quiz formats in one bounded Workers AI call',asy
         {text:'Which function counts items in a list?',accepted:['len']},
         {text:'Match each literal to its Python type.',pairs:[{left:'1',right:'int'},{left:'False',right:'bool'}]},
       ]
+      const armenian=['Ո՞ր տիպն է պահում ամբողջ թիվ։','Python-ի կորտեժն անփոփոխ է։','Ընտրեք Python-ի հաջորդականությունները։',
+        'Ի՞նչ կարտածի այս կոդը։','Ո՞ր թեման կցանկանաք սովորել։','Կարգավորեք վերագրման և արտածման քայլերը։',
+        'Ո՞ր ֆունկցիան է հաշվում ցուցակի տարրերը։','Համապատասխանեցրեք արժեքները տիպերին։']
+      if(language==='hy')questions.forEach((question,index)=>{question.text=armenian[index]})
       return Response.json({choices:[{message:{content:JSON.stringify({questions})},finish_reason:'stop'}]})
     })
     vi.stubGlobal('fetch',fetch)
-    const draft=quizGenerationInput.parse({topic:'Python programming',language:'en',difficulty:'medium',kinds,
+    const draft=quizGenerationInput.parse({topic:'Python programming',language,difficulty:'medium',kinds,
       count:8,consent:true,seconds:30,points:1000,explanations:false})
     const generated=await quizGeneration(db,'fictional-teacher',draft)
     expect(generated.provider).toBe('cloudflare')
     expect(generated.result.map(question=>question.type)).toEqual(kinds)
-    expect(timeout).toHaveBeenCalledWith(35_000)
+    expect(timeout).toHaveBeenCalledWith(deadline)
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(await db.one('SELECT model,status FROM learning_ai_attempts')).toEqual({model,status:'complete'})
   }finally{timeout.mockRestore();await db.close()}
+})
+
+it('withholds conflicting public quiz explanations and preserves verified explanations and keys',async()=>{
+  configuredCloudflare()
+  const db=await openDatabase(':memory:')
+  try{
+    const questions=[
+      {text:'What is printed by this code?',code:'print([i*i for i in [1, 2, 3]])',language:'Python',
+        choices:['[1, 4, 9]','14','[1, 2, 3]','9'],correct:[0],explanation:'It prints the sum of the squares.'},
+      {text:'A Python list has a defined order.',truth:true,explanation:'A list preserves the order of its elements.'},
+    ]
+    const fetch=vi.fn(async (_url:string, init:RequestInit)=>{
+      const body=JSON.parse(String(init.body))
+      if(body.response_format.json_schema.schema.properties.supported){
+        const review=JSON.parse(body.messages[1].content)
+        expect(review).toEqual({topic:'Python programming',language:'en',types:['code','boolean'],questions})
+        expect(body.messages[1].content).not.toContain('fictional-teacher')
+        return Response.json({choices:[{message:{content:'{"supported":[false,true]}'},finish_reason:'stop'}]})
+      }
+      return Response.json({choices:[{message:{content:JSON.stringify({questions})},finish_reason:'stop'}]})
+    })
+    vi.stubGlobal('fetch',fetch)
+    const draft=quizGenerationInput.parse({topic:'Python programming',language:'en',difficulty:'easy',kinds:['code','boolean'],
+      count:2,consent:true,seconds:30,points:100,explanations:true})
+    const generated=await quizGeneration(db,'fictional-teacher',draft)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(generated.explanationsWithheld).toBe(1)
+    expect(generated.result.map(question=>question.explanation)).toEqual(['',questions[1].explanation])
+    expect(generated.result[0].answers.find(answer=>answer.correct)?.text).toBe('[1, 4, 9]')
+    expect(generated.result[1].answers.find(answer=>answer.correct)?.text).toBe('True')
+  }finally{await db.close()}
 })
 
 it('keeps Workers AI within the daily safety cap even for failed or in-flight calls',async()=>{
