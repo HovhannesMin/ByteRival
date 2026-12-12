@@ -4,6 +4,8 @@ import { id, Problem, type DB } from './db'
 import { aiProvider, educationalText, generateLearning, requireArmenian } from './learning-ai'
 import { catalogQuizTopic } from '../shared/quiz-ai-topics'
 import { materialFile, materialText } from './learning-materials'
+import { aiRouting } from './multi-ai'
+import { armenianPythonQuestion } from './learning-python-quiz-hy'
 
 const kinds = z.array(z.enum(types)).min(1).max(12)
 export const quizGenerationInput = z.strictObject({
@@ -152,13 +154,33 @@ function providerQuizSchema(input:Input){
 export async function quizGeneration(db: DB, owner:string, input: Input, signal?:AbortSignal, role:'lecturer'|'student'='lecturer') {
   const topicOnly = !input.file && !input.prompt.trim() && !input.objectives.trim()
   const catalogTopic = topicOnly ? catalogQuizTopic(input.topic) : undefined
+  const principal=role+':'+owner
+  const publicMaterial=role==='lecturer'&&topicOnly
+  const requested=Array.from({length:input.count},(_,index)=>input.kinds[index%input.kinds.length])
+  if(input.language==='hy'&&catalogTopic==='Python programming'){
+    const routing=await aiRouting(db)
+    if(aiProvider('quiz',publicMaterial,routing)==='disabled'&&aiProvider('quiz',publicMaterial,routing,true)==='multi'){
+      const planSchema=z.strictObject({variants:z.array(z.number().int().min(0).max(5)).length(input.count)})
+      const plan=await generateLearning(db,{
+        principal,purpose:'quiz',signal,catalogMaterial:true,providerOnly:'cloudflare',cloudflareQuizMode:'review',maxOutput:150,
+        cloudflareSchema:z.toJSONSchema(planSchema,{target:'draft-2020-12'}),
+        instructions:`Plan one public Python exercise variant for each requested question type, in order.
+        Pick a varied index from 0 to 5 for each item. For typed questions, the indexes select len, sum, min, max, sorted and abs, respectively.
+        Use the selected difficulty and vary the examples. Return only JSON {variants:[...]} with no explanation.`,
+        input:{topic:catalogTopic,difficulty:input.difficulty,types:requested},
+        mock:()=>({variants:[]}),
+      },value=>planSchema.parse(value))
+      const questions=plan.result.variants.map((variant,index)=>
+        armenianPythonQuestion(requested[index],variant,index,questionDifficulty(input,index)))
+      return {result:wireToNative({questions},input),provider:plan.provider}
+    }
+  }
   const source = educationalText([input.prompt,await materialText(input.file)].filter(Boolean).join('\n')).slice(0,12_000)
   const schema = providerQuizSchema(input)
-  const principal=role+':'+owner
   const generated=await generateLearning(db,{
-    principal,purpose:'quiz',signal,publicMaterial:role==='lecturer'&&topicOnly,catalogMaterial:catalogTopic!==undefined,
+    principal,purpose:'quiz',signal,publicMaterial,catalogMaterial:catalogTopic!==undefined,
     input:{topic:catalogTopic ?? educationalText(input.topic),source,objectives:educationalText(input.objectives),language:input.language,
-      types:Array.from({length:input.count},(_,index)=>input.kinds[index%input.kinds.length]),
+      types:requested,
       difficulty:input.difficulty,difficultyByQuestion:input.difficulty==='mixed'
         ? Array.from({length:input.count},(_,index)=>questionDifficulty(input,index)) : undefined,
       seconds:input.seconds,points:input.points,explanations:input.explanations},

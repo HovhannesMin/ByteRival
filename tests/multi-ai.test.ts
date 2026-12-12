@@ -192,7 +192,7 @@ it.each([['en',35_000],['hy',58_000]] as const)('generates all eight quiz format
       expect(body).toMatchObject({model,store:false,stream:false,max_completion_tokens:3000,
         response_format:{type:'json_schema',json_schema:{schema:{properties:{questions:{minItems:8,maxItems:8}}}}}})
       expect(body).not.toHaveProperty('chat_template_kwargs')
-      expect(JSON.parse(body.messages[1].content)).toMatchObject({types:kinds,language,topic:'Python programming'})
+      expect(JSON.parse(body.messages[1].content)).toMatchObject({types:kinds,language,topic:'Data structures'})
       const questions=[
         {text:'Which type stores a whole number?',choices:['int','str','list','dict'],correct:[0]},
         {text:'A Python tuple is immutable.',truth:true},
@@ -210,7 +210,7 @@ it.each([['en',35_000],['hy',58_000]] as const)('generates all eight quiz format
       return Response.json({choices:[{message:{content:JSON.stringify({questions})},finish_reason:'stop'}]})
     })
     vi.stubGlobal('fetch',fetch)
-    const draft=quizGenerationInput.parse({topic:'Python programming',language,difficulty:'medium',kinds,
+    const draft=quizGenerationInput.parse({topic:'Data structures',language,difficulty:'medium',kinds,
       count:8,consent:true,seconds:30,points:1000,explanations:false})
     const generated=await quizGeneration(db,'fictional-teacher',draft)
     expect(generated.provider).toBe('cloudflare')
@@ -219,6 +219,36 @@ it.each([['en',35_000],['hy',58_000]] as const)('generates all eight quiz format
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(await db.one('SELECT model,status FROM learning_ai_attempts')).toEqual({model,status:'complete'})
   }finally{timeout.mockRestore();await db.close()}
+})
+
+it('uses the cloud plan to build eight Armenian Python questions from the same facts as their answers',async()=>{
+  configuredCloudflare()
+  const db=await openDatabase(':memory:')
+  try{
+    const kinds=['single','boolean','multiple','code','poll','puzzle','typed','match']
+    const fetch=vi.fn(async (_url:string, init:RequestInit)=>{
+      const body=JSON.parse(String(init.body))
+      expect(body).toMatchObject({store:false,max_completion_tokens:150,
+        response_format:{type:'json_schema',json_schema:{schema:{properties:{variants:{minItems:8,maxItems:8}}}}}})
+      expect(JSON.parse(body.messages[1].content)).toEqual({topic:'Python programming',difficulty:'medium',types:kinds})
+      return Response.json({choices:[{message:{content:'{"variants":[0,1,2,3,4,5,0,1]}'},finish_reason:'stop'}]})
+    })
+    vi.stubGlobal('fetch',fetch)
+    const draft=quizGenerationInput.parse({topic:'Python programming',language:'hy',difficulty:'medium',kinds,
+      count:8,consent:true,seconds:30,points:1000,explanations:true})
+    const quiz=await quizGeneration(db,'fictional-teacher',draft)
+    expect(quiz.provider).toBe('cloudflare')
+    expect(quiz.result.map(question=>question.type)).toEqual(kinds)
+    expect(quiz.result.every(question=>/[Ա-և]/u.test(question.text)&&/[Ա-և]/u.test(question.explanation))).toBe(true)
+    const code=quiz.result[3]
+    expect(code.code).toBe('print([value ** 2 for value in [14, 15, 16]])')
+    expect(code.answers.find(answer=>answer.correct)?.text).toBe('[196, 225, 256]')
+    expect(code.explanation).toContain('[196, 225, 256]')
+    expect(code.explanation).toContain('Գումար չի հաշվում։')
+    expect(quiz.result[4].answers.every(answer=>!answer.correct)).toBe(true)
+    expect(quiz.result[6].interaction).toMatchObject({kind:'typed',accepted:['len']})
+    expect(fetch).toHaveBeenCalledTimes(1)
+  }finally{await db.close()}
 })
 
 it('withholds conflicting public quiz explanations and preserves verified explanations and keys',async()=>{
