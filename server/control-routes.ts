@@ -1,3 +1,4 @@
+import { checkExecution } from './execution'
 import { aiProvider, generateLearning, requireArmenian } from './learning-ai'
 import { providers } from './multi-ai'
 import { changeLearningSettings, learningControl, learningControlInput } from './learning-control'
@@ -172,6 +173,11 @@ export function controlRouter(db:DB,deps:ControlDeps) {
     const input=body(learningControlInput,req.body)
     await withControlChange(db,res.locals.control,'learning-settings',undefined,input.reason,()=>changeLearningSettings(db,input))
     res.sendStatus(204)
+  })
+  router.post('/learning/execution/test',changes,limit(6,60_000,'Too many connection tests.'),async(req,res)=>{
+    const input=body(z.strictObject({test:z.enum(['refresh','C','C++','Python']),reason:z.string().trim().min(5).max(240),confirm:z.literal(true)}),req.body)
+    await withControlChange(db,res.locals.control,'learning-execution-test',input.test,input.reason,async()=>{})
+    res.json(await checkExecution(db,input.test))
   })
   router.post('/learning/providers/test',changes,limit(6,60_000,'Too many connection tests.'),async(req,res)=>{
     const input=body(z.strictObject({provider:z.enum(providers),test:z.enum(['connection','hy','en','coding','interview','stream','json','fallback']).default('connection'),reason:z.string().trim().min(5).max(240),confirm:z.literal(true)}),req.body)

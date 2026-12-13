@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { matchPath, NavLink, useLocation } from 'react-router-dom'
 import {
   BookOpen, BrainCircuit, ChartNoAxesCombined, ChevronDown, Code2, FileCheck2, Gamepad2, GraduationCap, House,
-  LayoutGrid, Presentation, Radio, Settings, Signal, Trophy, Users, type LucideIcon,
+  LayoutGrid, Presentation, Radio, Settings, Signal, SquareTerminal, Trophy, Users, type LucideIcon,
 } from 'lucide-react'
 import type { LearningModule } from '../shared/learning-modules'
 import { useLearningFlags } from './learning-context'
@@ -24,6 +24,7 @@ const groups: { label: string; tone: string; icon: LucideIcon; links: Destinatio
   { label: 'Live quizzes', tone: 'live', icon: Radio, links: [
     { label: 'Join Game', path: '/join', icon: Signal },
     { label: 'Host a Live Quiz', path: '/student/live', icon: Presentation },
+    { label: 'Code Battle', path: '/student/code-battle', icon: SquareTerminal },
     { label: 'Join a Group', path: '/student/enrollment', icon: Users },
   ] },
   { label: 'Progress', tone: 'progress', icon: ChartNoAxesCombined, links: [

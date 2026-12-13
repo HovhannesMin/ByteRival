@@ -1,3 +1,4 @@
+import { ExecutionPanel } from './execution-panel'
 import { useState, type FormEvent } from 'react'
 import { api, date } from './api'
 import { useResource } from './state'
@@ -24,11 +25,12 @@ const taskNames = {quiz:'AI Quiz Studio',interview:'AI Interview Arena',code:'AI
 export function LearningControl({recent}:{recent:boolean}) {
   const source=useResource<View>(endpoint)
   const {t}=useTranslation()
-  return source.data?<ControlBody key={JSON.stringify([source.data.flags,source.data.ai,source.data.routing,source.data.careers,source.data.judge,source.data.askAi])}
+  return source.data?<ControlBody key={JSON.stringify([source.data.flags,source.data.ai,source.data.routing,source.data.careers,source.data.judge,source.data.askAi,source.data.execution.settings])}
     value={source.data} refresh={source.refresh} recent={recent}/>:<Alert>{t(source.error || '')}</Alert>
 }
 function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:boolean}) {
   const {t}=useTranslation()
+  const [execution,setExecution]=useState(value.execution.settings)
   const [flags,setFlags]=useState(value.flags)
   const [ai,setAi]=useState(value.ai)
   const [routing,setRouting]=useState(value.routing)
@@ -171,8 +173,13 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
           {row.model} · {row.purpose} · {row.status} · {row.requests} · {row.input_tokens??'—'}/{row.output_tokens??'—'} · {formatCost(row.cost_microusd)}</li>)}</ul>
       </section>
     </div>
+    <ExecutionPanel value={value.execution} settings={execution} setSettings={setExecution} refresh={refresh}
+      disabled={!approved||pending} test={test=>void run(async()=>{
+        try{await api(endpoint+'/execution/test','POST',{test,reason,confirm})}
+        catch(error){refresh();throw error}
+      },'Wandbox · '+test+' ✓')}/>
     <section className="panel learning-panel">
-      <h2>{t('Coding Management')}</h2>
+      <h2>{t('Coding Management')} · {t('Private judge')}</h2>
       <p>{t(value.judgeConfigured?'External judge configured':'Isolated code execution is disabled.')}</p>
       <div className="learning-filters"><label>{t('Queue limit')}<input type="number" min={1} max={40} value={judge.queue} onChange={e=>setJudge({...judge,queue:Number(e.target.value)})}/></label>
         <label>{t('Submissions per minute')}<input type="number" min={1} max={8} value={judge.perMinute} onChange={e=>setJudge({...judge,perMinute:Number(e.target.value)})}/></label></div>
@@ -196,7 +203,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
       <h2>{t('Confirm changes')}</h2><label>{t('Reason')}<input value={reason} maxLength={240} onChange={e=>setReason(e.target.value)}/></label>
       <label className="learning-checkbox"><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>{t('I confirm this administrative change.')}</label>
       <button className="button primary" disabled={!approved||pending} onClick={()=>void run(async()=>{
-        await api(endpoint,'PUT',{flags,ai,askAi,routing,careers:careers.split('\n').map(x=>x.trim()).filter(Boolean),judge,reason,confirm})
+        await api(endpoint,'PUT',{execution,flags,ai,askAi,routing,careers:careers.split('\n').map(x=>x.trim()).filter(Boolean),judge,reason,confirm})
         window.dispatchEvent(new Event('byterival-learning-settings'))
       },'Learning settings saved')}>{t('Save settings')}</button>
       <Alert>{t(error)}</Alert>{note && <p role="status">{t(note)}</p>}

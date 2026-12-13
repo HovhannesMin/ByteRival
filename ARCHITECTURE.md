@@ -1,5 +1,11 @@
 # Architecture
 
+## Public code practice and two-player matches
+
+Migration 038 adds four independent competition tables with owner and membership checks. Lecturers can author problems even when execution is off. The battle router reserves idempotent attempts in a transaction, judges outside the database lock and ranks by receipt time. It snapshots public and private cases separately and freezes the provider profile. Only submitted work goes to the hosting lecturer. A failed infrastructure verdict voids the match, while an individual rate limit cannot void it. Source and run output are cleared after 90 days. No official score writes.
+
+The original verified private broker retains exclusive access to assignments and hidden tests. Opt-in public practice uses the execution provider interface, a bounded arithmetic template, pinned compiler IDs and only public inputs. The Wandbox adapter sends four fields to a fixed HTTPS endpoint, forbids redirects, never retries POST and applies a single-process queue, rate window and circuit breaker. Shared limits would be required before scaling across processes. Practice records are excluded from solved counts. MFA-protected settings, probe evidence and dynamic provider status are separate from legacy broker settings. See [the Armenian guide](docs/WANDBOX_HY.md).
+
 ByteRival is a modular Node and Express application. Vite builds a split React client, Socket.IO carries room state, and the async storage layer supports local SQLite and production PostgreSQL. The development proxy keeps the API, media and sockets on the same browser origin. A production process serves the prebuilt client alongside the API.
 
 ## Aurora Experience

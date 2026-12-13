@@ -2,6 +2,13 @@
 
 Updated 2026-12-13.
 
+## Wandbox and Code Battle
+
+- Rollback checkpoint pre-wandbox-20261213. Verified the private Neon backup against 80 restored tables. Migration 038 preserved all 79 existing non-migration tables in the local rehearsal.
+- Verified C, C++ and Python with real Wandbox, compilation and runtime errors, a student duel, a lecturer-hosted round and Python from a local browser through the admin console and student editor. All accounts were fictional.
+- SQLite and local PostgreSQL test runs passed 125 checks each. The browser suite had one classroom wait timeout which passed on rerun. The new consent and provider failure scenario passed. Lint and production build passed.
+- Public arithmetic practice only. Hidden tests, arbitrary programs and larger competitions remain disabled. Production compiler verification and flags require fresh Super Admin authorization. See [Wandbox guide](docs/WANDBOX_HY.md).
+
 ## AI Engine 2.0
 
 - Added consented English and Armenian free text and follow-ups, ownership checks, bounded context, live Groq answer streaming, safe Markdown and cancellation. Kept private inference separate and disabled it on the public service.

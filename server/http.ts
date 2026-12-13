@@ -1,4 +1,6 @@
 import { anonymousPractice, coachingAvailable, coachingLocale, learningCoaching } from './learning-coaching'
+import { codeBattleRouter } from './code-battle'
+import { publicBattleJudge } from './execution'
 import { studentCodeRouter } from './learning-code'
 import { interviewRouter } from './learning-interview'
 import { askAiRouter } from './learning-ask'
@@ -464,6 +466,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   }
   api.use('/learning/ask', limit(60,60_000,'Too many Ask AI requests.'), askAiRouter(db,cookie=>signedIn(db,cookie)))
   api.use('/learning/interviews', limit(65,60_000,'Too many requests.'), interviewRouter(db))
+  api.use('/learning/battles',codeBattleRouter(db,cookie=>signedIn(db,cookie),publicBattleJudge))
   api.use('/learning/code', limit(100,60_000,'Too many requests.'), studentCodeRouter(db))
   api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))
   api.use('/account', accountRoutes(db))

@@ -42,3 +42,20 @@
 .aurora2-provider-network summary {cursor:pointer;font-weight:600}
 .aurora2-provider-network .learning-filters {flex-wrap:wrap;gap:.5rem}
 .aurora2-provider-network code,.aurora2-provider-network output {overflow-wrap:anywhere}
+
+.execution-panel {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.execution-panel h2,.execution-panel [role="status"] {display:flex;align-items:center;gap:.45rem}
+.execution-panel .learning-stats,.execution-options .learning-filters {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.execution-panel .learning-stats div {background:color-mix(in srgb,var(--purple) 6%,transparent)}
+.execution-panel .learning-stats dd {font-size:1.1rem}
+.execution-panel .button {white-space:normal;height:auto;min-height:2.75rem}
+.execution-languages {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:.8rem}
+.execution-languages .learning-panel {padding:1rem;align-content:stretch}
+.execution-languages button {align-self:end}
+.execution-options {display:flex;align-items:center;flex-wrap:wrap;gap:1.1rem;min-width:0;border:0;margin:0;padding:0}
+.execution-options .learning-filters {width:100%}
+.execution-options input[type=checkbox] {width:1.1rem;height:1.1rem;accent-color:var(--purple)}
+.execution-options input[type=number] {width:100%;min-width:0}
+@media(max-width:850px) {
+  .execution-panel .learning-stats,.execution-options .learning-filters {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

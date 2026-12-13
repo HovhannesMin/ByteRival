@@ -1,3 +1,5 @@
+import { providerInput, checkSwitch, executionStatus } from './execution'
+import { pruneBattles } from './code-battle'
 import { z } from 'zod'
 import { aiProvider, aiSettings, aiSettingsInput } from './learning-ai'
 import { careerInput, careerOptions, pruneInterviews } from './learning-interview'
@@ -11,14 +13,15 @@ import { pruneAskChats } from './learning-ask'
 
 const flagsInput = z.strictObject({pwa:z.boolean(),analytics:z.boolean(),quizAi:z.boolean(),interview:z.boolean(),code:z.boolean()})
 export const learningControlInput = z.strictObject({
-  flags:flagsInput, ai:aiSettingsInput, routing:aiRoutingInput.optional(), careers:careerInput, judge:judgeLimits,
+  execution:providerInput.optional(), flags:flagsInput, ai:aiSettingsInput, routing:aiRoutingInput.optional(), careers:careerInput, judge:judgeLimits,
   askAi:askSettingsInput.optional(),confirm:z.literal(true),reason:z.string().trim().min(5).max(240),
 })
 export async function changeLearningSettings(db:DB,input:z.infer<typeof learningControlInput>) {
+  await checkSwitch(db,input.execution,input.flags.code)
   for(const module of learningModules)
     await db.run(`INSERT INTO learning_module_flags VALUES (?,?) ON CONFLICT(module)
      DO UPDATE SET enabled=excluded.enabled`,module,Number(input.flags[module]))
-  for(const [key,value] of Object.entries({ai:input.ai,careers:input.careers,judge:input.judge,...(input.askAi?{'ask-ai':input.askAi}:{}),...(input.routing?{'multi-ai':input.routing}:{})}))
+  for(const [key,value] of Object.entries({...(input.execution?{execution:input.execution}:{}),ai:input.ai,careers:input.careers,judge:input.judge,...(input.askAi?{'ask-ai':input.askAi}:{}),...(input.routing?{'multi-ai':input.routing}:{})}))
     await db.run('INSERT INTO learning_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',key,JSON.stringify(value))
 }
 export async function learningControl(db:DB) {
@@ -43,7 +46,7 @@ export async function learningControl(db:DB) {
     WHERE a.created>=? AND a.status NOT IN ('complete','reserved','cancelled')
       AND (a.created<b.created OR (a.created=b.created AND b.status='complete'))
     GROUP BY a.provider,b.provider,a.status ORDER BY attempts DESC LIMIT 30`,cutoff)
-  return {flags,ai,routing,providers,transitions,askAi,careers,judge,usage,coding,interviews,mastery,problems,provider:aiProvider('quiz',true,routing,true),judgeConfigured:judgeConfigured()}
+  return {execution:await executionStatus(db),flags,ai,routing,providers,transitions,askAi,careers,judge,usage,coding,interviews,mastery,problems,provider:aiProvider('quiz',true,routing,true),judgeConfigured:judgeConfigured()}
 }
 
 export function startLearningRetention(db:DB) {
@@ -53,6 +56,7 @@ export function startLearningRetention(db:DB) {
       await pruneInterviews(db,now)
       await pruneAskChats(db,now)
       await pruneCoding(db,now)
+      await pruneBattles(db,now)
       await db.run(`DELETE FROM learning_practice_mistakes WHERE room_id IN (SELECT id FROM practice_rooms
         WHERE completed<=? AND EXISTS(SELECT 1 FROM learning_practice_mistakes m WHERE m.room_id=practice_rooms.id)
         ORDER BY completed LIMIT 250)`,now-90*86_400_000)

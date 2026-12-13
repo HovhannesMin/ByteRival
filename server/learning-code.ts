@@ -1,8 +1,12 @@
+import { LearnerExecutionLimit } from './execution-limit'
 import { Router } from 'express'
 import { isIP } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
-import { id, Problem, required, type DB } from './db'
+import { activeBattleFor } from './code-battle'
+import { assertWandboxProgram } from './safe-program'
+import { practiceCompatible, practiceInfo, practicePin, executionSettings, judgePublic } from './execution'
+import { hash, id, Problem, required, type DB } from './db'
 import { identifiers } from '../shared/model'
 import { codeRetentionDays, judgeLanguages, judgeResults } from '../shared/learning-code'
 import { boundedJson, educationalText } from './learning-ai'
@@ -217,6 +221,54 @@ export async function codingAssignments(db:DB,learner:string) {
     ORDER BY a.deadline,a.id LIMIT 30`,learner,learner,learner)
 }
 
+const practiceInput=submitInput.omit({assignment:true}).extend({external:z.literal(true),submission:identifiers})
+async function practice(db:DB,learner:string,input:z.infer<typeof practiceInput>){
+  const key=hash('public-practice:'+learner+':'+input.submission)
+  const custom=input.mode==='run'?input.input:''
+  const work=await db.transaction(async()=>{
+    const prior=await db.one<CodeJob>('SELECT * FROM coding_submissions WHERE id=? AND learner_id=?',key,learner)
+    if(prior){
+      if(prior.source!==input.source||prior.mode!==input.mode||prior.language!==input.language||
+        prior.problem_id!==input.problem||prior.custom_input!==custom)throw new Problem(409,'Submission already used.')
+      return null
+    }
+    const compiler=await practicePin(db,input.language)
+    const problem=parsed(await published(db,input.problem))
+    if(!practiceCompatible(problem.examples)||!problem.starter[input.language]||problem.id!==input.problem)
+      throw new Problem(400,'Unsupported practice cases.')
+    const cases=input.mode==='run'?[{input:custom}]:problem.examples
+    for(const sample of cases)assertWandboxProgram(input.language,input.source,sample.input)
+    const now=Date.now()
+    const settings=await executionSettings(db)
+    const counts=await db.one<{personal:number;pending:number;busy:number}>(`SELECT
+      (SELECT count(*) FROM coding_submissions WHERE learner_id=? AND created>?) AS personal,
+      (SELECT count(*) FROM coding_submissions WHERE status='Evaluating' AND updated>?) AS pending,
+      (SELECT count(*) FROM coding_submissions WHERE learner_id=? AND status='Evaluating' AND updated>?) AS busy`,
+      learner,now-60000,now-180000,learner,now-180000)
+    if(counts&&(counts.busy||counts.personal>=settings.perMinute||counts.pending>=settings.queue+settings.concurrency))
+      throw new Problem(429,'The code execution queue or your submission limit is full.')
+    await db.run(`INSERT INTO coding_submissions
+      (id,problem_id,learner_id,language,mode,source,custom_input,status,created,updated,broker_id)
+      VALUES (?,?,?,?,?,?,?,'Evaluating',?,?,?)`,key,problem.id,learner,input.language,input.mode,input.source,custom,now,now,'wandbox:'+compiler.id)
+    return {compiler,cases}
+  })
+  if(!work)return {id:key}
+  let outcome='Internal Judge Error',diagnostic:string|null=null
+  try{
+    const result=await judgePublic(db,{learner,source:input.source,language:input.language,mode:input.mode,cases:work.cases},work.compiler)
+    outcome=result.status
+    if(input.mode==='run')diagnostic=[result.stdout&&'stdout\n'+result.stdout,result.stderr&&'stderr\n'+result.stderr,
+      result.exit!=null?'exit '+result.exit:null,result.signal].filter(Boolean).join('\n')
+  }catch(error){
+    if(error instanceof LearnerExecutionLimit)outcome='Rate limited'
+    throw error
+  }finally{
+    await db.run("UPDATE coding_submissions SET status=?,diagnostic=?,updated=? WHERE id=? AND status='Evaluating'",outcome,diagnostic,Date.now(),key)
+  }
+  return {id:key}
+}
+
+
 export function studentCodeRouter(db:DB) {
   const router=Router()
   router.use(async(req,res,next)=>{
@@ -235,14 +287,15 @@ export function studentCodeRouter(db:DB) {
     if(input.topic){where+=" AND lower(public_spec) LIKE ? ESCAPE '!'";args.push(escaped(JSON.stringify(input.topic)))}
     const rows=await db.all<Row>(`SELECT id,slug,title,difficulty,status,public_spec FROM coding_problems WHERE ${where}
       ORDER BY title,id LIMIT 25 OFFSET ?`,...args,(input.page-1)*24)
-    res.json({ judge:judgeConfigured(),coach:await coachingAvailable(db,'code'),more:rows.length>24,rows:rows.slice(0,24).map(row=>{
-      const data=parsed(row);return {id:data.id,slug:data.slug,title:data.title,difficulty:data.difficulty,topics:data.topics}
+    res.json({ practice:await practiceInfo(db),judge:judgeConfigured(),coach:await coachingAvailable(db,'code'),more:rows.length>24,rows:rows.slice(0,24).map(row=>{
+      const data=parsed(row);return {id:data.id,slug:data.slug,title:data.title,difficulty:data.difficulty,topics:data.topics,practice:practiceCompatible(data.examples)}
     })})
   })
   router.get('/assignments',async(_req,res)=>res.json(await codingAssignments(db,res.locals.learner)))
   router.get('/problems/:id',async(req,res)=>res.json(parsed(await published(db,codeBody(identifiers,req.params.id)))))
   router.post('/problems/:id/hint',async(req,res)=>{
     const learner=String(res.locals.learner)
+    if(await activeBattleFor(db,learner))throw new Problem(409,'Hints are unavailable during a battle.')
     const input=codeBody(z.strictObject({language:coachingLocale,codeLanguage:language,source:z.string().max(4000),
       topic:z.enum(['syntax','algorithm','debugging']),consent:z.literal(true)}),req.body)
     const problem=parsed(await published(db,codeBody(identifiers,req.params.id)))
@@ -253,20 +306,23 @@ export function studentCodeRouter(db:DB) {
   router.get('/submissions',async(req,res)=>{
     const learner=String(res.locals.learner)
     const problem=codeBody(z.object({problem:identifiers.optional()}),req.query).problem
+    await db.run("UPDATE coding_submissions SET status='Internal Judge Error' WHERE learner_id=? AND status='Evaluating' AND updated<=?",learner,Date.now()-180000)
     const records=await db.all(`SELECT s.id,s.language,s.status,s.created,s.time_ms,s.memory_kb,s.diagnostic,s.mode,p.title,
+      CASE WHEN s.broker_id LIKE 'wandbox:%' THEN 1 ELSE 0 END AS practice,
       s.problem_id FROM coding_submissions s JOIN coding_problems p ON p.id=s.problem_id WHERE s.learner_id=? AND s.created>?
       ${problem?'AND s.problem_id=?':''} ORDER BY s.created DESC,s.id LIMIT 40`,learner,Date.now()-age,...(problem?[problem]:[]))
     const stats=await db.all(`SELECT s.language,p.difficulty,count(*) AS attempts,sum(CASE WHEN s.status='Accepted' THEN 1 ELSE 0 END) AS accepted
       FROM coding_submissions s JOIN coding_problems p ON p.id=s.problem_id WHERE s.learner_id=? AND s.created>? AND s.mode='submit'
-      AND s.status NOT IN ('Queued','Running','Internal Judge Error') GROUP BY s.language,p.difficulty`,learner,Date.now()-age)
+      AND (s.broker_id IS NULL OR s.broker_id NOT LIKE 'wandbox:%') AND s.status NOT IN ('Queued','Running','Internal Judge Error') GROUP BY s.language,p.difficulty`,learner,Date.now()-age)
     const progress=await db.one(`SELECT count(DISTINCT problem_id) AS attempted,
       count(DISTINCT CASE WHEN status='Accepted' THEN problem_id ELSE NULL END) AS solved FROM coding_submissions
-      WHERE learner_id=? AND created>? AND mode='submit' AND status NOT IN ('Queued','Running','Internal Judge Error')`,learner,Date.now()-age)
+      WHERE learner_id=? AND created>? AND mode='submit' AND (broker_id IS NULL OR broker_id NOT LIKE 'wandbox:%') AND status NOT IN ('Queued','Running','Internal Judge Error')`,learner,Date.now()-age)
     res.json({ records,stats,progress })
   })
+  router.post('/practice',async(req,res)=>res.json(await practice(db,res.locals.learner,codeBody(practiceInput,req.body))))
   router.post('/submissions',async(req,res)=>res.status(202).json(await enqueue(db,res.locals.learner,codeBody(submitInput,req.body))))
   router.delete('/submissions/:id',async(req,res)=>{
-    await db.run("DELETE FROM coding_submissions WHERE id=? AND learner_id=? AND status NOT IN ('Queued','Running')",
+    await db.run("DELETE FROM coding_submissions WHERE id=? AND learner_id=? AND status NOT IN ('Queued','Running','Evaluating')",
       codeBody(identifiers,req.params.id),res.locals.learner)
     res.sendStatus(204)
   })

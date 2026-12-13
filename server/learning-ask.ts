@@ -1,3 +1,4 @@
+import { activeBattleFor } from './code-battle'
 import { Router } from 'express'
 import { z } from 'zod'
 import { askAngles, askTopics } from '../shared/ask-ai'
@@ -50,6 +51,7 @@ async function allowedRole(db:DB, identity:Identity, config:Config) {
 async function assessment(db:DB,identity:Identity) {
   if(identity.role!=='student')return false
   const student=identity.account
+  if(await activeBattleFor(db,student))return true
   return Boolean(await db.one(`SELECT 1 AS active FROM games g JOIN participants p ON p.game_id=g.id
     WHERE g.ranked=1 AND p.removed=0 AND g.phase NOT IN ('COMPLETED','CANCELLED','FINAL_PODIUM') AND (
       p.student_id=? OR EXISTS(SELECT 1 FROM student_account_links l WHERE l.student_id=p.student_id AND l.account_id=?)

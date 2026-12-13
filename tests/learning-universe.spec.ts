@@ -281,6 +281,10 @@ test('only a fresh Super Admin session can change per-module flags',async({brows
     await expect(providers.getByText('GroqCloud',{exact:true})).toBeVisible()
     await expect(providers.getByText('Not configured')).toHaveCount(5)
     await expect(page.getByRole('checkbox',{name:'AI Interview'})).toBeChecked()
+    const panel=page.getByRole('region',{name:'Wandbox'})
+    await expect(panel.getByRole('button',{name:'Test Python'})).toBeDisabled()
+    await expect(panel.getByLabel('Enable Wandbox')).toBeDisabled()
+    if(screenshots)await panel.screenshot({path:screenshot('wandbox-control'),animations:'disabled'})
     if(screenshots)await page.screenshot({path:screenshot('learning-control-center'),fullPage:true,animations:'disabled'})
     const settings=await (await context.request.get(web+'/api/admin/learning')).json()
     const payload={flags:{...settings.flags,interview:false},ai:settings.ai,careers:settings.careers,judge:settings.judge,
@@ -366,4 +370,132 @@ test('Ask AI protects owners, persists public turns, and recovers from duplicate
     expect((await other.request.post(during,{headers:origin,data:freeform})).status()).toBe(403)
     expect((await other.request.post(during,{headers:origin,data:{...data,submission:randomUUID()}})).status()).toBe(403)
   }finally{await owner.close();await other.close();await teacher.close()}
+})
+
+test('Code Battle keeps authoring and private tests isolated when judging is unavailable',async({browser})=>{
+  const staff=await browser.newContext()
+  const learner=await browser.newContext({viewport:{width:375,height:812}})
+  try{
+    await login(staff,'lecturer')
+    await login(learner,'student',learningPreview.independent)
+    const teacher=await staff.newPage()
+    await teacher.goto(web+'/code-battle')
+    const workshop=teacher.locator('.battle')
+    await expect(workshop.getByText('Competition judge unavailable')).toBeVisible()
+    await expect(workshop.getByRole('button',{name:'Create Battle'})).toBeDisabled()
+    if(screenshots)await teacher.screenshot({path:screenshot('code-battle-workshop'),fullPage:true,animations:'disabled'})
+    await workshop.getByRole('button',{name:'New problem'}).click()
+    await workshop.getByLabel('Problem title').fill('Private test sum')
+    await workshop.getByLabel('Problem description').fill('Read two integers and print their sum.')
+    const visible=workshop.getByRole('group',{name:'Public examples'})
+    await visible.getByLabel('Input',{exact:true}).fill('1 2')
+    await visible.getByLabel('Expected output').fill('3')
+    await workshop.getByRole('button',{name:'Add hidden test'}).click()
+    const hidden=workshop.getByRole('group',{name:'Hidden tests'})
+    await hidden.getByLabel('Input',{exact:true}).fill('77892 77432')
+    await hidden.getByLabel('Expected output').fill('155324')
+    await workshop.getByRole('button',{name:'Save problem'}).click()
+    await expect(workshop.getByText('Problem saved')).toBeVisible()
+    await expect(workshop.locator('option:checked').filter({hasText:'Private test sum'})).toHaveCount(1)
+    const endpoint=web+'/api/learning/battles/'
+    const library=await staff.request.get(endpoint+'lecturer')
+    expect(library.ok()).toBeTruthy()
+    expect(await library.text()).not.toContain('77892 77432')
+    expect((await learner.request.get(endpoint+'lecturer')).status()).toBe(401)
+    const student=await learner.newPage()
+    await student.goto(web+'/student/code-battle?pin=012345')
+    const lobby=student.locator('.battle')
+    await expect(lobby.getByLabel('Battle PIN')).toHaveValue('012345')
+    await expect(lobby.getByRole('button',{name:'Join Battle'})).toBeDisabled()
+    await expect(lobby.getByRole('button',{name:'Create Battle'})).toBeDisabled()
+    await expect(lobby).not.toContainText('Private test sum')
+    await expect(lobby).not.toContainText('77892 77432')
+    expect(await student.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
+    if(screenshots)await student.screenshot({path:screenshot('code-battle-mobile'),fullPage:true,animations:'disabled'})
+  }finally{await staff.close();await learner.close()}
+})
+
+test('Code Battle mocked judge UI requires consent, preserves the PIN and separates run from submit',async({page,context})=>{
+  await login(context,'student',learningPreview.independent)
+  const pin='739151'
+  const id=randomUUID()
+  const profile={provider:'wandbox',compilers:{Python:'python',C:'gcc'},configuration:'fixture',maxPlayers:2,hidden:false}
+  const problem={id:'example',title:'Compare two numbers',difficulty:'easy',description:'Compare a and b.',examples:[{input:'2 2',output:'READY'}],hiddenCount:0}
+  let phase='lobby'
+  const sent:Record<string,unknown>[]=[]
+  await page.route('**/api/learning/battles/student**',async route=>{
+    const req=route.request()
+    const path=new URL(req.url()).pathname.split('/').pop()
+    if(req.method()==='POST'){
+      const body=req.postDataJSON()
+      if(path==='join')expect(body).toEqual({pin})
+      if(path==='ready')phase='running'
+      if(path==='submit'){
+        sent.push(body)
+        if(body.mode==='submit')phase='finished'
+      }
+      return route.fulfill({json:{id}})
+    }
+    if(path==='student')return route.fulfill({json:{profile,problems:[problem],groups:[],history:[]}})
+    const now=Date.now()
+    const done=phase==='finished'
+    return route.fulfill({json:{id,pin,title:problem.title,phase,host:false,now,created:now,starts:now,ends:now+60000,
+      minutes:1,profile,available:true,groupId:null,languages:['Python','C'],problem:phase==='lobby'?null:problem,
+      players:[{name:'Practice player',playerId:'p',me:true,ready:true,solved:done,elapsed:done?9600:null,rank:done?1:null,winner:done}],
+      submissions:[],rematchId:null}})
+  })
+  await page.goto(web+'/student/code-battle?pin='+pin)
+  const area=page.locator('.battle')
+  await area.getByRole('button',{name:'Join Battle'}).click()
+  await expect(area.getByRole('img',{name:'Scan the QR code to join'})).toBeVisible()
+  await expect(area.getByText(pin)).toBeVisible()
+  await area.getByRole('button',{name:'Not ready',exact:true}).click()
+  const run=area.getByRole('button',{name:'Run Code'})
+  const submit=area.getByRole('button',{name:'Submit Solution'})
+  await expect(run).toBeDisabled()
+  await expect(submit).toBeDisabled()
+  await expect(area.getByLabel('Code editor')).toContainText('a == b')
+  await area.getByLabel('I agree to send code and inputs to Wandbox').check()
+  await area.getByLabel('Custom input').fill('invalid')
+  await expect(run).toBeDisabled()
+  await area.getByLabel('Custom input').fill('5 3')
+  await area.getByLabel('Programming language').selectOption('C')
+  await expect(area.getByLabel('Code editor')).toContainText('#include')
+  await page.setViewportSize({width:375,height:812})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
+  if(screenshots)await page.screenshot({path:screenshot('code-battle-editor'),fullPage:true,animations:'disabled'})
+  await run.click()
+  await expect.poll(()=>sent.length).toBe(1)
+  expect(sent[0]).toMatchObject({mode:'run',input:'5 3',language:'C',external:true,consent:true})
+  await submit.click()
+  await expect(area.getByText('Winner · Practice player')).toBeVisible()
+  expect(sent[1]).toMatchObject({mode:'submit',language:'C',external:true,consent:true})
+  expect(sent[1]).not.toHaveProperty('input')
+  expect(sent[1].submission).not.toEqual(sent[0].submission)
+})
+
+test('public practice asks consent, submits a separate request and keeps assignments private',async({page,context})=>{
+  await login(context,'student',learningPreview.independent)
+  await page.route('**/api/learning/code/catalog*',async route=>{
+    const response=await route.fetch()
+    await route.fulfill({response,json:{...await response.json(),practice:{enabled:true,languages:['Python']}}})
+  })
+  const requests:Record<string,unknown>[]=[]
+  await page.route('**/api/learning/code/practice',async route=>{
+    requests.push(route.request().postDataJSON())
+    await route.fulfill({status:503,json:{error:'Wandbox is temporarily unavailable.'}})
+  })
+  await page.goto(web+'/student/code/weather-swing')
+  const run=page.getByRole('button',{name:'Run Code'})
+  await expect(run).toBeDisabled()
+  await expect(page.getByLabel('Code editor',{exact:true})).toContainText('result = a + b')
+  await page.getByLabel('Send my practice code and input to Wandbox').check()
+  await page.getByLabel('Custom input').fill('4 3')
+  await run.click()
+  await expect(page.getByText('Wandbox is temporarily unavailable.')).toBeVisible()
+  expect(requests).toHaveLength(1)
+  expect(requests[0]).toMatchObject({input:'4 3',mode:'run',language:'Python',external:true,problem:'weather-swing'})
+  await page.goto(web+'/student/code/weather-swing?assignment=private')
+  await expect(page.getByRole('button',{name:'Submit to assignment'})).toBeDisabled()
+  await expect(page.getByLabel('Send my practice code and input to Wandbox')).toHaveCount(0)
 })

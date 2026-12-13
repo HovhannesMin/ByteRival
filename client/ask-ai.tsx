@@ -112,7 +112,7 @@ export function AskAi({role}:{role:AskRole}) {
   const {language}=useTranslation()
   const t=(label:keyof typeof words)=>language==='hy'?words[label]:label
   const {pathname}=useLocation()
-  const blockedPage=/^\/student\/(room\/|live(?:\/|$)|code(?:\/|$))/.test(pathname)
+  const blockedPage=/^\/student\/(room\/|live(?:\/|$)|code(?:-battle)?(?:\/|$))/.test(pathname)
   const endpoint='/learning/ask/'+role
   const dialog=useRef<HTMLDialogElement>(null)
   const launcher=useRef<HTMLButtonElement>(null)
