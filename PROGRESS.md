@@ -309,3 +309,7 @@ Updated 2026-12-13.
 - Increased the default type and spacing scale to 150% at viewport widths of 1440px and above. Larger sidebar, controls and course covers follow this scale, and content grids reflow to fit.
 - Fixed narrow header overflow in English and Armenian and allowed long metric labels and breadcrumbs to wrap.
 - Verified login, dashboard, editor and live lobby at 320, 390, 768, 1024, 1440, 1920 and 2560px in both languages. The browser checks confirmed no horizontal page overflow, a 24px root size on large screens, and the compact 16px size below 1440px. The full classroom workflow passed.
+
+## 2026-12-13 · Code Universe study release
+
+Added 150 Armenian/English exercises and the existing lazy C/C++/Python editor for verified students and lecturers. Search, bookmarks, notes, tab-scoped drafts and local source downloads only. The release excludes judge credentials, reference solutions, hidden tests, execution, new competition routes and migrations. No academic submissions. Build passed. Multiplayer and regression runs deferred at owner request.

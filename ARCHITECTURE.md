@@ -171,3 +171,6 @@ The gameplay client correlates supported browser lifecycle changes and buffers o
 New completed rooms retain monitoring events and private reviews for 90 days by default. `INTEGRITY_RETENTION_DAYS` accepts 7–365. This cleanup excludes legacy rooms, academic results, answers and rankings. See the [lecturer guide](docs/INTEGRITY_GUIDE_HY.md) and [release verification](docs/INTEGRITY_RELEASE_HY.md).
 
 Bank entries are owner-scoped. Independent copies carry a source ID and revision. Analytics reads completed immutable versions, rounds and answers. It aggregates by one author-provided topic per question and bounds the history per request. Fair Play data never participates in scoring or academic analytics.
+
+### Code Universe study library
+The authenticated read-only GET /api/learning/study/:role serves the public projection of the exercises from server/study-library.json. Student verification and lecturer sessions use the existing guards. /student/universe and /universe lazy-load the workspace. The local editor uses account-scoped sessionStorage in this browser tab and manual file export. It sends no code to a provider and cannot award points. This library is independent of execution permissions.

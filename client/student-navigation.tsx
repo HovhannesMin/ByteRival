@@ -19,6 +19,7 @@ const groups: { label: string; tone: string; icon: LucideIcon; links: Destinatio
     { label: 'AI Quiz Studio', path: '/student/quiz-studio', icon: BrainCircuit, feature: 'quizAi' },
     { label: 'My Quizzes', path: '/student/my-quizzes', icon: LayoutGrid, feature: 'quizAi' },
     { label: 'AI Interview', path: '/student/interview', icon: BrainCircuit, feature: 'interview' },
+    {label:'Code Universe',path:'/student/universe',icon:SquareTerminal},
     { label: 'ByteRival Code', path: '/student/code', icon: Code2, feature: 'code' },
   ] },
   { label: 'Live quizzes', tone: 'live', icon: Radio, links: [

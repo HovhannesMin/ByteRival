@@ -59,6 +59,7 @@ const basePages = [
   { title: 'Question Analytics', to: '/question-analytics', icon: ChartNoAxesCombined },
   { title: 'Reports & Analytics', to: '/reports', icon: ChartNoAxesCombined },
   { title: 'Settings', to: '/settings', icon: Settings2 },
+  { title: 'Code Universe', to: '/universe', icon: SquareTerminal },
   { title: 'Code Battle', to: '/code-battle', icon: SquareTerminal },
   { title: 'Student Accounts', to: '/student-accounts', icon: GraduationCap },
   { title: 'Student Requests', to: '/student-requests', icon: GraduationCap },
@@ -70,7 +71,7 @@ const basePages = [
 ]
 const navigationGroups = [
   { title: 'Quizzes', paths: ['/quizzes/new', '/quizzes/ai', '/quizzes', '/question-bank', '/sessions', '/question-analytics'] },
-  { title: 'Student Experience', paths: ['/code-battle', '/coding-assignments', '/student-accounts', '/student-requests', '/practice-permissions', '/practice-rooms'] },
+  { title: 'Student Experience', paths: ['/universe','/code-battle', '/coding-assignments', '/student-accounts', '/student-requests', '/practice-permissions', '/practice-rooms'] },
   { title: 'Analytics', paths: ['/leaderboards', '/monthly-leaderboard', '/reports', '/learning-analytics'] },
   { title: 'Management', paths: ['/archive', '/import-students', '/settings'] },
 ]

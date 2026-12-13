@@ -1,0 +1,3152 @@
+[
+  {
+    "title": "Signal desk · Total frames",
+    "hy": "Ազդանշաններ · Կադրերի ընդհանուր թիվը",
+    "description": "Two channels receive a and b frames. Print the following quantity as one integer (true = 1, false = 0): Total frames.",
+    "armenian": "Երկու ալիք ստանում են a և b կադր։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Կադրերի ընդհանուր թիվը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "signal-desk-total-frames",
+    "topic": "C fundamentals",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "11"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Signal desk · Missing frames to equalize",
+    "hy": "Ազդանշաններ · Հավասարեցնելու համար պակասող քանակը",
+    "description": "Two channels receive a and b frames. Print the following quantity as one integer (true = 1, false = 0): Missing frames to equalize.",
+    "armenian": "Երկու ալիք ստանում են a և b կադր։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հավասարեցնելու համար պակասող քանակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "signal-desk-missing-frames-to-equalize",
+    "topic": "C fundamentals",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "5"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Signal desk · Pairs across channels",
+    "hy": "Ազդանշաններ · Տարբեր ալիքներից հնարավոր զույգերի քանակը",
+    "description": "Two channels receive a and b frames. Print the following quantity as one integer (true = 1, false = 0): Pairs across channels.",
+    "armenian": "Երկու ալիք ստանում են a և b կադր։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Տարբեր ալիքներից հնարավոր զույգերի քանակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "signal-desk-pairs-across-channels",
+    "topic": "C fundamentals",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "24"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Signal desk · Matched one-to-one pairs",
+    "hy": "Ազդանշաններ · Մեկը մեկին զույգերի առավելագույն թիվը",
+    "description": "Two channels receive a and b frames. Print the following quantity as one integer (true = 1, false = 0): Matched one-to-one pairs.",
+    "armenian": "Երկու ալիք ստանում են a և b կադր։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մեկը մեկին զույգերի առավելագույն թիվը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "signal-desk-matched-one-to-one-pairs",
+    "topic": "C fundamentals",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "3"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Signal desk · First channel leads",
+    "hy": "Ազդանշաններ · Առաջին ալիքն առաջ է",
+    "description": "Two channels receive a and b frames. Print the following quantity as one integer (true = 1, false = 0): First channel leads.",
+    "armenian": "Երկու ալիք ստանում են a և b կադր։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Առաջին ալիքն առաջ է։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "signal-desk-first-channel-leads",
+    "topic": "C fundamentals",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Tile drone · Perimeter",
+    "hy": "Սալիկների դրոն · Պարագիծը",
+    "description": "A rectangle measures a by b units, possibly degenerate. Use the usual formulas even for zero. Print the following quantity as one integer (true = 1, false = 0): Perimeter.",
+    "armenian": "Ուղղանկյան կողմերն են a և b։ Բանաձևերը կիրառեք նաև զրոյական կողմի դեպքում։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Պարագիծը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "tile-drone-perimeter",
+    "topic": "Arithmetic",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "22"
+      },
+      {
+        "input": "0 5\n",
+        "output": "10"
+      }
+    ]
+  },
+  {
+    "title": "Tile drone · Squared diagonal",
+    "hy": "Սալիկների դրոն · Անկյունագծի քառակուսին",
+    "description": "A rectangle measures a by b units, possibly degenerate. Use the usual formulas even for zero. Print the following quantity as one integer (true = 1, false = 0): Squared diagonal.",
+    "armenian": "Ուղղանկյան կողմերն են a և b։ Բանաձևերը կիրառեք նաև զրոյական կողմի դեպքում։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Անկյունագծի քառակուսին։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "tile-drone-squared-diagonal",
+    "topic": "Arithmetic",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "73"
+      },
+      {
+        "input": "0 5\n",
+        "output": "25"
+      }
+    ]
+  },
+  {
+    "title": "Tile drone · Interior lattice points",
+    "hy": "Սալիկների դրոն · Ներքին ամբողջ կոորդինատներով կետերի քանակը",
+    "description": "A rectangle measures a by b units, possibly degenerate. Use the usual formulas even for zero. Print the following quantity as one integer (true = 1, false = 0): Interior lattice points.",
+    "armenian": "Ուղղանկյան կողմերն են a և b։ Բանաձևերը կիրառեք նաև զրոյական կողմի դեպքում։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ներքին ամբողջ կոորդինատներով կետերի քանակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "tile-drone-interior-lattice-points",
+    "topic": "Arithmetic",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "14"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Tile drone · Unit squares cut from a square of side max(a,b) to leave this area",
+    "hy": "Սալիկների դրոն · Մեծ կողմով քառակուսուց հեռացվող մակերեսը",
+    "description": "A rectangle measures a by b units, possibly degenerate. Use the usual formulas even for zero. Print the following quantity as one integer (true = 1, false = 0): Unit squares cut from a square of side max(a,b) to leave this area.",
+    "armenian": "Ուղղանկյան կողմերն են a և b։ Բանաձևերը կիրառեք նաև զրոյական կողմի դեպքում։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մեծ կողմով քառակուսուց հեռացվող մակերեսը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "tile-drone-unit-squares-cut-from-a-square-of-side-max-a-b-to-leave-this-area",
+    "topic": "Arithmetic",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "40"
+      },
+      {
+        "input": "0 5\n",
+        "output": "25"
+      }
+    ]
+  },
+  {
+    "title": "Tile drone · Complete 2 by 2 blocks in aligned rows",
+    "hy": "Սալիկների դրոն · Ամբողջական 2×2 բլոկների թիվը",
+    "description": "A rectangle measures a by b units, possibly degenerate. Use the usual formulas even for zero. Print the following quantity as one integer (true = 1, false = 0): Complete 2 by 2 blocks in aligned rows.",
+    "armenian": "Ուղղանկյան կողմերն են a և b։ Բանաձևերը կիրառեք նաև զրոյական կողմի դեպքում։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ամբողջական 2×2 բլոկների թիվը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "tile-drone-complete-2-by-2-blocks-in-aligned-rows",
+    "topic": "Arithmetic",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "4"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Shuttle dock · Full vehicles",
+    "hy": "Կանգառ · Լրիվ մեքենաների թիվը",
+    "description": "Move a passengers in vehicles with b+1 seats. Fill vehicles in order. Print the following quantity as one integer (true = 1, false = 0): Full vehicles.",
+    "armenian": "a ուղևոր տեղափոխեք b+1 տեղանոց մեքենաներով։ Լրացրեք հերթով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Լրիվ մեքենաների թիվը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "shuttle-dock-full-vehicles",
+    "topic": "Input and output",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "2"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Shuttle dock · Passengers in a partial vehicle",
+    "hy": "Կանգառ · Ոչ լրիվ մեքենայի ուղևորները",
+    "description": "Move a passengers in vehicles with b+1 seats. Fill vehicles in order. Print the following quantity as one integer (true = 1, false = 0): Passengers in a partial vehicle.",
+    "armenian": "a ուղևոր տեղափոխեք b+1 տեղանոց մեքենաներով։ Լրացրեք հերթով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ոչ լրիվ մեքենայի ուղևորները։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "shuttle-dock-passengers-in-a-partial-vehicle",
+    "topic": "Input and output",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Shuttle dock · Required vehicles",
+    "hy": "Կանգառ · Անհրաժեշտ մեքենաները",
+    "description": "Move a passengers in vehicles with b+1 seats. Fill vehicles in order. Print the following quantity as one integer (true = 1, false = 0): Required vehicles.",
+    "armenian": "a ուղևոր տեղափոխեք b+1 տեղանոց մեքենաներով։ Լրացրեք հերթով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Անհրաժեշտ մեքենաները։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "shuttle-dock-required-vehicles",
+    "topic": "Input and output",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "2"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Shuttle dock · Unused seats in dispatched vehicles",
+    "hy": "Կանգառ · Ուղարկված մեքենաների ազատ տեղերը",
+    "description": "Move a passengers in vehicles with b+1 seats. Fill vehicles in order. Print the following quantity as one integer (true = 1, false = 0): Unused seats in dispatched vehicles.",
+    "armenian": "a ուղևոր տեղափոխեք b+1 տեղանոց մեքենաներով։ Լրացրեք հերթով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ուղարկված մեքենաների ազատ տեղերը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "shuttle-dock-unused-seats-in-dispatched-vehicles",
+    "topic": "Input and output",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Shuttle dock · Everyone fits in two vehicles",
+    "hy": "Կանգառ · Բոլորը տեղավորվում են երկու մեքենայում",
+    "description": "Move a passengers in vehicles with b+1 seats. Fill vehicles in order. Print the following quantity as one integer (true = 1, false = 0): Everyone fits in two vehicles.",
+    "armenian": "a ուղևոր տեղափոխեք b+1 տեղանոց մեքենաներով։ Լրացրեք հերթով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Բոլորը տեղավորվում են երկու մեքենայում։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "shuttle-dock-everyone-fits-in-two-vehicles",
+    "topic": "Input and output",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Clock tower · End hour on 24-hour clock",
+    "hy": "Ժամացույց · Ավարտի ժամը 24-ժամյա ձևաչափով",
+    "description": "A shift begins at hour a modulo 24 and lasts b whole hours. Print the following quantity as one integer (true = 1, false = 0): End hour on 24-hour clock.",
+    "armenian": "Հերթափոխը սկսվում է a mod 24 ժամին և տևում b ժամ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ավարտի ժամը 24-ժամյա ձևաչափով։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "clock-tower-end-hour-on-24-hour-clock",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "11"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Clock tower · Midnights reached after start",
+    "hy": "Ժամացույց · Սկզբից հետո հասած կեսգիշերները",
+    "description": "A shift begins at hour a modulo 24 and lasts b whole hours. Print the following quantity as one integer (true = 1, false = 0): Midnights reached after start.",
+    "armenian": "Հերթափոխը սկսվում է a mod 24 ժամին և տևում b ժամ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Սկզբից հետո հասած կեսգիշերները։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "clock-tower-midnights-reached-after-start",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Clock tower · Starts before noon",
+    "hy": "Ժամացույց · Սկսվում է կեսօրից առաջ",
+    "description": "A shift begins at hour a modulo 24 and lasts b whole hours. Print the following quantity as one integer (true = 1, false = 0): Starts before noon.",
+    "armenian": "Հերթափոխը սկսվում է a mod 24 ժամին և տևում b ժամ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Սկսվում է կեսօրից առաջ։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "clock-tower-starts-before-noon",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Clock tower · Minutes worked",
+    "hy": "Ժամացույց · Աշխատած րոպեները",
+    "description": "A shift begins at hour a modulo 24 and lasts b whole hours. Print the following quantity as one integer (true = 1, false = 0): Minutes worked.",
+    "armenian": "Հերթափոխը սկսվում է a mod 24 ժամին և տևում b ժամ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Աշխատած րոպեները։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "clock-tower-minutes-worked",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "180"
+      },
+      {
+        "input": "0 5\n",
+        "output": "300"
+      }
+    ]
+  },
+  {
+    "title": "Clock tower · Hours before first midnight spent working",
+    "hy": "Ժամացույց · Մինչև առաջին կեսգիշեր աշխատած ժամերը",
+    "description": "A shift begins at hour a modulo 24 and lasts b whole hours. Print the following quantity as one integer (true = 1, false = 0): Hours before first midnight spent working.",
+    "armenian": "Հերթափոխը սկսվում է a mod 24 ժամին և տևում b ժամ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մինչև առաջին կեսգիշեր աշխատած ժամերը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "clock-tower-hours-before-first-midnight-spent-working",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "3"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Byte kiln · Packed value",
+    "hy": "Բայթերի վառարան · Ստացված թիվը",
+    "description": "Pack two unsigned bytes with a high and b low. Print the following quantity as one integer (true = 1, false = 0): Packed value.",
+    "armenian": "Կազմեք թիվ՝ a ավագ և b կրտսեր բայթերով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ստացված թիվը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-kiln-packed-value",
+    "topic": "Data types",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "2051"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Byte kiln · Signed 16-bit interpretation",
+    "hy": "Բայթերի վառարան · Նշանով 16 բիթանոց արժեքը",
+    "description": "Pack two unsigned bytes with a high and b low. Print the following quantity as one integer (true = 1, false = 0): Signed 16-bit interpretation.",
+    "armenian": "Կազմեք թիվ՝ a ավագ և b կրտսեր բայթերով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Նշանով 16 բիթանոց արժեքը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-kiln-signed-16-bit-interpretation",
+    "topic": "Data types",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "2051"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Byte kiln · Byte-swapped value",
+    "hy": "Բայթերի վառարան · Տեղափոխված բայթերով թիվը",
+    "description": "Pack two unsigned bytes with a high and b low. Print the following quantity as one integer (true = 1, false = 0): Byte-swapped value.",
+    "armenian": "Կազմեք թիվ՝ a ավագ և b կրտսեր բայթերով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Տեղափոխված բայթերով թիվը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-kiln-byte-swapped-value",
+    "topic": "Data types",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "776"
+      },
+      {
+        "input": "0 5\n",
+        "output": "1280"
+      }
+    ]
+  },
+  {
+    "title": "Byte kiln · High nibble of the entire word",
+    "hy": "Բայթերի վառարան · Թվի ավագ չորս բիթը",
+    "description": "Pack two unsigned bytes with a high and b low. Print the following quantity as one integer (true = 1, false = 0): High nibble of the entire word.",
+    "armenian": "Կազմեք թիվ՝ a ավագ և b կրտսեր բայթերով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Թվի ավագ չորս բիթը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-kiln-high-nibble-of-the-entire-word",
+    "topic": "Data types",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Byte kiln · Low twelve bits",
+    "hy": "Բայթերի վառարան · Կրտսեր տասներկու բիթը",
+    "description": "Pack two unsigned bytes with a high and b low. Print the following quantity as one integer (true = 1, false = 0): Low twelve bits.",
+    "armenian": "Կազմեք թիվ՝ a ավագ և b կրտսեր բայթերով։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Կրտսեր տասներկու բիթը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-kiln-low-twelve-bits",
+    "topic": "Data types",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "2051"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Gate lights · Mask on in both",
+    "hy": "Լույսեր · Երկուսում միացված բիթերի դիմակը",
+    "description": "Bits of a and b are eight independent switches numbered from 0 at the right. Print the following quantity as one integer (true = 1, false = 0): Mask on in both.",
+    "armenian": "a և b թվերի բիթերը ութ անջատիչ են՝ աջից սկսած 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Երկուսում միացված բիթերի դիմակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "gate-lights-mask-on-in-both",
+    "topic": "Bitwise operations",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Gate lights · Mask on in exactly one",
+    "hy": "Լույսեր · Միայն մեկում միացված բիթերի դիմակը",
+    "description": "Bits of a and b are eight independent switches numbered from 0 at the right. Print the following quantity as one integer (true = 1, false = 0): Mask on in exactly one.",
+    "armenian": "a և b թվերի բիթերը ութ անջատիչ են՝ աջից սկսած 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Միայն մեկում միացված բիթերի դիմակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "gate-lights-mask-on-in-exactly-one",
+    "topic": "Bitwise operations",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "11"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Gate lights · Mask on only in a",
+    "hy": "Լույսեր · Միայն a-ում միացվածների դիմակը",
+    "description": "Bits of a and b are eight independent switches numbered from 0 at the right. Print the following quantity as one integer (true = 1, false = 0): Mask on only in a.",
+    "armenian": "a և b թվերի բիթերը ութ անջատիչ են՝ աջից սկսած 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Միայն a-ում միացվածների դիմակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "gate-lights-mask-on-only-in-a",
+    "topic": "Bitwise operations",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "8"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Gate lights · Mask off in both",
+    "hy": "Լույսեր · Երկուսում անջատվածների դիմակը",
+    "description": "Bits of a and b are eight independent switches numbered from 0 at the right. Print the following quantity as one integer (true = 1, false = 0): Mask off in both.",
+    "armenian": "a և b թվերի բիթերը ութ անջատիչ են՝ աջից սկսած 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Երկուսում անջատվածների դիմակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "gate-lights-mask-off-in-both",
+    "topic": "Bitwise operations",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "244"
+      },
+      {
+        "input": "0 5\n",
+        "output": "250"
+      }
+    ]
+  },
+  {
+    "title": "Gate lights · Value of bit b mod 8 in a",
+    "hy": "Լույսեր · a-ի b mod 8 համարով բիթը",
+    "description": "Bits of a and b are eight independent switches numbered from 0 at the right. Print the following quantity as one integer (true = 1, false = 0): Value of bit b mod 8 in a.",
+    "armenian": "a և b թվերի բիթերը ութ անջատիչ են՝ աջից սկսած 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ a-ի b mod 8 համարով բիթը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "gate-lights-value-of-bit-b-mod-8-in-a",
+    "topic": "Bitwise operations",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Orbit bits · Left circular rotation by k",
+    "hy": "Ուղեծրային բիթեր · Ձախ ցիկլային շեղումը k-ով",
+    "description": "Let k=b mod 8. Treat a as an eight-bit ring. Print the following quantity as one integer (true = 1, false = 0): Left circular rotation by k.",
+    "armenian": "Դիտեք a-ն որպես 8 բիթանոց օղակ։ k=b mod 8։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ձախ ցիկլային շեղումը k-ով։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "orbit-bits-left-circular-rotation-by-k",
+    "topic": "Binary",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "64"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Orbit bits · Right circular rotation by k",
+    "hy": "Ուղեծրային բիթեր · Աջ ցիկլային շեղումը k-ով",
+    "description": "Let k=b mod 8. Treat a as an eight-bit ring. Print the following quantity as one integer (true = 1, false = 0): Right circular rotation by k.",
+    "armenian": "Դիտեք a-ն որպես 8 բիթանոց օղակ։ k=b mod 8։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Աջ ցիկլային շեղումը k-ով։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "orbit-bits-right-circular-rotation-by-k",
+    "topic": "Binary",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Orbit bits · Toggle position k from right starting at zero",
+    "hy": "Ուղեծրային բիթեր · Շրջեք աջից k-րդ բիթը՝ 0-ից",
+    "description": "Let k=b mod 8. Treat a as an eight-bit ring. Print the following quantity as one integer (true = 1, false = 0): Toggle position k from right starting at zero.",
+    "armenian": "Դիտեք a-ն որպես 8 բիթանոց օղակ։ k=b mod 8։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Շրջեք աջից k-րդ բիթը՝ 0-ից։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "orbit-bits-toggle-position-k-from-right-starting-at-zero",
+    "topic": "Binary",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "32"
+      }
+    ]
+  },
+  {
+    "title": "Orbit bits · Keep only k lowest bits",
+    "hy": "Ուղեծրային բիթեր · Միայն k կրտսեր բիթերը",
+    "description": "Let k=b mod 8. Treat a as an eight-bit ring. Print the following quantity as one integer (true = 1, false = 0): Keep only k lowest bits.",
+    "armenian": "Դիտեք a-ն որպես 8 բիթանոց օղակ։ k=b mod 8։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Միայն k կրտսեր բիթերը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "orbit-bits-keep-only-k-lowest-bits",
+    "topic": "Binary",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Orbit bits · Distance to next multiple of 2^k including zero distance",
+    "hy": "Ուղեծրային բիթեր · Հեռավորությունը մինչև մոտակա ոչ փոքր 2^k-ի բազմապատիկը",
+    "description": "Let k=b mod 8. Treat a as an eight-bit ring. Print the following quantity as one integer (true = 1, false = 0): Distance to next multiple of 2^k including zero distance.",
+    "armenian": "Դիտեք a-ն որպես 8 բիթանոց օղակ։ k=b mod 8։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հեռավորությունը մինչև մոտակա ոչ փոքր 2^k-ի բազմապատիկը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "orbit-bits-distance-to-next-multiple-of-2-k-including-zero-distance",
+    "topic": "Binary",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Museum row · Address of record a",
+    "hy": "Թանգարանի շարք · a գրառման հասցեն",
+    "description": "A conceptual array of 4-byte records begins at address 1024. a and b are valid zero-based indices. Print the following quantity as one integer (true = 1, false = 0): Address of record a.",
+    "armenian": "4 բայթանոց գրառումների զանգվածի սկիզբը 1024 հասցեն է։ a և b ինդեքսները հաշվվում են զրոյից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ a գրառման հասցեն։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "museum-row-address-of-record-a",
+    "topic": "Pointers",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1056"
+      },
+      {
+        "input": "0 5\n",
+        "output": "1024"
+      }
+    ]
+  },
+  {
+    "title": "Museum row · Signed byte offset from a to b",
+    "hy": "Թանգարանի շարք · Բայթային շեղումը a-ից b",
+    "description": "A conceptual array of 4-byte records begins at address 1024. a and b are valid zero-based indices. Print the following quantity as one integer (true = 1, false = 0): Signed byte offset from a to b.",
+    "armenian": "4 բայթանոց գրառումների զանգվածի սկիզբը 1024 հասցեն է։ a և b ինդեքսները հաշվվում են զրոյից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Բայթային շեղումը a-ից b։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "museum-row-signed-byte-offset-from-a-to-b",
+    "topic": "Pointers",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "-20"
+      },
+      {
+        "input": "0 5\n",
+        "output": "20"
+      }
+    ]
+  },
+  {
+    "title": "Museum row · Bytes covering both records and everything between",
+    "hy": "Թանգարանի շարք · Երկու գրառումները ներառող հատվածի բայթերը",
+    "description": "A conceptual array of 4-byte records begins at address 1024. a and b are valid zero-based indices. Print the following quantity as one integer (true = 1, false = 0): Bytes covering both records and everything between.",
+    "armenian": "4 բայթանոց գրառումների զանգվածի սկիզբը 1024 հասցեն է։ a և b ինդեքսները հաշվվում են զրոյից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Երկու գրառումները ներառող հատվածի բայթերը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "museum-row-bytes-covering-both-records-and-everything-between",
+    "topic": "Pointers",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "24"
+      },
+      {
+        "input": "0 5\n",
+        "output": "24"
+      }
+    ]
+  },
+  {
+    "title": "Museum row · Same aligned 64-byte block",
+    "hy": "Թանգարանի շարք · Նույն 64 բայթանոց բլոկում են",
+    "description": "A conceptual array of 4-byte records begins at address 1024. a and b are valid zero-based indices. Print the following quantity as one integer (true = 1, false = 0): Same aligned 64-byte block.",
+    "armenian": "4 բայթանոց գրառումների զանգվածի սկիզբը 1024 հասցեն է։ a և b ինդեքսները հաշվվում են զրոյից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Նույն 64 բայթանոց բլոկում են։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "museum-row-same-aligned-64-byte-block",
+    "topic": "Pointers",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Museum row · Offset of b within a 32-byte block",
+    "hy": "Թանգարանի շարք · b-ի դիրքը 32 բայթանոց բլոկում",
+    "description": "A conceptual array of 4-byte records begins at address 1024. a and b are valid zero-based indices. Print the following quantity as one integer (true = 1, false = 0): Offset of b within a 32-byte block.",
+    "armenian": "4 բայթանոց գրառումների զանգվածի սկիզբը 1024 հասցեն է։ a և b ինդեքսները հաշվվում են զրոյից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ b-ի դիրքը 32 բայթանոց բլոկում։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "museum-row-offset-of-b-within-a-32-byte-block",
+    "topic": "Pointers",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "12"
+      },
+      {
+        "input": "0 5\n",
+        "output": "20"
+      }
+    ]
+  },
+  {
+    "title": "Byte vault · Offset of second field",
+    "hy": "Պահոց · Երկրորդ դաշտի շեղումը",
+    "description": "A record has a bytes then b bytes. Pad the first field and final record to multiples of four. Print the following quantity as one integer (true = 1, false = 0): Offset of second field.",
+    "armenian": "Գրառումն ունի a և b բայթանոց դաշտեր։ Առաջին դաշտն ու ամբողջ գրառումը լրացրեք մինչև չորսի բազմապատիկ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Երկրորդ դաշտի շեղումը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-vault-offset-of-second-field",
+    "topic": "Structures",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "8"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Byte vault · Stored record size",
+    "hy": "Պահոց · Պահվող գրառման չափը",
+    "description": "A record has a bytes then b bytes. Pad the first field and final record to multiples of four. Print the following quantity as one integer (true = 1, false = 0): Stored record size.",
+    "armenian": "Գրառումն ունի a և b բայթանոց դաշտեր։ Առաջին դաշտն ու ամբողջ գրառումը լրացրեք մինչև չորսի բազմապատիկ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Պահվող գրառման չափը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-vault-stored-record-size",
+    "topic": "Structures",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "12"
+      },
+      {
+        "input": "0 5\n",
+        "output": "8"
+      }
+    ]
+  },
+  {
+    "title": "Byte vault · Total padding",
+    "hy": "Պահոց · Լցոնման բայթերի քանակը",
+    "description": "A record has a bytes then b bytes. Pad the first field and final record to multiples of four. Print the following quantity as one integer (true = 1, false = 0): Total padding.",
+    "armenian": "Գրառումն ունի a և b բայթանոց դաշտեր։ Առաջին դաշտն ու ամբողջ գրառումը լրացրեք մինչև չորսի բազմապատիկ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Լցոնման բայթերի քանակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-vault-total-padding",
+    "topic": "Structures",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Byte vault · Records fit in 512 bytes if at least two must fit",
+    "hy": "Պահոց · Առնվազն երկու գրառում տեղավորվում է 512 բայթում",
+    "description": "A record has a bytes then b bytes. Pad the first field and final record to multiples of four. Print the following quantity as one integer (true = 1, false = 0): Records fit in 512 bytes if at least two must fit.",
+    "armenian": "Գրառումն ունի a և b բայթանոց դաշտեր։ Առաջին դաշտն ու ամբողջ գրառումը լրացրեք մինչև չորսի բազմապատիկ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Առնվազն երկու գրառում տեղավորվում է 512 բայթում։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-vault-records-fit-in-512-bytes-if-at-least-two-must-fit",
+    "topic": "Structures",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Byte vault · Padding after final field",
+    "hy": "Պահոց · Վերջին դաշտից հետո լրացումը",
+    "description": "A record has a bytes then b bytes. Pad the first field and final record to multiples of four. Print the following quantity as one integer (true = 1, false = 0): Padding after final field.",
+    "armenian": "Գրառումն ունի a և b բայթանոց դաշտեր։ Առաջին դաշտն ու ամբողջ գրառումը լրացրեք մինչև չորսի բազմապատիկ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Վերջին դաշտից հետո լրացումը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "byte-vault-padding-after-final-field",
+    "topic": "Structures",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Solar ladder · Combined power",
+    "hy": "Արևային սանդուղք · Ընդհանուր հզորությունը",
+    "description": "The power at level x is x²+3x+2. Use levels a and b. Print the following quantity as one integer (true = 1, false = 0): Combined power.",
+    "armenian": "x մակարդակի հզորությունը x²+3x+2 է։ Օգտագործեք a և b մակարդակները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ընդհանուր հզորությունը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "solar-ladder-combined-power",
+    "topic": "Functions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "110"
+      },
+      {
+        "input": "0 5\n",
+        "output": "44"
+      }
+    ]
+  },
+  {
+    "title": "Solar ladder · Power gain from a to b",
+    "hy": "Արևային սանդուղք · Հզորության փոփոխությունը a-ից b",
+    "description": "The power at level x is x²+3x+2. Use levels a and b. Print the following quantity as one integer (true = 1, false = 0): Power gain from a to b.",
+    "armenian": "x մակարդակի հզորությունը x²+3x+2 է։ Օգտագործեք a և b մակարդակները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հզորության փոփոխությունը a-ից b։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "solar-ladder-power-gain-from-a-to-b",
+    "topic": "Functions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "-70"
+      },
+      {
+        "input": "0 5\n",
+        "output": "40"
+      }
+    ]
+  },
+  {
+    "title": "Solar ladder · Lower power",
+    "hy": "Արևային սանդուղք · Փոքր հզորությունը",
+    "description": "The power at level x is x²+3x+2. Use levels a and b. Print the following quantity as one integer (true = 1, false = 0): Lower power.",
+    "armenian": "x մակարդակի հզորությունը x²+3x+2 է։ Օգտագործեք a և b մակարդակները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Փոքր հզորությունը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "solar-ladder-lower-power",
+    "topic": "Functions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "20"
+      },
+      {
+        "input": "0 5\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Solar ladder · Floor of average power",
+    "hy": "Արևային սանդուղք · Միջին հզորության ամբողջ մասը",
+    "description": "The power at level x is x²+3x+2. Use levels a and b. Print the following quantity as one integer (true = 1, false = 0): Floor of average power.",
+    "armenian": "x մակարդակի հզորությունը x²+3x+2 է։ Օգտագործեք a և b մակարդակները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Միջին հզորության ամբողջ մասը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "solar-ladder-floor-of-average-power",
+    "topic": "Functions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "55"
+      },
+      {
+        "input": "0 5\n",
+        "output": "22"
+      }
+    ]
+  },
+  {
+    "title": "Solar ladder · Product of powers",
+    "hy": "Արևային սանդուղք · Հզորությունների արտադրյալը",
+    "description": "The power at level x is x²+3x+2. Use levels a and b. Print the following quantity as one integer (true = 1, false = 0): Product of powers.",
+    "armenian": "x մակարդակի հզորությունը x²+3x+2 է։ Օգտագործեք a և b մակարդակները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հզորությունների արտադրյալը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "solar-ladder-product-of-powers",
+    "topic": "Functions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1800"
+      },
+      {
+        "input": "0 5\n",
+        "output": "84"
+      }
+    ]
+  },
+  {
+    "title": "Transit cards · Order cost",
+    "hy": "Երթևեկության քարտեր · Պատվերի արժեքը",
+    "description": "Ticket a costs 7 each, ticket b costs 4 each. You order a and b tickets respectively. Budget is 100. Print the following quantity as one integer (true = 1, false = 0): Order cost.",
+    "armenian": "Առաջին տեսակի տոմսը 7 է, երկրորդինը՝ 4։ Պատվիրել եք համապատասխանաբար a և b հատ։ Բյուջեն 100 է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Պատվերի արժեքը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "transit-cards-order-cost",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "68"
+      },
+      {
+        "input": "0 5\n",
+        "output": "20"
+      }
+    ]
+  },
+  {
+    "title": "Transit cards · Shortfall or zero",
+    "hy": "Երթևեկության քարտեր · Պակասող գումարը կամ զրո",
+    "description": "Ticket a costs 7 each, ticket b costs 4 each. You order a and b tickets respectively. Budget is 100. Print the following quantity as one integer (true = 1, false = 0): Shortfall or zero.",
+    "armenian": "Առաջին տեսակի տոմսը 7 է, երկրորդինը՝ 4։ Պատվիրել եք համապատասխանաբար a և b հատ։ Բյուջեն 100 է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Պակասող գումարը կամ զրո։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "transit-cards-shortfall-or-zero",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Transit cards · Change or zero",
+    "hy": "Երթևեկության քարտեր · Մանրադրամը կամ զրո",
+    "description": "Ticket a costs 7 each, ticket b costs 4 each. You order a and b tickets respectively. Budget is 100. Print the following quantity as one integer (true = 1, false = 0): Change or zero.",
+    "armenian": "Առաջին տեսակի տոմսը 7 է, երկրորդինը՝ 4։ Պատվիրել եք համապատասխանաբար a և b հատ։ Բյուջեն 100 է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մանրադրամը կամ զրո։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "transit-cards-change-or-zero",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "32"
+      },
+      {
+        "input": "0 5\n",
+        "output": "80"
+      }
+    ]
+  },
+  {
+    "title": "Transit cards · Exact budget hit",
+    "hy": "Երթևեկության քարտեր · Արժեքը հավասար է բյուջեին",
+    "description": "Ticket a costs 7 each, ticket b costs 4 each. You order a and b tickets respectively. Budget is 100. Print the following quantity as one integer (true = 1, false = 0): Exact budget hit.",
+    "armenian": "Առաջին տեսակի տոմսը 7 է, երկրորդինը՝ 4։ Պատվիրել եք համապատասխանաբար a և b հատ։ Բյուջեն 100 է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Արժեքը հավասար է բյուջեին։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "transit-cards-exact-budget-hit",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "0"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Transit cards · Minimum hundred-value notes",
+    "hy": "Երթևեկության քարտեր · Հարյուրանոցների նվազագույն քանակը",
+    "description": "Ticket a costs 7 each, ticket b costs 4 each. You order a and b tickets respectively. Budget is 100. Print the following quantity as one integer (true = 1, false = 0): Minimum hundred-value notes.",
+    "armenian": "Առաջին տեսակի տոմսը 7 է, երկրորդինը՝ 4։ Պատվիրել եք համապատասխանաբար a և b հատ։ Բյուջեն 100 է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հարյուրանոցների նվազագույն քանակը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "transit-cards-minimum-hundred-value-notes",
+    "topic": "Conditions",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "1"
+      },
+      {
+        "input": "0 5\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Digit mural · Sum of all digits",
+    "hy": "Թվանշաններ · Բոլոր թվանշանների գումարը",
+    "description": "Write a and b as three decimal digits each, including leading zeroes. Print the following quantity as one integer (true = 1, false = 0): Sum of all digits.",
+    "armenian": "a-ն և b-ն գրեք երեքական տասնորդական թվանշանով՝ ներառյալ սկզբի զրոները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Բոլոր թվանշանների գումարը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "digit-mural-sum-of-all-digits",
+    "topic": "Loops",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "11"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Digit mural · Matching positions",
+    "hy": "Թվանշաններ · Համընկնող դիրքերի թիվը",
+    "description": "Write a and b as three decimal digits each, including leading zeroes. Print the following quantity as one integer (true = 1, false = 0): Matching positions.",
+    "armenian": "a-ն և b-ն գրեք երեքական տասնորդական թվանշանով՝ ներառյալ սկզբի զրոները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Համընկնող դիրքերի թիվը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "digit-mural-matching-positions",
+    "topic": "Loops",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "2"
+      },
+      {
+        "input": "0 5\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Digit mural · Zero digits",
+    "hy": "Թվանշաններ · Զրո թվանշանների թիվը",
+    "description": "Write a and b as three decimal digits each, including leading zeroes. Print the following quantity as one integer (true = 1, false = 0): Zero digits.",
+    "armenian": "a-ն և b-ն գրեք երեքական տասնորդական թվանշանով՝ ներառյալ սկզբի զրոները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Զրո թվանշանների թիվը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "digit-mural-zero-digits",
+    "topic": "Loops",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "4"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Digit mural · Value of reversed a",
+    "hy": "Թվանշաններ · Շրջված a-ի արժեքը",
+    "description": "Write a and b as three decimal digits each, including leading zeroes. Print the following quantity as one integer (true = 1, false = 0): Value of reversed a.",
+    "armenian": "a-ն և b-ն գրեք երեքական տասնորդական թվանշանով՝ ներառյալ սկզբի զրոները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Շրջված a-ի արժեքը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "digit-mural-value-of-reversed-a",
+    "topic": "Loops",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "800"
+      },
+      {
+        "input": "0 5\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Digit mural · Largest digit across both",
+    "hy": "Թվանշաններ · Ամենամեծ թվանշանը",
+    "description": "Write a and b as three decimal digits each, including leading zeroes. Print the following quantity as one integer (true = 1, false = 0): Largest digit across both.",
+    "armenian": "a-ն և b-ն գրեք երեքական տասնորդական թվանշանով՝ ներառյալ սկզբի զրոները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ամենամեծ թվանշանը։",
+    "input": "a b",
+    "constraints": "0 ≤ a,b ≤ 255",
+    "slug": "digit-mural-largest-digit-across-both",
+    "topic": "Loops",
+    "difficulty": "easy",
+    "examples": [
+      {
+        "input": "8 3\n",
+        "output": "8"
+      },
+      {
+        "input": "0 5\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "River gauge · Sum of positive readings",
+    "hy": "Գետի մակարդակ · Դրականների գումարը",
+    "description": "Measurements x are signed. The baseline is zero. Print the following quantity as one integer (true = 1, false = 0): Sum of positive readings.",
+    "armenian": "x չափումները նշանով են։ Հենակետը զրոն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Դրականների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "river-gauge-sum-of-positive-readings",
+    "topic": "Arrays",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "23"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "7"
+      }
+    ]
+  },
+  {
+    "title": "River gauge · Absolute total of negative readings",
+    "hy": "Գետի մակարդակ · Բացասականների գումարի մոդուլը",
+    "description": "Measurements x are signed. The baseline is zero. Print the following quantity as one integer (true = 1, false = 0): Absolute total of negative readings.",
+    "armenian": "x չափումները նշանով են։ Հենակետը զրոն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Բացասականների գումարի մոդուլը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "river-gauge-absolute-total-of-negative-readings",
+    "topic": "Arrays",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "River gauge · Zero readings",
+    "hy": "Գետի մակարդակ · Զրոների քանակը",
+    "description": "Measurements x are signed. The baseline is zero. Print the following quantity as one integer (true = 1, false = 0): Zero readings.",
+    "armenian": "x չափումները նշանով են։ Հենակետը զրոն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Զրոների քանակը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "river-gauge-zero-readings",
+    "topic": "Arrays",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "River gauge · Net reading",
+    "hy": "Գետի մակարդակ · Ընդհանուր գումարը",
+    "description": "Measurements x are signed. The baseline is zero. Print the following quantity as one integer (true = 1, false = 0): Net reading.",
+    "armenian": "x չափումները նշանով են։ Հենակետը զրոն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ընդհանուր գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "river-gauge-net-reading",
+    "topic": "Arrays",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "23"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "7"
+      }
+    ]
+  },
+  {
+    "title": "River gauge · Total absolute distance",
+    "hy": "Գետի մակարդակ · Մոդուլների գումարը",
+    "description": "Measurements x are signed. The baseline is zero. Print the following quantity as one integer (true = 1, false = 0): Total absolute distance.",
+    "armenian": "x չափումները նշանով են։ Հենակետը զրոն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մոդուլների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "river-gauge-total-absolute-distance",
+    "topic": "Arrays",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "23"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "7"
+      }
+    ]
+  },
+  {
+    "title": "Trail peaks · Total ascent",
+    "hy": "Լեռնանցք · Ընդհանուր վերելքը",
+    "description": "Compare adjacent altitudes along a trail. Print the following quantity as one integer (true = 1, false = 0): Total ascent.",
+    "armenian": "Համեմատեք արահետի հարևան բարձրությունները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ընդհանուր վերելքը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "trail-peaks-total-ascent",
+    "topic": "Searching",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "11"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Trail peaks · Total descent",
+    "hy": "Լեռնանցք · Ընդհանուր վայրէջքը",
+    "description": "Compare adjacent altitudes along a trail. Print the following quantity as one integer (true = 1, false = 0): Total descent.",
+    "armenian": "Համեմատեք արահետի հարևան բարձրությունները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ընդհանուր վայրէջքը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "trail-peaks-total-descent",
+    "topic": "Searching",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "5"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Trail peaks · Flat steps",
+    "hy": "Լեռնանցք · Հարթ քայլերի թիվը",
+    "description": "Compare adjacent altitudes along a trail. Print the following quantity as one integer (true = 1, false = 0): Flat steps.",
+    "armenian": "Համեմատեք արահետի հարևան բարձրությունները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հարթ քայլերի թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "trail-peaks-flat-steps",
+    "topic": "Searching",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Trail peaks · Biggest absolute step or zero",
+    "hy": "Լեռնանցք · Ամենամեծ քայլի մոդուլը կամ զրո",
+    "description": "Compare adjacent altitudes along a trail. Print the following quantity as one integer (true = 1, false = 0): Biggest absolute step or zero.",
+    "armenian": "Համեմատեք արահետի հարևան բարձրությունները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ամենամեծ քայլի մոդուլը կամ զրո։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "trail-peaks-biggest-absolute-step-or-zero",
+    "topic": "Searching",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "4"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Trail peaks · Number of strict rises",
+    "hy": "Լեռնանցք · Խիստ աճերի քանակը",
+    "description": "Compare adjacent altitudes along a trail. Print the following quantity as one integer (true = 1, false = 0): Number of strict rises.",
+    "armenian": "Համեմատեք արահետի հարևան բարձրությունները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Խիստ աճերի քանակը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "trail-peaks-number-of-strict-rises",
+    "topic": "Searching",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Glyph strip · Run count",
+    "hy": "Նշանների շղթա · Շարքերի թիվը",
+    "description": "Each integer encodes one symbol. A run is a maximal constant substring. Print the following quantity as one integer (true = 1, false = 0): Run count.",
+    "armenian": "Ամեն թիվ մեկ նշան է։ Շարքը նույն նշանի առավելագույն անընդհատ հատվածն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Շարքերի թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "glyph-strip-run-count",
+    "topic": "Strings",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "6"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Glyph strip · Longest run",
+    "hy": "Նշանների շղթա · Ամենաերկար շարքի երկարությունը",
+    "description": "Each integer encodes one symbol. A run is a maximal constant substring. Print the following quantity as one integer (true = 1, false = 0): Longest run.",
+    "armenian": "Ամեն թիվ մեկ նշան է։ Շարքը նույն նշանի առավելագույն անընդհատ հատվածն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ամենաերկար շարքի երկարությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "glyph-strip-longest-run",
+    "topic": "Strings",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Glyph strip · One-symbol runs",
+    "hy": "Նշանների շղթա · Մեկ նշանանոց շարքերի թիվը",
+    "description": "Each integer encodes one symbol. A run is a maximal constant substring. Print the following quantity as one integer (true = 1, false = 0): One-symbol runs.",
+    "armenian": "Ամեն թիվ մեկ նշան է։ Շարքը նույն նշանի առավելագույն անընդհատ հատվածն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մեկ նշանանոց շարքերի թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "glyph-strip-one-symbol-runs",
+    "topic": "Strings",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "6"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Glyph strip · Final run length",
+    "hy": "Նշանների շղթա · Վերջին շարքի երկարությունը",
+    "description": "Each integer encodes one symbol. A run is a maximal constant substring. Print the following quantity as one integer (true = 1, false = 0): Final run length.",
+    "armenian": "Ամեն թիվ մեկ նշան է։ Շարքը նույն նշանի առավելագույն անընդհատ հատվածն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Վերջին շարքի երկարությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "glyph-strip-final-run-length",
+    "topic": "Strings",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Glyph strip · Redundant consecutive copies",
+    "hy": "Նշանների շղթա · Հարևան ավելորդ կրկնությունները",
+    "description": "Each integer encodes one symbol. A run is a maximal constant substring. Print the following quantity as one integer (true = 1, false = 0): Redundant consecutive copies.",
+    "armenian": "Ամեն թիվ մեկ նշան է։ Շարքը նույն նշանի առավելագույն անընդհատ հատվածն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հարևան ավելորդ կրկնությունները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "glyph-strip-redundant-consecutive-copies",
+    "topic": "Strings",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Badge desk · Distinct badges",
+    "hy": "Կրծքանշաններ · Տարբեր համարների թիվը",
+    "description": "The sequence lists badge IDs in order of arrival. Print the following quantity as one integer (true = 1, false = 0): Distinct badges.",
+    "armenian": "Մուտքերի հերթականությամբ տրված են կրծքանշանների համարները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Տարբեր համարների թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "badge-desk-distinct-badges",
+    "topic": "Hash maps",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "5"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Badge desk · Highest frequency",
+    "hy": "Կրծքանշաններ · Մեծագույն հաճախականությունը",
+    "description": "The sequence lists badge IDs in order of arrival. Print the following quantity as one integer (true = 1, false = 0): Highest frequency.",
+    "armenian": "Մուտքերի հերթականությամբ տրված են կրծքանշանների համարները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մեծագույն հաճախականությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "badge-desk-highest-frequency",
+    "topic": "Hash maps",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Badge desk · Equal unordered pairs of positions",
+    "hy": "Կրծքանշաններ · Հավասար տարրերով չկարգավորված դիրքի զույգերը",
+    "description": "The sequence lists badge IDs in order of arrival. Print the following quantity as one integer (true = 1, false = 0): Equal unordered pairs of positions.",
+    "armenian": "Մուտքերի հերթականությամբ տրված են կրծքանշանների համարները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հավասար տարրերով չկարգավորված դիրքի զույգերը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "badge-desk-equal-unordered-pairs-of-positions",
+    "topic": "Hash maps",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Badge desk · IDs seen exactly once",
+    "hy": "Կրծքանշաններ · Մեկ անգամ հանդիպած համարները",
+    "description": "The sequence lists badge IDs in order of arrival. Print the following quantity as one integer (true = 1, false = 0): IDs seen exactly once.",
+    "armenian": "Մուտքերի հերթականությամբ տրված են կրծքանշանների համարները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մեկ անգամ հանդիպած համարները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "badge-desk-ids-seen-exactly-once",
+    "topic": "Hash maps",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "4"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Badge desk · Smallest missing nonnegative ID",
+    "hy": "Կրծքանշաններ · Փոքրագույն բացակայող ոչ բացասական համարը",
+    "description": "The sequence lists badge IDs in order of arrival. Print the following quantity as one integer (true = 1, false = 0): Smallest missing nonnegative ID.",
+    "armenian": "Մուտքերի հերթականությամբ տրված են կրծքանշանների համարները։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Փոքրագույն բացակայող ոչ բացասական համարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "badge-desk-smallest-missing-nonnegative-id",
+    "topic": "Hash maps",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Stack relay · Peak depth",
+    "hy": "Ստեկ · Առավելագույն խորությունը",
+    "description": "Positive IDs push. Zero pops the top if possible. Start empty. Print the following quantity as one integer (true = 1, false = 0): Peak depth.",
+    "armenian": "Դրականները դրեք ստեկում։ Զրոյի դեպքում հանեք գագաթը, եթե կա։ Սկիզբը դատարկ է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Առավելագույն խորությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "stack-relay-peak-depth",
+    "topic": "Stacks",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "6"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Stack relay · Unmatched pops",
+    "hy": "Ստեկ · Անհաջող հանումների թիվը",
+    "description": "Positive IDs push. Zero pops the top if possible. Start empty. Print the following quantity as one integer (true = 1, false = 0): Unmatched pops.",
+    "armenian": "Դրականները դրեք ստեկում։ Զրոյի դեպքում հանեք գագաթը, եթե կա։ Սկիզբը դատարկ է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Անհաջող հանումների թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "stack-relay-unmatched-pops",
+    "topic": "Stacks",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Stack relay · Sum of popped IDs",
+    "hy": "Ստեկ · Հանվածների գումարը",
+    "description": "Positive IDs push. Zero pops the top if possible. Start empty. Print the following quantity as one integer (true = 1, false = 0): Sum of popped IDs.",
+    "armenian": "Դրականները դրեք ստեկում։ Զրոյի դեպքում հանեք գագաթը, եթե կա։ Սկիզբը դատարկ է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հանվածների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "stack-relay-sum-of-popped-ids",
+    "topic": "Stacks",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Stack relay · Final top or zero",
+    "hy": "Ստեկ · Գագաթը կամ զրո",
+    "description": "Positive IDs push. Zero pops the top if possible. Start empty. Print the following quantity as one integer (true = 1, false = 0): Final top or zero.",
+    "armenian": "Դրականները դրեք ստեկում։ Զրոյի դեպքում հանեք գագաթը, եթե կա։ Սկիզբը դատարկ է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Գագաթը կամ զրո։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "stack-relay-final-top-or-zero",
+    "topic": "Stacks",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "9"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Stack relay · Remaining depth",
+    "hy": "Ստեկ · Վերջնական խորությունը",
+    "description": "Positive IDs push. Zero pops the top if possible. Start empty. Print the following quantity as one integer (true = 1, false = 0): Remaining depth.",
+    "armenian": "Դրականները դրեք ստեկում։ Զրոյի դեպքում հանեք գագաթը, եթե կա։ Սկիզբը դատարկ է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Վերջնական խորությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "stack-relay-remaining-depth",
+    "topic": "Stacks",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "6"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Ticket lane · Sum of served IDs",
+    "hy": "Հերթ · Սպասարկված համարների գումարը",
+    "description": "Positive IDs arrive in an empty FIFO queue. Zero serves one if possible. Indices measure time. Print the following quantity as one integer (true = 1, false = 0): Sum of served IDs.",
+    "armenian": "Դրականները մտնում են դատարկ FIFO հերթ։ Զրոն սպասարկում է մեկին, եթե հնարավոր է։ Ժամանակը ինդեքսն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Սպասարկված համարների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "ticket-lane-sum-of-served-ids",
+    "topic": "Queues",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Ticket lane · Total wait of served IDs",
+    "hy": "Հերթ · Սպասարկվածների ընդհանուր սպասումը",
+    "description": "Positive IDs arrive in an empty FIFO queue. Zero serves one if possible. Indices measure time. Print the following quantity as one integer (true = 1, false = 0): Total wait of served IDs.",
+    "armenian": "Դրականները մտնում են դատարկ FIFO հերթ։ Զրոն սպասարկում է մեկին, եթե հնարավոր է։ Ժամանակը ինդեքսն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Սպասարկվածների ընդհանուր սպասումը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "ticket-lane-total-wait-of-served-ids",
+    "topic": "Queues",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Ticket lane · First waiting ID or zero",
+    "hy": "Հերթ · Առաջին սպասողը կամ զրո",
+    "description": "Positive IDs arrive in an empty FIFO queue. Zero serves one if possible. Indices measure time. Print the following quantity as one integer (true = 1, false = 0): First waiting ID or zero.",
+    "armenian": "Դրականները մտնում են դատարկ FIFO հերթ։ Զրոն սպասարկում է մեկին, եթե հնարավոր է։ Ժամանակը ինդեքսն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Առաջին սպասողը կամ զրո։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "ticket-lane-first-waiting-id-or-zero",
+    "topic": "Queues",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Ticket lane · Served count",
+    "hy": "Հերթ · Սպասարկվածների քանակը",
+    "description": "Positive IDs arrive in an empty FIFO queue. Zero serves one if possible. Indices measure time. Print the following quantity as one integer (true = 1, false = 0): Served count.",
+    "armenian": "Դրականները մտնում են դատարկ FIFO հերթ։ Զրոն սպասարկում է մեկին, եթե հնարավոր է։ Ժամանակը ինդեքսն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Սպասարկվածների քանակը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "ticket-lane-served-count",
+    "topic": "Queues",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Ticket lane · Peak queue length",
+    "hy": "Հերթ · Հերթի ամենամեծ երկարությունը",
+    "description": "Positive IDs arrive in an empty FIFO queue. Zero serves one if possible. Indices measure time. Print the following quantity as one integer (true = 1, false = 0): Peak queue length.",
+    "armenian": "Դրականները մտնում են դատարկ FIFO հերթ։ Զրոն սպասարկում է մեկին, եթե հնարավոր է։ Ժամանակը ինդեքսն է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հերթի ամենամեծ երկարությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "ticket-lane-peak-queue-length",
+    "topic": "Queues",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "6"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Bank allocator · Final capacity",
+    "hy": "Հիշողության բաշխում · Վերջնական տարողությունը",
+    "description": "Append x bytes per step. Capacity starts at 1 and doubles until enough. Each doubling copies all bytes used before that step. Print the following quantity as one integer (true = 1, false = 0): Final capacity.",
+    "armenian": "Ավելացրեք x բայթ ամեն քայլում։ Տարողությունը 1 է և կրկնապատկվում է, մինչև բավարարի։ Ամեն անգամ պատճենվում է քայլից առաջ զբաղված մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Վերջնական տարողությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "bank-allocator-final-capacity",
+    "topic": "Dynamic memory",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "32"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "8"
+      }
+    ]
+  },
+  {
+    "title": "Bank allocator · Unused space",
+    "hy": "Հիշողության բաշխում · Ազատ տեղը",
+    "description": "Append x bytes per step. Capacity starts at 1 and doubles until enough. Each doubling copies all bytes used before that step. Print the following quantity as one integer (true = 1, false = 0): Unused space.",
+    "armenian": "Ավելացրեք x բայթ ամեն քայլում։ Տարողությունը 1 է և կրկնապատկվում է, մինչև բավարարի։ Ամեն անգամ պատճենվում է քայլից առաջ զբաղված մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ազատ տեղը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "bank-allocator-unused-space",
+    "topic": "Dynamic memory",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "9"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Bank allocator · Total bytes copied",
+    "hy": "Հիշողության բաշխում · Պատճենված բայթերը",
+    "description": "Append x bytes per step. Capacity starts at 1 and doubles until enough. Each doubling copies all bytes used before that step. Print the following quantity as one integer (true = 1, false = 0): Total bytes copied.",
+    "armenian": "Ավելացրեք x բայթ ամեն քայլում։ Տարողությունը 1 է և կրկնապատկվում է, մինչև բավարարի։ Ամեն անգամ պատճենվում է քայլից առաջ զբաղված մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Պատճենված բայթերը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "bank-allocator-total-bytes-copied",
+    "topic": "Dynamic memory",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "26"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "6"
+      }
+    ]
+  },
+  {
+    "title": "Bank allocator · Doublings",
+    "hy": "Հիշողության բաշխում · Կրկնապատկումների թիվը",
+    "description": "Append x bytes per step. Capacity starts at 1 and doubles until enough. Each doubling copies all bytes used before that step. Print the following quantity as one integer (true = 1, false = 0): Doublings.",
+    "armenian": "Ավելացրեք x բայթ ամեն քայլում։ Տարողությունը 1 է և կրկնապատկվում է, մինչև բավարարի։ Ամեն անգամ պատճենվում է քայլից առաջ զբաղված մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Կրկնապատկումների թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "bank-allocator-doublings",
+    "topic": "Dynamic memory",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "5"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Bank allocator · Largest unused space after any append",
+    "hy": "Հիշողության բաշխում · Ավելացումից հետո առավելագույն ազատ տեղը",
+    "description": "Append x bytes per step. Capacity starts at 1 and doubles until enough. Each doubling copies all bytes used before that step. Print the following quantity as one integer (true = 1, false = 0): Largest unused space after any append.",
+    "armenian": "Ավելացրեք x բայթ ամեն քայլում։ Տարողությունը 1 է և կրկնապատկվում է, մինչև բավարարի։ Ամեն անգամ պատճենվում է քայլից առաջ զբաղված մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ավելացումից հետո առավելագույն ազատ տեղը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "bank-allocator-largest-unused-space-after-any-append",
+    "topic": "Dynamic memory",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "9"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Cache beacon · Hits",
+    "hy": "Քեշ · Հաջող որոնումները",
+    "description": "Read byte addresses in order. Cache starts empty. Four direct-mapped lines hold two aligned bytes each. Index = block mod 4. Print the following quantity as one integer (true = 1, false = 0): Hits.",
+    "armenian": "Կարդացեք բայթերի հասցեները հերթով։ Սկզբում դատարկ քեշն ունի 4 տող՝ 2-ական հավասարեցված բայթով։ Ինդեքսը բլոկի համարն է mod 4։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հաջող որոնումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "cache-beacon-hits",
+    "topic": "Memory hierarchy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Cache beacon · Misses",
+    "hy": "Քեշ · Վրիպումները",
+    "description": "Read byte addresses in order. Cache starts empty. Four direct-mapped lines hold two aligned bytes each. Index = block mod 4. Print the following quantity as one integer (true = 1, false = 0): Misses.",
+    "armenian": "Կարդացեք բայթերի հասցեները հերթով։ Սկզբում դատարկ քեշն ունի 4 տող՝ 2-ական հավասարեցված բայթով։ Ինդեքսը բլոկի համարն է mod 4։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Վրիպումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "cache-beacon-misses",
+    "topic": "Memory hierarchy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "4"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Cache beacon · Evictions",
+    "hy": "Քեշ · Արտամղումները",
+    "description": "Read byte addresses in order. Cache starts empty. Four direct-mapped lines hold two aligned bytes each. Index = block mod 4. Print the following quantity as one integer (true = 1, false = 0): Evictions.",
+    "armenian": "Կարդացեք բայթերի հասցեները հերթով։ Սկզբում դատարկ քեշն ունի 4 տող՝ 2-ական հավասարեցված բայթով։ Ինդեքսը բլոկի համարն է mod 4։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Արտամղումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "cache-beacon-evictions",
+    "topic": "Memory hierarchy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Cache beacon · Occupied lines at end",
+    "hy": "Քեշ · Վերջում զբաղված տողերը",
+    "description": "Read byte addresses in order. Cache starts empty. Four direct-mapped lines hold two aligned bytes each. Index = block mod 4. Print the following quantity as one integer (true = 1, false = 0): Occupied lines at end.",
+    "armenian": "Կարդացեք բայթերի հասցեները հերթով։ Սկզբում դատարկ քեշն ունի 4 տող՝ 2-ական հավասարեցված բայթով։ Ինդեքսը բլոկի համարն է mod 4։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Վերջում զբաղված տողերը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "cache-beacon-occupied-lines-at-end",
+    "topic": "Memory hierarchy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Cache beacon · Longest hit streak",
+    "hy": "Քեշ · Հաջողությունների երկարագույն շարքը",
+    "description": "Read byte addresses in order. Cache starts empty. Four direct-mapped lines hold two aligned bytes each. Index = block mod 4. Print the following quantity as one integer (true = 1, false = 0): Longest hit streak.",
+    "armenian": "Կարդացեք բայթերի հասցեները հերթով։ Սկզբում դատարկ քեշն ունի 4 տող՝ 2-ական հավասարեցված բայթով։ Ինդեքսը բլոկի համարն է mod 4։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հաջողությունների երկարագույն շարքը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "cache-beacon-longest-hit-streak",
+    "topic": "Memory hierarchy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Ledger sort · Total swaps",
+    "hy": "Մատյանի դասավորում · Փոխանակումների թիվը",
+    "description": "Sort ascending by inserting each next item using strict adjacent swaps. Print the following quantity as one integer (true = 1, false = 0): Total swaps.",
+    "armenian": "Դասավորեք աճման կարգով՝ հերթական տարրը տեղադրելով խիստ շրջված հարևան զույգերի փոխանակմամբ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Փոխանակումների թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "ledger-sort-total-swaps",
+    "topic": "Sorting",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Ledger sort · Lower median after sorting",
+    "hy": "Մատյանի դասավորում · Ստորին մեդիանը",
+    "description": "Sort ascending by inserting each next item using strict adjacent swaps. Print the following quantity as one integer (true = 1, false = 0): Lower median after sorting.",
+    "armenian": "Դասավորեք աճման կարգով՝ հերթական տարրը տեղադրելով խիստ շրջված հարևան զույգերի փոխանակմամբ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ստորին մեդիանը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "ledger-sort-lower-median-after-sorting",
+    "topic": "Sorting",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Ledger sort · Largest leftward insertion distance",
+    "hy": "Մատյանի դասավորում · Դեպի ձախ ամենամեծ տեղափոխությունը",
+    "description": "Sort ascending by inserting each next item using strict adjacent swaps. Print the following quantity as one integer (true = 1, false = 0): Largest leftward insertion distance.",
+    "armenian": "Դասավորեք աճման կարգով՝ հերթական տարրը տեղադրելով խիստ շրջված հարևան զույգերի փոխանակմամբ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Դեպի ձախ ամենամեծ տեղափոխությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "ledger-sort-largest-leftward-insertion-distance",
+    "topic": "Sorting",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Ledger sort · Insertions requiring movement",
+    "hy": "Մատյանի դասավորում · Տեղաշարժ պահանջող ներդրումները",
+    "description": "Sort ascending by inserting each next item using strict adjacent swaps. Print the following quantity as one integer (true = 1, false = 0): Insertions requiring movement.",
+    "armenian": "Դասավորեք աճման կարգով՝ հերթական տարրը տեղադրելով խիստ շրջված հարևան զույգերի փոխանակմամբ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Տեղաշարժ պահանջող ներդրումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "ledger-sort-insertions-requiring-movement",
+    "topic": "Sorting",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Ledger sort · Sorted range width",
+    "hy": "Մատյանի դասավորում · Մեծագույնի և փոքրագույնի տարբերությունը",
+    "description": "Sort ascending by inserting each next item using strict adjacent swaps. Print the following quantity as one integer (true = 1, false = 0): Sorted range width.",
+    "armenian": "Դասավորեք աճման կարգով՝ հերթական տարրը տեղադրելով խիստ շրջված հարևան զույգերի փոխանակմամբ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մեծագույնի և փոքրագույնի տարբերությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "ledger-sort-sorted-range-width",
+    "topic": "Sorting",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "8"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Chain walk · Distinct nodes visited",
+    "hy": "Կապերի շղթա · Այցելած տարբեր հանգույցները",
+    "description": "Start at node zero. Next of i is xᵢ mod n. Stop before revisiting a node. Print the following quantity as one integer (true = 1, false = 0): Distinct nodes visited.",
+    "armenian": "Սկսեք զրոյից։ i-ի հաջորդը xᵢ mod n է։ Կանգ առեք կրկնվող հանգույցից առաջ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Այցելած տարբեր հանգույցները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "chain-walk-distinct-nodes-visited",
+    "topic": "Linked lists",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Chain walk · Cycle entry index",
+    "hy": "Կապերի շղթա · Ցիկլի մուտքի ինդեքսը",
+    "description": "Start at node zero. Next of i is xᵢ mod n. Stop before revisiting a node. Print the following quantity as one integer (true = 1, false = 0): Cycle entry index.",
+    "armenian": "Սկսեք զրոյից։ i-ի հաջորդը xᵢ mod n է։ Կանգ առեք կրկնվող հանգույցից առաջ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ցիկլի մուտքի ինդեքսը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "chain-walk-cycle-entry-index",
+    "topic": "Linked lists",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Chain walk · Cycle length",
+    "hy": "Կապերի շղթա · Ցիկլի երկարությունը",
+    "description": "Start at node zero. Next of i is xᵢ mod n. Stop before revisiting a node. Print the following quantity as one integer (true = 1, false = 0): Cycle length.",
+    "armenian": "Սկսեք զրոյից։ i-ի հաջորդը xᵢ mod n է։ Կանգ առեք կրկնվող հանգույցից առաջ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ցիկլի երկարությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "chain-walk-cycle-length",
+    "topic": "Linked lists",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Chain walk · Nodes before the cycle",
+    "hy": "Կապերի շղթա · Մինչև ցիկլը հանգույցների թիվը",
+    "description": "Start at node zero. Next of i is xᵢ mod n. Stop before revisiting a node. Print the following quantity as one integer (true = 1, false = 0): Nodes before the cycle.",
+    "armenian": "Սկսեք զրոյից։ i-ի հաջորդը xᵢ mod n է։ Կանգ առեք կրկնվող հանգույցից առաջ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մինչև ցիկլը հանգույցների թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "chain-walk-nodes-before-the-cycle",
+    "topic": "Linked lists",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Chain walk · Sum of visited indices",
+    "hy": "Կապերի շղթա · Այցելած ինդեքսների գումարը",
+    "description": "Start at node zero. Next of i is xᵢ mod n. Stop before revisiting a node. Print the following quantity as one integer (true = 1, false = 0): Sum of visited indices.",
+    "armenian": "Սկսեք զրոյից։ i-ի հաջորդը xᵢ mod n է։ Կանգ առեք կրկնվող հանգույցից առաջ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Այցելած ինդեքսների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "chain-walk-sum-of-visited-indices",
+    "topic": "Linked lists",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "4"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Orchard · Leaf sum",
+    "hy": "Այգի · Տերևների գումարը",
+    "description": "Values label a complete binary tree in level order, root at index 0. Parent of i>0 is floor((i−1)/2). Print the following quantity as one integer (true = 1, false = 0): Leaf sum.",
+    "armenian": "Թվերը լրիվ երկուական ծառի արժեքներն են մակարդակների հերթականությամբ։ Արմատը 0-ն է, i>0-ի ծնողը՝ (i−1)/2-ի ամբողջ մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Տերևների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "orchard-leaf-sum",
+    "topic": "Trees",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "15"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "3"
+      }
+    ]
+  },
+  {
+    "title": "Orchard · Edges with larger child",
+    "hy": "Այգի · Ավելի մեծ երեխայով կողերը",
+    "description": "Values label a complete binary tree in level order, root at index 0. Parent of i>0 is floor((i−1)/2). Print the following quantity as one integer (true = 1, false = 0): Edges with larger child.",
+    "armenian": "Թվերը լրիվ երկուական ծառի արժեքներն են մակարդակների հերթականությամբ։ Արմատը 0-ն է, i>0-ի ծնողը՝ (i−1)/2-ի ամբողջ մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ավելի մեծ երեխայով կողերը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "orchard-edges-with-larger-child",
+    "topic": "Trees",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Orchard · Largest root-to-leaf sum",
+    "hy": "Այգի · Արմատից տերև ամենամեծ գումարը",
+    "description": "Values label a complete binary tree in level order, root at index 0. Parent of i>0 is floor((i−1)/2). Print the following quantity as one integer (true = 1, false = 0): Largest root-to-leaf sum.",
+    "armenian": "Թվերը լրիվ երկուական ծառի արժեքներն են մակարդակների հերթականությամբ։ Արմատը 0-ն է, i>0-ի ծնողը՝ (i−1)/2-ի ամբողջ մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Արմատից տերև ամենամեծ գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "orchard-largest-root-to-leaf-sum",
+    "topic": "Trees",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "16"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "7"
+      }
+    ]
+  },
+  {
+    "title": "Orchard · Sum at even depth with root depth zero",
+    "hy": "Այգի · Զույգ խորությունների գումարը",
+    "description": "Values label a complete binary tree in level order, root at index 0. Parent of i>0 is floor((i−1)/2). Print the following quantity as one integer (true = 1, false = 0): Sum at even depth with root depth zero.",
+    "armenian": "Թվերը լրիվ երկուական ծառի արժեքներն են մակարդակների հերթականությամբ։ Արմատը 0-ն է, i>0-ի ծնողը՝ (i−1)/2-ի ամբողջ մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Զույգ խորությունների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "orchard-sum-at-even-depth-with-root-depth-zero",
+    "topic": "Trees",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "18"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Orchard · Equal sibling pairs",
+    "hy": "Այգի · Հավասար քույր հանգույցների զույգերը",
+    "description": "Values label a complete binary tree in level order, root at index 0. Parent of i>0 is floor((i−1)/2). Print the following quantity as one integer (true = 1, false = 0): Equal sibling pairs.",
+    "armenian": "Թվերը լրիվ երկուական ծառի արժեքներն են մակարդակների հերթականությամբ։ Արմատը 0-ն է, i>0-ի ծնողը՝ (i−1)/2-ի ամբողջ մասը։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հավասար քույր հանգույցների զույգերը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "orchard-equal-sibling-pairs",
+    "topic": "Trees",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Dock crew · Crates used",
+    "hy": "Բեռնակիրներ · Օգտագործված արկղերը",
+    "description": "Process weights in order. Append to current crate if total stays ≤15, otherwise open a new crate. Always begin with one crate. Print the following quantity as one integer (true = 1, false = 0): Crates used.",
+    "armenian": "Կշիռները հերթով դրեք ընթացիկ արկղում, եթե գումարը չի անցնում 15-ը, այլապես սկսեք նոր արկղ։ Սկզբում կա մեկ արկղ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Օգտագործված արկղերը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "dock-crew-crates-used",
+    "topic": "Greedy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Dock crew · Last crate weight",
+    "hy": "Բեռնակիրներ · Վերջին արկղի քաշը",
+    "description": "Process weights in order. Append to current crate if total stays ≤15, otherwise open a new crate. Always begin with one crate. Print the following quantity as one integer (true = 1, false = 0): Last crate weight.",
+    "armenian": "Կշիռները հերթով դրեք ընթացիկ արկղում, եթե գումարը չի անցնում 15-ը, այլապես սկսեք նոր արկղ։ Սկզբում կա մեկ արկղ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Վերջին արկղի քաշը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "dock-crew-last-crate-weight",
+    "topic": "Greedy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "9"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "7"
+      }
+    ]
+  },
+  {
+    "title": "Dock crew · Total unused capacity",
+    "hy": "Բեռնակիրներ · Ազատ ընդհանուր տեղը",
+    "description": "Process weights in order. Append to current crate if total stays ≤15, otherwise open a new crate. Always begin with one crate. Print the following quantity as one integer (true = 1, false = 0): Total unused capacity.",
+    "armenian": "Կշիռները հերթով դրեք ընթացիկ արկղում, եթե գումարը չի անցնում 15-ը, այլապես սկսեք նոր արկղ։ Սկզբում կա մեկ արկղ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ազատ ընդհանուր տեղը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "dock-crew-total-unused-capacity",
+    "topic": "Greedy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "7"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "8"
+      }
+    ]
+  },
+  {
+    "title": "Dock crew · Heaviest crate",
+    "hy": "Բեռնակիրներ · Ծանրագույն արկղի քաշը",
+    "description": "Process weights in order. Append to current crate if total stays ≤15, otherwise open a new crate. Always begin with one crate. Print the following quantity as one integer (true = 1, false = 0): Heaviest crate.",
+    "armenian": "Կշիռները հերթով դրեք ընթացիկ արկղում, եթե գումարը չի անցնում 15-ը, այլապես սկսեք նոր արկղ։ Սկզբում կա մեկ արկղ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ծանրագույն արկղի քաշը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "dock-crew-heaviest-crate",
+    "topic": "Greedy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "14"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "7"
+      }
+    ]
+  },
+  {
+    "title": "Dock crew · Exactly full crates",
+    "hy": "Բեռնակիրներ · Ճիշտ լցված արկղերը",
+    "description": "Process weights in order. Append to current crate if total stays ≤15, otherwise open a new crate. Always begin with one crate. Print the following quantity as one integer (true = 1, false = 0): Exactly full crates.",
+    "armenian": "Կշիռները հերթով դրեք ընթացիկ արկղում, եթե գումարը չի անցնում 15-ը, այլապես սկսեք նոր արկղ։ Սկզբում կա մեկ արկղ։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ճիշտ լցված արկղերը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "dock-crew-exactly-full-crates",
+    "topic": "Greedy",
+    "difficulty": "medium",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Glass bridge · Minimum cost",
+    "hy": "Ապակե կամուրջ · Նվազագույն արժեքը",
+    "description": "Move from index 0 to n−1 jumping one or two steps. Each jump costs the absolute altitude change. Count paths modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Minimum cost.",
+    "armenian": "0-ից հասեք n−1՝ մեկ կամ երկու քայլանոց թռիչքներով։ Գինը բարձրության փոփոխության մոդուլն է։ Ուղիները հաշվեք ըստ 1000003 մոդուլի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Նվազագույն արժեքը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "glass-bridge-minimum-cost",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "6"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Glass bridge · Optimal path count",
+    "hy": "Ապակե կամուրջ · Օպտիմալ ուղիների քանակը",
+    "description": "Move from index 0 to n−1 jumping one or two steps. Each jump costs the absolute altitude change. Count paths modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Optimal path count.",
+    "armenian": "0-ից հասեք n−1՝ մեկ կամ երկու քայլանոց թռիչքներով։ Գինը բարձրության փոփոխության մոդուլն է։ Ուղիները հաշվեք ըստ 1000003 մոդուլի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Օպտիմալ ուղիների քանակը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "glass-bridge-optimal-path-count",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Glass bridge · Maximum cost",
+    "hy": "Ապակե կամուրջ · Առավելագույն արժեքը",
+    "description": "Move from index 0 to n−1 jumping one or two steps. Each jump costs the absolute altitude change. Count paths modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Maximum cost.",
+    "armenian": "0-ից հասեք n−1՝ մեկ կամ երկու քայլանոց թռիչքներով։ Գինը բարձրության փոփոխության մոդուլն է։ Ուղիները հաշվեք ըստ 1000003 մոդուլի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Առավելագույն արժեքը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "glass-bridge-maximum-cost",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "16"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Glass bridge · Minimum jumps among optimal paths",
+    "hy": "Ապակե կամուրջ · Լավագույն ուղիների նվազագույն թռիչքները",
+    "description": "Move from index 0 to n−1 jumping one or two steps. Each jump costs the absolute altitude change. Count paths modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Minimum jumps among optimal paths.",
+    "armenian": "0-ից հասեք n−1՝ մեկ կամ երկու քայլանոց թռիչքներով։ Գինը բարձրության փոփոխության մոդուլն է։ Ուղիները հաշվեք ըստ 1000003 մոդուլի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Լավագույն ուղիների նվազագույն թռիչքները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "glass-bridge-minimum-jumps-among-optimal-paths",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Glass bridge · Destinations with tied optimal final jumps",
+    "hy": "Ապակե կամուրջ · Երկու հավասար լավագույն վերջնական ընտրությամբ դիրքերը",
+    "description": "Move from index 0 to n−1 jumping one or two steps. Each jump costs the absolute altitude change. Count paths modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Destinations with tied optimal final jumps.",
+    "armenian": "0-ից հասեք n−1՝ մեկ կամ երկու քայլանոց թռիչքներով։ Գինը բարձրության փոփոխության մոդուլն է։ Ուղիները հաշվեք ըստ 1000003 մոդուլի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Երկու հավասար լավագույն վերջնական ընտրությամբ դիրքերը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "glass-bridge-destinations-with-tied-optimal-final-jumps",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Relay graph · Reachable vertices",
+    "hy": "Կապի գրաֆ · Հասանելի գագաթները",
+    "description": "Vertices 0…n−1. From i follow directed edges to (i+xᵢ) mod n and (i+2) mod n. Each costs one. Start at zero. Print the following quantity as one integer (true = 1, false = 0): Reachable vertices.",
+    "armenian": "Գագաթներն են 0…n−1։ i-ից միավոր արժեքով ուղղված կողեր կան դեպի (i+xᵢ) mod n և (i+2) mod n։ Սկսեք 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Հասանելի գագաթները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "relay-graph-reachable-vertices",
+    "topic": "Graphs",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "6"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Relay graph · Maximum finite shortest distance",
+    "hy": "Կապի գրաֆ · Ամենամեծ վերջավոր կարճագույն հեռավորությունը",
+    "description": "Vertices 0…n−1. From i follow directed edges to (i+xᵢ) mod n and (i+2) mod n. Each costs one. Start at zero. Print the following quantity as one integer (true = 1, false = 0): Maximum finite shortest distance.",
+    "armenian": "Գագաթներն են 0…n−1։ i-ից միավոր արժեքով ուղղված կողեր կան դեպի (i+xᵢ) mod n և (i+2) mod n։ Սկսեք 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ամենամեծ վերջավոր կարճագույն հեռավորությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "relay-graph-maximum-finite-shortest-distance",
+    "topic": "Graphs",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Relay graph · Distance to last vertex or −1",
+    "hy": "Կապի գրաֆ · Մինչև վերջինը հեռավորությունը կամ −1",
+    "description": "Vertices 0…n−1. From i follow directed edges to (i+xᵢ) mod n and (i+2) mod n. Each costs one. Start at zero. Print the following quantity as one integer (true = 1, false = 0): Distance to last vertex or −1.",
+    "armenian": "Գագաթներն են 0…n−1։ i-ից միավոր արժեքով ուղղված կողեր կան դեպի (i+xᵢ) mod n և (i+2) mod n։ Սկսեք 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մինչև վերջինը հեռավորությունը կամ −1։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "relay-graph-distance-to-last-vertex-or-1",
+    "topic": "Graphs",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "-1"
+      }
+    ]
+  },
+  {
+    "title": "Relay graph · Sum of finite shortest distances",
+    "hy": "Կապի գրաֆ · Վերջավոր կարճագույն հեռավորությունների գումարը",
+    "description": "Vertices 0…n−1. From i follow directed edges to (i+xᵢ) mod n and (i+2) mod n. Each costs one. Start at zero. Print the following quantity as one integer (true = 1, false = 0): Sum of finite shortest distances.",
+    "armenian": "Գագաթներն են 0…n−1։ i-ից միավոր արժեքով ուղղված կողեր կան դեպի (i+xᵢ) mod n և (i+2) mod n։ Սկսեք 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Վերջավոր կարճագույն հեռավորությունների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "relay-graph-sum-of-finite-shortest-distances",
+    "topic": "Graphs",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "9"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Relay graph · Vertices at maximum finite distance",
+    "hy": "Կապի գրաֆ · Առավելագույն վերջավոր հեռավորությամբ գագաթները",
+    "description": "Vertices 0…n−1. From i follow directed edges to (i+xᵢ) mod n and (i+2) mod n. Each costs one. Start at zero. Print the following quantity as one integer (true = 1, false = 0): Vertices at maximum finite distance.",
+    "armenian": "Գագաթներն են 0…n−1։ i-ից միավոր արժեքով ուղղված կողեր կան դեպի (i+xᵢ) mod n և (i+2) mod n։ Սկսեք 0-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Առավելագույն վերջավոր հեռավորությամբ գագաթները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "relay-graph-vertices-at-maximum-finite-distance",
+    "topic": "Graphs",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Archive index · Height in edges",
+    "hy": "Որոնման ծառ · Բարձրությունը կողերով",
+    "description": "Insert keys into an empty binary search tree in order. Ignore duplicates. Root depth is zero. Print the following quantity as one integer (true = 1, false = 0): Height in edges.",
+    "armenian": "Բանալիները հերթով ներդրեք դատարկ երկուական որոնման ծառում։ Անտեսեք կրկնությունները։ Արմատի խորությունը զրո է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Բարձրությունը կողերով։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "archive-index-height-in-edges",
+    "topic": "Binary search trees",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Archive index · Total insertion depth of unique keys",
+    "hy": "Որոնման ծառ · Տարբեր բանալիների խորությունների գումարը",
+    "description": "Insert keys into an empty binary search tree in order. Ignore duplicates. Root depth is zero. Print the following quantity as one integer (true = 1, false = 0): Total insertion depth of unique keys.",
+    "armenian": "Բանալիները հերթով ներդրեք դատարկ երկուական որոնման ծառում։ Անտեսեք կրկնությունները։ Արմատի խորությունը զրո է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Տարբեր բանալիների խորությունների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "archive-index-total-insertion-depth-of-unique-keys",
+    "topic": "Binary search trees",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "7"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Archive index · Leaves",
+    "hy": "Որոնման ծառ · Տերևների թիվը",
+    "description": "Insert keys into an empty binary search tree in order. Ignore duplicates. Root depth is zero. Print the following quantity as one integer (true = 1, false = 0): Leaves.",
+    "armenian": "Բանալիները հերթով ներդրեք դատարկ երկուական որոնման ծառում։ Անտեսեք կրկնությունները։ Արմատի խորությունը զրո է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Տերևների թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "archive-index-leaves",
+    "topic": "Binary search trees",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Archive index · Nodes with two children",
+    "hy": "Որոնման ծառ · Երկու երեխայով հանգույցները",
+    "description": "Insert keys into an empty binary search tree in order. Ignore duplicates. Root depth is zero. Print the following quantity as one integer (true = 1, false = 0): Nodes with two children.",
+    "armenian": "Բանալիները հերթով ներդրեք դատարկ երկուական որոնման ծառում։ Անտեսեք կրկնությունները։ Արմատի խորությունը զրո է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Երկու երեխայով հանգույցները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "archive-index-nodes-with-two-children",
+    "topic": "Binary search trees",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Archive index · Sum of left child keys",
+    "hy": "Որոնման ծառ · Ձախ երեխաների բանալիների գումարը",
+    "description": "Insert keys into an empty binary search tree in order. Ignore duplicates. Root depth is zero. Print the following quantity as one integer (true = 1, false = 0): Sum of left child keys.",
+    "armenian": "Բանալիները հերթով ներդրեք դատարկ երկուական որոնման ծառում։ Անտեսեք կրկնությունները։ Արմատի խորությունը զրո է։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ձախ երեխաների բանալիների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "archive-index-sum-of-left-child-keys",
+    "topic": "Binary search trees",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "0"
+      }
+    ]
+  },
+  {
+    "title": "Crystal heap · Total bubble swaps",
+    "hy": "Բյուրեղների բուրգ · Ընդհանուր փոխանակումները",
+    "description": "Insert keys into a binary min-heap one by one. Bubble up while strictly smaller than parent. Use one-based positions. Print the following quantity as one integer (true = 1, false = 0): Total bubble swaps.",
+    "armenian": "Բանալիները մեկ առ մեկ ներդրեք նվազագույն բուրգում։ Վեր բարձրացրեք, քանի դեռ խիստ փոքր է ծնողից։ Դիրքերը սկսվում են 1-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ընդհանուր փոխանակումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "crystal-heap-total-bubble-swaps",
+    "topic": "Heaps",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Crystal heap · Most swaps for one insertion",
+    "hy": "Բյուրեղների բուրգ · Մեկ ներդրման ամենաշատ փոխանակումները",
+    "description": "Insert keys into a binary min-heap one by one. Bubble up while strictly smaller than parent. Use one-based positions. Print the following quantity as one integer (true = 1, false = 0): Most swaps for one insertion.",
+    "armenian": "Բանալիները մեկ առ մեկ ներդրեք նվազագույն բուրգում։ Վեր բարձրացրեք, քանի դեռ խիստ փոքր է ծնողից։ Դիրքերը սկսվում են 1-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Մեկ ներդրման ամենաշատ փոխանակումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "crystal-heap-most-swaps-for-one-insertion",
+    "topic": "Heaps",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Crystal heap · Sum of final position times key",
+    "hy": "Բյուրեղների բուրգ · Դիրքի և արժեքի արտադրյալների գումարը",
+    "description": "Insert keys into a binary min-heap one by one. Bubble up while strictly smaller than parent. Use one-based positions. Print the following quantity as one integer (true = 1, false = 0): Sum of final position times key.",
+    "armenian": "Բանալիները մեկ առ մեկ ներդրեք նվազագույն բուրգում։ Վեր բարձրացրեք, քանի դեռ խիստ փոքր է ծնողից։ Դիրքերը սկսվում են 1-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Դիրքի և արժեքի արտադրյալների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "crystal-heap-sum-of-final-position-times-key",
+    "topic": "Heaps",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "106"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "22"
+      }
+    ]
+  },
+  {
+    "title": "Crystal heap · Final leaf sum",
+    "hy": "Բյուրեղների բուրգ · Տերևների վերջնական գումարը",
+    "description": "Insert keys into a binary min-heap one by one. Bubble up while strictly smaller than parent. Use one-based positions. Print the following quantity as one integer (true = 1, false = 0): Final leaf sum.",
+    "armenian": "Բանալիները մեկ առ մեկ ներդրեք նվազագույն բուրգում։ Վեր բարձրացրեք, քանի դեռ խիստ փոքր է ծնողից։ Դիրքերը սկսվում են 1-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Տերևների վերջնական գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "crystal-heap-final-leaf-sum",
+    "topic": "Heaps",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "17"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Crystal heap · Number of insertions that displaced the root",
+    "hy": "Բյուրեղների բուրգ · Արմատը փոխած ներդրումները",
+    "description": "Insert keys into a binary min-heap one by one. Bubble up while strictly smaller than parent. Use one-based positions. Print the following quantity as one integer (true = 1, false = 0): Number of insertions that displaced the root.",
+    "armenian": "Բանալիները մեկ առ մեկ ներդրեք նվազագույն բուրգում։ Վեր բարձրացրեք, քանի դեռ խիստ փոքր է ծնողից։ Դիրքերը սկսվում են 1-ից։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Արմատը փոխած ներդրումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "crystal-heap-number-of-insertions-that-displaced-the-root",
+    "topic": "Heaps",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Mirror code · All palindrome occurrences",
+    "hy": "Հայելային կոդ · Բոլոր հանդիպումները",
+    "description": "Consider nonempty contiguous palindromes of symbol IDs. Count by starting and ending positions. Print the following quantity as one integer (true = 1, false = 0): All palindrome occurrences.",
+    "armenian": "Դիտարկեք նշանների ոչ դատարկ անընդհատ պալինդրոմները՝ ըստ սկզբի և վերջի դիրքերի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Բոլոր հանդիպումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "mirror-code-all-palindrome-occurrences",
+    "topic": "Recursion",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "7"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "5"
+      }
+    ]
+  },
+  {
+    "title": "Mirror code · Longest length",
+    "hy": "Հայելային կոդ · Երկարագույնի երկարությունը",
+    "description": "Consider nonempty contiguous palindromes of symbol IDs. Count by starting and ending positions. Print the following quantity as one integer (true = 1, false = 0): Longest length.",
+    "armenian": "Դիտարկեք նշանների ոչ դատարկ անընդհատ պալինդրոմները՝ ըստ սկզբի և վերջի դիրքերի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Երկարագույնի երկարությունը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "mirror-code-longest-length",
+    "topic": "Recursion",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Mirror code · Even length occurrences",
+    "hy": "Հայելային կոդ · Զույգ երկարությամբ հանդիպումները",
+    "description": "Consider nonempty contiguous palindromes of symbol IDs. Count by starting and ending positions. Print the following quantity as one integer (true = 1, false = 0): Even length occurrences.",
+    "armenian": "Դիտարկեք նշանների ոչ դատարկ անընդհատ պալինդրոմները՝ ըստ սկզբի և վերջի դիրքերի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Զույգ երկարությամբ հանդիպումները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "mirror-code-even-length-occurrences",
+    "topic": "Recursion",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "0"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Mirror code · Sum of all palindrome lengths",
+    "hy": "Հայելային կոդ · Երկարությունների գումարը",
+    "description": "Consider nonempty contiguous palindromes of symbol IDs. Count by starting and ending positions. Print the following quantity as one integer (true = 1, false = 0): Sum of all palindrome lengths.",
+    "armenian": "Դիտարկեք նշանների ոչ դատարկ անընդհատ պալինդրոմները՝ ըստ սկզբի և վերջի դիրքերի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Երկարությունների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "mirror-code-sum-of-all-palindrome-lengths",
+    "topic": "Recursion",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "9"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "6"
+      }
+    ]
+  },
+  {
+    "title": "Mirror code · Palindromic prefixes",
+    "hy": "Հայելային կոդ · Պալինդրոմ նախածանցները",
+    "description": "Consider nonempty contiguous palindromes of symbol IDs. Count by starting and ending positions. Print the following quantity as one integer (true = 1, false = 0): Palindromic prefixes.",
+    "armenian": "Դիտարկեք նշանների ոչ դատարկ անընդհատ պալինդրոմները՝ ըստ սկզբի և վերջի դիրքերի։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Պալինդրոմ նախածանցները։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, 0 ≤ xᵢ ≤ 15",
+    "slug": "mirror-code-palindromic-prefixes",
+    "topic": "Recursion",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "1"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "2"
+      }
+    ]
+  },
+  {
+    "title": "Vault partitions · Maximum cost",
+    "hy": "Բաժանումներ · Առավելագույն գինը",
+    "description": "Partition the entire sequence into nonempty contiguous blocks. Each block costs its length plus its maximum minus its minimum. Count optimal partitions modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Maximum cost.",
+    "armenian": "Բաժանեք շարքը ոչ դատարկ հաջորդական մասերի։ Ամեն մասի գինն է երկարություն գումարած առավելագույն հանած նվազագույն։ Օպտիմալ բաժանումները հաշվեք mod 1000003։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Առավելագույն գինը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "vault-partitions-maximum-cost",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "17"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "7"
+      }
+    ]
+  },
+  {
+    "title": "Vault partitions · Number of maximum-cost partitions",
+    "hy": "Բաժանումներ · Առավելագույն գնի բաժանումների քանակը",
+    "description": "Partition the entire sequence into nonempty contiguous blocks. Each block costs its length plus its maximum minus its minimum. Count optimal partitions modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Number of maximum-cost partitions.",
+    "armenian": "Բաժանեք շարքը ոչ դատարկ հաջորդական մասերի։ Ամեն մասի գինն է երկարություն գումարած առավելագույն հանած նվազագույն։ Օպտիմալ բաժանումները հաշվեք mod 1000003։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Առավելագույն գնի բաժանումների քանակը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "vault-partitions-number-of-maximum-cost-partitions",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "4"
+      }
+    ]
+  },
+  {
+    "title": "Vault partitions · Fewest blocks among maxima",
+    "hy": "Բաժանումներ · Լավագույնների մասերի նվազագույն թիվը",
+    "description": "Partition the entire sequence into nonempty contiguous blocks. Each block costs its length plus its maximum minus its minimum. Count optimal partitions modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Fewest blocks among maxima.",
+    "armenian": "Բաժանեք շարքը ոչ դատարկ հաջորդական մասերի։ Ամեն մասի գինն է երկարություն գումարած առավելագույն հանած նվազագույն։ Օպտիմալ բաժանումները հաշվեք mod 1000003։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Լավագույնների մասերի նվազագույն թիվը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "vault-partitions-fewest-blocks-among-maxima",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "2"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "1"
+      }
+    ]
+  },
+  {
+    "title": "Vault partitions · Longest possible final block among maxima",
+    "hy": "Բաժանումներ · Լավագույնների երկարագույն վերջին մասը",
+    "description": "Partition the entire sequence into nonempty contiguous blocks. Each block costs its length plus its maximum minus its minimum. Count optimal partitions modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Longest possible final block among maxima.",
+    "armenian": "Բաժանեք շարքը ոչ դատարկ հաջորդական մասերի։ Ամեն մասի գինն է երկարություն գումարած առավելագույն հանած նվազագույն։ Օպտիմալ բաժանումները հաշվեք mod 1000003։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Լավագույնների երկարագույն վերջին մասը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "vault-partitions-longest-possible-final-block-among-maxima",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "3"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "4"
+      }
+    ]
+  },
+  {
+    "title": "Vault partitions · Sum of maximum costs over nonempty prefixes",
+    "hy": "Բաժանումներ · Ոչ դատարկ նախածանցների լավագույն գների գումարը",
+    "description": "Partition the entire sequence into nonempty contiguous blocks. Each block costs its length plus its maximum minus its minimum. Count optimal partitions modulo 1000003. Print the following quantity as one integer (true = 1, false = 0): Sum of maximum costs over nonempty prefixes.",
+    "armenian": "Բաժանեք շարքը ոչ դատարկ հաջորդական մասերի։ Ամեն մասի գինն է երկարություն գումարած առավելագույն հանած նվազագույն։ Օպտիմալ բաժանումները հաշվեք mod 1000003։ Արտածեք մեկ ամբողջ թվով (այո՝ 1, ոչ՝ 0)․ Ոչ դատարկ նախածանցների լավագույն գների գումարը։",
+    "input": "n\nx₀ x₁ … xₙ₋₁",
+    "constraints": "1 ≤ n ≤ 64, -9 ≤ xᵢ ≤ 9",
+    "slug": "vault-partitions-sum-of-maximum-costs-over-nonempty-prefixes",
+    "topic": "Dynamic programming",
+    "difficulty": "hard",
+    "examples": [
+      {
+        "input": "6\n3 1 4 1 5 9\n",
+        "output": "49"
+      },
+      {
+        "input": "4\n2 2 0 3\n",
+        "output": "15"
+      }
+    ]
+  }
+]

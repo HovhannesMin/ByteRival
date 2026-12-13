@@ -7,6 +7,7 @@ import { askAiRouter } from './learning-ask'
 import { aiProvider } from './learning-ai'
 import { aiRouting } from './multi-ai'
 import { quizGeneration, quizGenerationInput } from './learning-quiz-ai'
+import studyLibrary from './study-library.json'
 import { verifiedLearner } from './learning-auth'
 import { groupLearning, learnerAnalytics, learningDates } from './learning-analytics'
 import { requireLearning, learningFlags } from './learning-modules'
@@ -410,6 +411,13 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     next()
   })
   api.use(express.json({ limit: '4mb' }))
+  // Read-only exercises, with no judge, account writes, or academic submissions.
+  api.get('/learning/study/:role',limit(120,60_000,'Too many library requests.'),async(req,res)=>{
+    const role=body(z.enum(['student','lecturer']),req.params.role)
+    const user=role==='student'?await verifiedLearner(db,req.headers.cookie):await signedIn(db,req.headers.cookie)
+    if(!user)throw new Problem(401,'Sign in first.')
+    res.json({scope:hash('study:'+role+':'+user.id),problems:studyLibrary})
+  })
   api.get('/learning/features', limit(60, 60_000, 'Too many requests.'), async (_req, res) => res.json(await learningFlags(db)))
   api.get('/learning/me', limit(45, 60_000, 'Too many requests.'), async (req,res) => {
     await requireLearning(db,'analytics')

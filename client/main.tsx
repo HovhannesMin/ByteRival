@@ -86,6 +86,7 @@ const QuizAI = lazy(() => import('./learning-quiz-ai').then(m => ({ default:m.Qu
 
 const LearningInterview = lazy(() => import('./learning-interview').then(m => ({ default:m.LearningInterview })))
 
+const CodeStudy = lazy(()=>import('./code-study'))
 const CodeBattle = lazy(() => import('./code-battle').then(m => ({default:m.CodeBattle})))
 const LearningCode = lazy(() => import('./learning-code').then(m => ({ default:m.LearningCode })))
 
@@ -152,6 +153,7 @@ function App() {
             <Route path="results" element={<StudentHome results />} />
             <Route path="analytics" element={<StudentAnalytics />} />
             <Route path="interview" element={<LearningInterview />} />
+            <Route path="universe/:slug?" element={<CodeStudy role="student"/>}/>
             <Route path="code-battle/:id?" element={<CodeBattle role="student" />} />
             <Route path="code/:id?" element={<LearningCode />} />
             <Route path="settings" element={<StudentSettings />} />
@@ -177,6 +179,7 @@ function App() {
             <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
             <Route path="/question-bank" element={<QuestionBank />} />
             <Route path="/learning-analytics" element={<LecturerLearningAnalytics />} />
+            <Route path="/universe/:slug?" element={<CodeStudy role="lecturer"/>}/>
             <Route path="/code-battle/:id?" element={<CodeBattle role="lecturer" />} />
             <Route path="/coding-assignments" element={<LecturerCodingAssignments />} />
             <Route path="/question-analytics" element={<QuestionAnalytics />} />
