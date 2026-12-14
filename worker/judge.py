@@ -4,10 +4,19 @@ from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
 
 import wasmtime as w
+if os.getenv('BR_SUPERVISED'):
+    def safe_error(cls,value,tb):
+        print('sandbox_error',cls.__name__,tb.tb_lineno,flush=True)
+    sys.excepthook=safe_error
 
 root=Path(os.environ['BR_WASI_HOME']).resolve()
 pin='wasi-51+clang-8.0.1+python-3.15.2-v1'
 cfg=w.Config()
+if sys.platform=='linux':
+    # Build and serving instances can have different CPU feature sets.
+    from wasmtime import _ffi
+    if _ffi.wasmtime_config_target_set(cfg.ptr(),b'x86_64-unknown-linux-gnu'):
+        raise RuntimeError('Unsupported runtime target')
 cfg.consume_fuel=True
 cfg.epoch_interruption=True
 cfg.wasm_threads=False
@@ -30,7 +39,10 @@ for name,file in [('clang','clang'),('lld','lld'),('Python','cpy/python.wasm')]:
         compiled.write_bytes(module.serialize())
         del module
     else:
+        if os.getenv('BR_SUPERVISED') and not compiled.is_file():
+            raise FileNotFoundError('Missing precompiled artifact')
         trusted[name]=w.Module.deserialize_file(engine,str(compiled)) if compiled.is_file() else w.Module.from_file(engine,str(root/file))
+        if os.getenv('BR_SUPERVISED'):print('sandbox_loaded',name,flush=True)
 if os.getenv('BR_PRECOMPILE'):
     print('Build peak RSS',resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     sys.exit(0)
@@ -154,7 +166,8 @@ def preflight():
     for lang,src in [('Python','print(int(input())+1)'),('C','#include <stdio.h>\nint main(){int x;scanf("%d",&x);printf("%d\\n",x+1);}'),('C++','#include <iostream>\nint main(){int x;std::cin>>x;std::cout<<x+1;}')]:
         r=run(lang,src,['41\n'])[0]
         if r['status']!='Accepted' or r['stdout'].strip()!='42':raise RuntimeError('Preflight failed '+lang)
-        print(lang,r,flush=True)
+        if os.getenv('BR_SUPERVISED'):print('sandbox_passed',lang,flush=True)
+        else:print(lang,r,flush=True)
     checks=[
       ('import os; print(len(os.environ)); print(os.listdir("/private"))','Runtime Error'),
       ('import socket;socket.socket()','Runtime Error'),
@@ -166,7 +179,8 @@ def preflight():
     ]
     for idx,(src,expected) in enumerate(checks):
         r=run('Python',src,[''],2000)[0]
-        print('check',idx, r['status'], r.get('wall'),flush=True)
+        if os.getenv('BR_SUPERVISED'):print('sandbox_check',idx,flush=True)
+        else:print('check',idx, r['status'], r.get('wall'),flush=True)
         if r['status']!=expected:raise RuntimeError('isolation check failed '+expected+' '+r['status'])
     if run('C','int main(){syntax}', [''])[0]['status']!='Compilation Error':raise RuntimeError('Compiler check')
     print('Isolation checks passed. Peak RSS',resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,flush=True)
@@ -205,7 +219,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     if os.getenv('BR_SUPERVISED'):
-        os.nice(10)
+        try:os.nice(10)
+        except PermissionError:pass
         resource.setrlimit(resource.RLIMIT_CORE,(0,0))
         signal.alarm(70)
     preflight()
