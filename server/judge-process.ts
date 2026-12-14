@@ -38,7 +38,7 @@ export function supervise() {
     worker.stdout.on('data', (b: Buffer) => {
       for (const msg of b.toString().split('\n')) {
         if (
-          /^sandbox_(?:error [a-zA-Z]+ \d+|loaded (?:clang|Python|lld)|passed (?:C|C\+\+|Python)|check \d+)$/.test(
+          /^sandbox_(?:error [a-zA-Z]+ \d+|loaded (?:clang|Python|lld)|passed (?:C|C\+\+|Python)|check \d+|rejected \d+ [A-Za-z]+)$/.test(
             msg,
           )
         )

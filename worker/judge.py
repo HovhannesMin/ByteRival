@@ -106,7 +106,7 @@ def call(module,args,cwd,data,ms,mb,compile_step=False):
         store.set_limits(memory_size=mb*1048576,table_elements=100000,instances=2,tables=1,memories=1)
         store.set_wasi(config)
         store.set_fuel(ms*2_000_000)
-        store.set_epoch_deadline(ms//10+1)
+        store.set_epoch_deadline(2200 if compile_step else ms//10+1)
         start=time.monotonic()
         try:
             cache={}
@@ -163,25 +163,31 @@ def run(lang,source,inputs,ms=1500,mb=96):
             if rows[-1]['status']!='Accepted':break
         return rows
 def preflight():
-    for lang,src in [('Python','print(int(input())+1)'),('C','#include <stdio.h>\nint main(){int x;scanf("%d",&x);printf("%d\\n",x+1);}'),('C++','#include <iostream>\nint main(){int x;std::cin>>x;std::cout<<x+1;}')]:
-        r=run(lang,src,['41\n'])[0]
-        if r['status']!='Accepted' or r['stdout'].strip()!='42':raise RuntimeError('Preflight failed '+lang)
+    samples=[
+      ('Python','print(sum(map(int,input().split())))','11 10 21','42'),
+      ('C','#include <stdio.h>\nint main(){int a,b;scanf("%d%d",&a,&b);printf("%d\\n",a+b);}','22 20','42'),
+      ('C++','#include <algorithm>\n#include <iostream>\nint main(){int a[4];for(auto&x:a)std::cin>>x;std::sort(a,a+4);for(int x:a)std::cout<<x<<" ";}','9 3 7 1','1 3 7 9')]
+    for lang,src,data,expected in samples:
+        r=run(lang,src,[data])[0]
+        if r['status']!='Accepted' or r['stdout'].strip()!=expected:raise RuntimeError('Preflight failed '+lang)
         if os.getenv('BR_SUPERVISED'):print('sandbox_passed',lang,flush=True)
         else:print(lang,r,flush=True)
-    checks=[
-      ('import os; print(len(os.environ)); print(os.listdir("/private"))','Runtime Error'),
-      ('import socket;socket.socket()','Runtime Error'),
-      ('import os;os.fork()','Runtime Error'),
-      ('open("/lib/br-probe","w")','Runtime Error'),
-      ('while True:pass','Time Limit Exceeded'),
-      ('print("x"*8999)','Output Limit Exceeded'),
-      ('x=bytearray(150000000)','Runtime Error'),
-    ]
-    for idx,(src,expected) in enumerate(checks):
+    # Require the specific denied operation, never count a timeout or generic trap as isolation.
+    # Catch the exception in WASI so a cold CPython traceback import cannot obscure the result.
+    probes=[
+      ('import os;assert sorted(os.environ)==["PYTHONHASHSEED","PYTHONHOME"];os.listdir("/private")','FileNotFoundError'),
+      ('import socket;socket.socket()','OSError'),
+      ('import os;os.fork()','AttributeError'),
+      ('open("/lib/br-probe","w")','PermissionError'),
+      ('x=bytearray(150000000)','MemoryError')]
+    checks=[('try:\n '+src+'\nexcept Exception as error:\n print(type(error).__name__)', 'Accepted', name) for src,name in probes]
+    checks.extend([('while True:pass','Time Limit Exceeded',None),('print("x"*8999)','Output Limit Exceeded',None)])
+    for idx,(src,expected,proof) in enumerate(checks):
         r=run('Python',src,[''],2000)[0]
-        if os.getenv('BR_SUPERVISED'):print('sandbox_check',idx,flush=True)
-        else:print('check',idx, r['status'], r.get('wall'),flush=True)
-        if r['status']!=expected:raise RuntimeError('isolation check failed '+expected+' '+r['status'])
+        if r['status']!=expected or (proof and r['stdout'].strip()!=proof):
+            print('sandbox_rejected',idx,r['status'].replace(' ',''),flush=True)
+            raise RuntimeError('isolation check failed')
+        print('sandbox_check',idx,flush=True)
     if run('C','int main(){syntax}', [''])[0]['status']!='Compilation Error':raise RuntimeError('Compiler check')
     print('Isolation checks passed. Peak RSS',resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,flush=True)
 
