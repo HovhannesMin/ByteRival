@@ -86,6 +86,8 @@ const QuizAI = lazy(() => import('./learning-quiz-ai').then(m => ({ default:m.Qu
 
 const LearningInterview = lazy(() => import('./learning-interview').then(m => ({ default:m.LearningInterview })))
 
+const SprintPage=lazy(()=>import('./sprint'))
+const SprintWatch=lazy(()=>import('./sprint').then(m=>({default:m.SprintWatch})))
 const CodeStudy = lazy(()=>import('./code-study'))
 const CodeBattle = lazy(() => import('./code-battle').then(m => ({default:m.CodeBattle})))
 const LearningCode = lazy(() => import('./learning-code').then(m => ({ default:m.LearningCode })))
@@ -112,6 +114,7 @@ function App() {
         <PwaTools />
         <PlatformNotices />
         <Routes>
+          <Route path="/sprint-watch/:id" element={<SprintWatch/>}/>
           <Route path="/leaderboard/share/:token" element={<SharedLeaderboard />} />
           <Route path="/join" element={<Join />} />
           <Route path="/student/join" element={<LegacyStudentJoin />} />
@@ -153,6 +156,7 @@ function App() {
             <Route path="results" element={<StudentHome results />} />
             <Route path="analytics" element={<StudentAnalytics />} />
             <Route path="interview" element={<LearningInterview />} />
+            <Route path="sprints/:id?" element={<SprintPage role="student"/>}/>
             <Route path="universe/:slug?" element={<CodeStudy role="student"/>}/>
             <Route path="code-battle/:id?" element={<CodeBattle role="student" />} />
             <Route path="code/:id?" element={<LearningCode />} />
@@ -179,6 +183,7 @@ function App() {
             <Route path="/quizzes/:id/edit" element={<QuizEditor />} />
             <Route path="/question-bank" element={<QuestionBank />} />
             <Route path="/learning-analytics" element={<LecturerLearningAnalytics />} />
+            <Route path="/sprints/:id?" element={<SprintPage role="lecturer"/>}/>
             <Route path="/universe/:slug?" element={<CodeStudy role="lecturer"/>}/>
             <Route path="/code-battle/:id?" element={<CodeBattle role="lecturer" />} />
             <Route path="/coding-assignments" element={<LecturerCodingAssignments />} />

@@ -86,7 +86,7 @@ function compatible(room:Room,current:BattleProfile|null){
   return pin.provider===current.provider&&pin.configuration===current.configuration&&pin.hidden===current.hidden&&
     pin.maxPlayers<=current.maxPlayers&&languages.every(key=>pin.compilers[key]&&pin.compilers[key]===current.compilers[key])
 }
-async function eligibleGroup(db:DB,lecturer:string,group:string,account?:string){
+export async function eligibleGroup(db:DB,lecturer:string,group:string,account?:string){
   const found=await db.one(`SELECT 1 FROM groups g JOIN courses c ON c.id=g.course_id
     WHERE g.id=? AND c.owner=? AND c.archived=0 AND g.archived=0 `+(account?`
     AND EXISTS (SELECT 1 FROM memberships m JOIN students s ON s.id=m.student_id
@@ -96,7 +96,7 @@ async function eligibleGroup(db:DB,lecturer:string,group:string,account?:string)
   if(!found)throw new Problem(403,'This battle requires active group membership.')
 }
 async function access(db:DB,actor:Actor,key:string,hostOnly=false){
-  const room=required(await db.one<Room>(`SELECT b.*,${pendingSql} FROM code_battles b WHERE b.id=?`,key),missing)
+  const room=required(await db.one<Room>(`SELECT b.*,${pendingSql} FROM code_battles b WHERE b.id=? AND b.profile<>'output-v1'`,key),missing)
   if(!host(room,actor)&&(hostOnly||actor.role==='lecturer'||
     !await db.one('SELECT 1 FROM code_battle_players WHERE battle_id=? AND account_id=?',room.id,actor.id)))
     throw new Problem(404,missing)
@@ -137,7 +137,7 @@ async function lobby(db:DB,actor:Actor,judge?:BattleJudge):Promise<BattleLobby>{
   const groups=staff?await db.all<{id:string;name:string}>(`SELECT g.id,g.name FROM groups g JOIN courses c ON c.id=g.course_id
     WHERE c.owner=? AND c.archived=0 AND g.archived=0 ORDER BY g.name,g.id`,actor.id):[]
   const rooms=await db.all<Room>(`SELECT b.id,b.host_account,b.lecturer_id,b.title,b.pin,b.created,b.starts,b.ends,b.cancelled,${pendingSql}
-    FROM code_battles b WHERE ${staff?'b.lecturer_id=?':
+    FROM code_battles b WHERE b.profile<>'output-v1' AND ${staff?'b.lecturer_id=?':
       'EXISTS(SELECT 1 FROM code_battle_players p WHERE p.battle_id=b.id AND p.account_id=?)'}
     ORDER BY b.created DESC,b.id LIMIT 40`,actor.id)
   const now=Date.now()
@@ -146,7 +146,7 @@ async function lobby(db:DB,actor:Actor,judge?:BattleJudge):Promise<BattleLobby>{
   return {groups,profile:current,problems:!staff&&current?.provider==='wandbox'?problems.filter(publicPractice):problems,
     history:rooms.map(room=>compact(room,actor,now))}
 }
-async function pinNumber(db:DB,now:number){
+export async function pinNumber(db:DB,now:number){
   for(let n=0;n<20;n++){
     const pin=String(randomInt(100000,1000000))
     if(!await db.one(`SELECT 1 FROM code_battles WHERE pin=? AND created>=?
@@ -184,7 +184,7 @@ async function createRoom(db:DB,actor:Actor,input:z.infer<typeof create>,judge?:
   return {id:key}
 }
 async function join(db:DB,actor:Actor,pin:string,judge?:BattleJudge){
-  const room=required(await db.one<Room>(`SELECT b.*,${pendingSql} FROM code_battles b WHERE b.pin=?
+  const room=required(await db.one<Room>(`SELECT b.*,${pendingSql} FROM code_battles b WHERE b.profile<>'output-v1' AND b.pin=?
     AND b.created>=? ORDER BY b.created DESC LIMIT 1`,pin,Date.now()-lobbyLife),missing)
   if(phase(room,Date.now())!=='lobby')throw new Problem(409,'This battle is no longer accepting players.')
   if(room.group_id&&room.lecturer_id)await eligibleGroup(db,room.lecturer_id,room.group_id,actor.id)

@@ -25,6 +25,7 @@ const groups: { label: string; tone: string; icon: LucideIcon; links: Destinatio
   { label: 'Live quizzes', tone: 'live', icon: Radio, links: [
     { label: 'Join Game', path: '/join', icon: Signal },
     { label: 'Host a Live Quiz', path: '/student/live', icon: Presentation },
+    {label:'Live competitions',path:'/student/sprints',icon:SquareTerminal},
     { label: 'Code Battle', path: '/student/code-battle', icon: SquareTerminal },
     { label: 'Join a Group', path: '/student/enrollment', icon: Users },
   ] },

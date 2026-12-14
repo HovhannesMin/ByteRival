@@ -1,0 +1,136 @@
+.sprint {
+  overflow-wrap: anywhere;
+}
+.sp-heading {
+  padding: clamp(1rem, 3vw, 2.6rem);
+  background:
+    radial-gradient(ellipse at 85% 150%, #246860, transparent 64%),
+    linear-gradient(120deg, #231e46, #16182e);
+  border: 1px solid #6966ad;
+  border-radius: 1.25rem;
+  color: #f6f4ff;
+}
+.sp-heading small {
+  color: #a2f1db;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+.sp-heading strong {
+  font: 700 clamp(1.7rem, 4vw, 3rem)/1.4 monospace;
+  color: #9df9df;
+}
+.sp-panel,
+.sp-rank {
+  padding: clamp(0.8rem, 2vw, 1.35rem);
+  border-radius: 1rem;
+  border: 1px solid var(--stroke);
+  background: var(--panel);
+}
+.sp-grid,
+.sp-fields,
+.sp-cards,
+.sprint label {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sp-fields,
+.sp-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.sp-cards button {
+  justify-content: space-between;
+  text-align: start;
+}
+.sp-cards button b,
+.sp-panel h1 {
+  color: var(--green);
+}
+.sp-cards small {
+  display: block;
+}
+.sprint label {
+  gap: 0.35rem;
+  flex: 1 1 12rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.sprint input:not([type='checkbox']),
+.sprint textarea {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.65rem;
+  background: var(--input);
+  border: 1px solid var(--stroke);
+  border-radius: 0.8rem;
+  color: var(--ink);
+}
+.sprint label.sp-check {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+.sprint summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.sprint details[open] > summary {
+  margin-bottom: 1rem;
+}
+.sprint pre {
+  background: var(--bg);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  white-space: pre-wrap;
+  font: 500 1rem/1.75 monospace;
+  user-select: text;
+}
+.sprint [role='alert'] {
+  color: var(--error);
+  background: var(--error-soft);
+  padding: 1rem;
+  border-radius: 0.7rem;
+}
+.sprint .sp-rank {
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+}
+.sprint .sp-gold {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+}
+.sp-watch {
+  width: min(90rem, 96vw);
+  margin: 2vw auto;
+  font-size: clamp(1rem, 2vw, 1.8rem);
+}
+.sprint .sp-panel a {
+  display: block;
+  word-break: break-word;
+  color: var(--purple);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sprint .sp-gold {
+    animation: sprintWin 0.6s ease-out;
+  }
+  .sp-cards button:not(:disabled):hover {
+    transform: translateY(-2px);
+  }
+  .sp-cards button {
+    transition:
+      transform 0.2s,
+      background 0.2s;
+  }
+}
+@keyframes sprintWin {
+  from {
+    transform: translateY(0.55rem);
+    opacity: 0.7;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}

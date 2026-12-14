@@ -1,3 +1,4 @@
+import {sprintEvents} from './sprint'
 import { startLearningRetention } from './learning-control'
 import { startJudgeWorker } from './learning-code'
 import express from 'express'
@@ -103,6 +104,7 @@ const io = new Server(server, {
     callback(null, (!loadMetrics || loadMetrics.allowed(req.headers['x-quiz-load-key'])) && allowedRoomRequest(req))
   },
 })
+sprintEvents(io,db,cookie=>signedIn(db,cookie))
 const errorMessage = (error: unknown) =>
   error instanceof Problem ? error.message : 'The room is temporarily unavailable.'
 const roomOwner = async (cookie: string | undefined, game: NonNullable<Awaited<ReturnType<GameEngine['game']>>>) => {

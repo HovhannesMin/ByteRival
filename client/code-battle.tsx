@@ -19,10 +19,12 @@ type Created = {id:string}
 type Sample = {input:string; output:string}
 
 export function CodeBattle({role}:{role:Role}) {
+  const {t}=useTranslation()
   const {id} = useParams()
   const path = role==='student' ? '/student/code-battle' : '/code-battle'
   const props = {role,path,base:'/learning/battles/'+role}
   return <div className="learning-space aurora2-workspace battle">
+    <Link className="button primary" to={role==='student'?'/student/sprints':'/sprints'}>Code Universe · {t('Live competitions')} <ArrowRight size={16}/></Link>
     {id ? <Match key={id} {...props} id={id}/> : <Lobby {...props}/>}
   </div>
 }

@@ -7,6 +7,7 @@ import { askAiRouter } from './learning-ask'
 import { aiProvider } from './learning-ai'
 import { aiRouting } from './multi-ai'
 import { quizGeneration, quizGenerationInput } from './learning-quiz-ai'
+import {sprintRouter} from './sprint'
 import studyLibrary from './study-library.json'
 import { verifiedLearner } from './learning-auth'
 import { groupLearning, learnerAnalytics, learningDates } from './learning-analytics'
@@ -474,6 +475,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   }
   api.use('/learning/ask', limit(60,60_000,'Too many Ask AI requests.'), askAiRouter(db,cookie=>signedIn(db,cookie)))
   api.use('/learning/interviews', limit(65,60_000,'Too many requests.'), interviewRouter(db))
+  api.use('/learning/sprints',sprintRouter(db,cookie=>signedIn(db,cookie)))
   api.use('/learning/battles',codeBattleRouter(db,cookie=>signedIn(db,cookie),publicBattleJudge))
   api.use('/learning/code', limit(100,60_000,'Too many requests.'), studentCodeRouter(db))
   api.use('/student', studentRouter(db, practice, practiceNotify, games, notify))

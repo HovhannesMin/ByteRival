@@ -313,3 +313,6 @@ Updated 2026-12-13.
 ## 2026-12-13 · Code Universe study release
 
 Added 150 Armenian/English exercises and the existing lazy C/C++/Python editor for verified students and lecturers. Search, bookmarks, notes, tab-scoped drafts and local source downloads only. The release excludes judge credentials, reference solutions, hidden tests, execution, new competition routes and migrations. No academic submissions. Build passed. Multiplayer and regression runs deferred at owner request.
+
+## 2026-12-14 · Live output competitions
+New /sprints and /student/sprints. Fourteen built-in challenge types and one optional custom lecturer challenge per room. Students run their own code on their device, then submit three integers. These practice events have no automatic compiler judging or academic impact. Configured maximum 6, capacity unverified. Release build only per owner instruction, no additional functional or load tests.

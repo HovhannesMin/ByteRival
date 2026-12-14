@@ -50,7 +50,7 @@ export default function CodeStudy({role}:{role:'student'|'lecturer'}){
  </div>
  return <div className="br-study">
   <AuroraHero scene="code" title="Code Universe" description={t('Explore 150 programming challenges, from your first loop to graph algorithms.','Բացահայտեք ծրագրավորման 150 խնդիր՝ առաջին ցիկլից մինչև գրաֆների ալգորիթմներ։')}>
-    <div className="bs-bar"><Link className="bs-main" to={base+'/playground'}><Braces size={18}/>{t('Code editor','Կոդի խմբագրիչ')}</Link>
+    <div className="bs-bar"><Link className="bs-main" to={role==='student'?'/student/sprints':'/sprints'}>{t('Live competitions','Ուղիղ մրցույթներ')} <ArrowUpRight size={16}/></Link><Link to={base+'/playground'}><Braces size={18}/>{t('Code editor','Կոդի խմբագրիչ')}</Link>
     <Link to={base+'/'+data.problems[Math.floor(Math.random()*data.problems.length)].slug}><Shuffle size={17}/>{t('Random problem','Պատահական խնդիր')}</Link></div>
   </AuroraHero>
   <div className="bs-line"><h2>{t('Problem Arena','Խնդիրների գրադարան')} · {found.length}</h2>
@@ -73,7 +73,7 @@ export default function CodeStudy({role}:{role:'student'|'lecturer'}){
   {found.length>15&&<div className="bs-line"><button disabled={!start} onClick={()=>show(start/15-1)}>{t('Previous','Նախորդ')}</button><span>{start+1} – {Math.min(found.length,start+15)} / {found.length}</span><button disabled={start+15>=found.length} onClick={()=>show(start/15+1)}>{t('Next','Հաջորդ')}</button></div>}
  </div>
 }
-function Desk({p,prefix}:{p?:Exercise;prefix:string}){
+export function Desk({p,prefix}:{p?:Exercise;prefix:string}){
  const {t,hy,title,topic,level}=useWords()
  const [lang,select]=useState<Language>('Python'),[wide,expand]=useState(false)
  const [sources,set]=useState(()=>Object.fromEntries(judgeLanguages.map(l=>[l,read(prefix+l,starter[l])])))

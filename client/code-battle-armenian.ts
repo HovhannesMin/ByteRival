@@ -1,4 +1,5 @@
 export const codeBattleArmenian:Readonly<Record<string,string>> = {
+  'Live competitions':'Ուղիղ մրցույթներ',
   'Code Battle':'Ծրագրավորման մրցույթ',
   'Open for matches':'Մրցույթները հասանելի են',
   'Matches paused':'Մրցույթները դադարեցված են',
