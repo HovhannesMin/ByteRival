@@ -1,4 +1,6 @@
-import {sprintEvents} from './sprint'
+import {supervise} from './judge-process'
+import {runQueue} from './online-judge'
+import {sprintEvents,sprintCompetition} from './sprint'
 import { startLearningRetention } from './learning-control'
 import { startJudgeWorker } from './learning-code'
 import express from 'express'
@@ -459,6 +461,8 @@ const timer = setInterval(async () => {
 }, 150)
 timer.unref()
 const stopAccountMail = startAccountMailWorker(db)
+const haltSandbox=supervise()
+const stopWasi=runQueue(db,sprintCompetition)
 const stopJudgeWorker = startJudgeWorker(db)
 const stopLearningRetention = startLearningRetention(db)
 server.listen(serverPort, process.env.BIND_HOST || (production ? '0.0.0.0' : '127.0.0.1'), () => {
@@ -475,8 +479,9 @@ function shutdown() {
   guests.close()
   clearInterval(timer)
   stopLearningRetention()
+  haltSandbox()
   io.close(() => {
-    void Promise.all([stopAccountMail(),stopJudgeWorker()]).then(() => db.close()).finally(() => process.exit(0))
+    void Promise.all([stopWasi(),stopAccountMail(),stopJudgeWorker()]).then(() => db.close()).finally(() => process.exit(0))
   })
 }
 process.once('SIGINT', shutdown)

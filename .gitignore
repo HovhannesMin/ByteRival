@@ -11,3 +11,7 @@ test-results/
 *.log
 .neon
 client_secret_*.json
+server/universe-bank.json
+scripts/universe-bank.py
+*.cwasm
+__pycache__/

@@ -1,0 +1,55 @@
+.judge-terminal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+}
+.judge-terminal .judge-result {
+  background: #101324;
+  color: #e5e7ff;
+  border: 1px solid #434866;
+  border-radius: 0.9rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.judge-result strong {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+.judge-terminal .judge-result pre {
+  background: transparent;
+  color: inherit;
+  padding: 0.45rem 0;
+}
+.judge-terminal .judge-result small {
+  color: #b0b5df;
+}
+.judge-terminal [data-result='Accepted'] {
+  color: #79f3cc;
+  border-color: #52c4a4;
+}
+.judge-terminal [data-result='Wrong Answer'] {
+  color: #ffa9bc;
+  border-color: #d1637c;
+}
+.judge-terminal details button {
+  margin: 0.35rem 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .judge-spin {
+    animation: spinjudge 1.2s linear infinite;
+  }
+  @keyframes spinjudge {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .judge-terminal [data-result='Accepted'] {
+    animation: revealjudge 0.32s ease;
+  }
+  @keyframes revealjudge {
+    from {
+      transform: translateY(0.4rem);
+    }
+  }
+}

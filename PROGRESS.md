@@ -1,6 +1,10 @@
 # ByteRival progress
 
-Updated 2026-12-13.
+Updated 2026-12-14.
+
+## Verified execution pilot
+
+Online Judge now grades C, C++ and Python on the versioned library and live sprints. Added 039, execution controls, a protected WASI worker and isolated regression tools. Local checks passed for 150 problems across 7740 executions, head-to-head, team and four-player challenge boards. Internal simulated queue results do not establish production classroom capacity. See docs/code/online-judge.md.
 
 ## Wandbox and Code Battle
 

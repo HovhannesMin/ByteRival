@@ -1,3 +1,6 @@
+import {options as wasiOptions} from '../shared/judge'
+import {metrics} from './online-judge'
+import {wasi,evaluate} from './judge-gateway'
 import { checkExecution } from './execution'
 import { aiProvider, generateLearning, requireArmenian } from './learning-ai'
 import { providers } from './multi-ai'
@@ -168,6 +171,29 @@ export function controlRouter(db:DB,deps:ControlDeps) {
         (SELECT count(*) FROM lecturer_applications WHERE status='unverified') AS lecturer`,now)})
   })
   const changes=limit(40,60_000,'Too many administrative requests.')
+  router.get('/learning/wasi',async(_,res)=>res.json(await metrics(db)))
+  router.put('/learning/wasi',changes,async(req,res)=>{
+    const {cfg,reason}=body(z.strictObject({cfg:wasiOptions,reason:z.string().trim().min(5).max(240)}),req.body)
+    await withControlChange(db,res.locals.control,'learning-settings',undefined,reason,async()=>{
+      if(cfg.enabled&&!wasi.healthy)throw new Problem(503,'Worker unavailable.')
+      if(cfg.enabled&&await db.one("SELECT 1 FROM judge_jobs WHERE status IN ('Queued','Running')"))throw new Problem(409,'Wait for queued jobs.')
+      await db.run("INSERT INTO learning_settings(key,value) VALUES ('wasi-v1',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify(cfg))
+    })
+    res.json({message:'Saved'})
+  })
+  router.post('/learning/wasi',changes,limit(6,60000,'Wait before testing again.'),async(req,res)=>{
+    const {test}=body(z.object({test:z.enum(['Connection','Judge','C','C++','Python'])}),req.body)
+    await withControlChange(db,res.locals.control,'learning-execution-test',test,'WASI preflight',async()=>{})
+    if(!await wasi.probe())throw new Problem(503,'Worker unavailable.')
+    if(test==='Connection')return res.json({message:wasi.pin})
+    const lang=test==='Judge'?'Python':test
+    const source=lang==='Python'?'print(sum(map(int,input().split())))':lang==='C'?'#include <stdio.h>\nint main(){int a,b; scanf("%d%d",&a,&b);printf("%d",a+b);}':'#include <iostream>\nint main(){int a,b;std::cin>>a>>b;std::cout<<a+b;}'
+    const sample={title:'Sum',slug:'sum',hy:'',description:'Add',armenian:'',topic:'Addition',constraints:'',input:'',difficulty:'easy' as const,ms:2000,mb:96,policy:{mode:'lines' as const},examples:[{input:'12 30',output:'42'}],hidden:[{input:'0 -4',output:'-4'}]}
+    const result=await evaluate(wasi,lang,source,'12 30',sample,8192)
+    if(result.status!=='Accepted')throw new Problem(503,'Compiler check failed.')
+    if(test==='Judge'&&(await evaluate(wasi,lang,'print(42)','',sample,8192)).status!=='Wrong Answer')throw new Problem(503,'Comparison failed.')
+    res.json({message:test+' · Accepted 2/2'+(test==='Judge'?' · Wrong Answer confirmed':'')})
+  })
   router.get('/learning', async (_req,res)=>res.json(await learningControl(db)))
   router.put('/learning', changes, async (req,res)=>{
     const input=body(learningControlInput,req.body)

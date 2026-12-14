@@ -7,7 +7,9 @@ import { askAiRouter } from './learning-ask'
 import { aiProvider } from './learning-ai'
 import { aiRouting } from './multi-ai'
 import { quizGeneration, quizGenerationInput } from './learning-quiz-ai'
-import {sprintRouter} from './sprint'
+import {wasi} from './judge-gateway'
+import {settings as judgeConfig,judgeRouter} from './online-judge'
+import {sprintRouter,sprintCompetition} from './sprint'
 import studyLibrary from './study-library.json'
 import { verifiedLearner } from './learning-auth'
 import { groupLearning, learnerAnalytics, learningDates } from './learning-analytics'
@@ -419,7 +421,13 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     if(!user)throw new Problem(401,'Sign in first.')
     res.json({scope:hash('study:'+role+':'+user.id),problems:studyLibrary})
   })
-  api.get('/learning/features', limit(60, 60_000, 'Too many requests.'), async (_req, res) => res.json(await learningFlags(db)))
+  api.get('/learning/judge-status',limit(15,60000,'Try again later.'),async(_,res)=>{
+    const cfg=await judgeConfig(db)
+    const {n}=required(await db.one<{n:number}>("SELECT count(*) AS n FROM judge_library WHERE owner='library' AND published=1"))
+    const ready=wasi.healthy&&cfg.enabled
+    res.set('Cache-Control','no-store').json({ready,problems:n,seats:ready?cfg.seats:0,compiler:ready?wasi.pin:null})
+  })
+  api.get('/learning/features' , limit(60, 60_000, 'Too many requests.'), async (_req, res) => res.json(await learningFlags(db)))
   api.get('/learning/me', limit(45, 60_000, 'Too many requests.'), async (req,res) => {
     await requireLearning(db,'analytics')
     const learner = await verifiedLearner(db,req.headers.cookie)
@@ -475,6 +483,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
   }
   api.use('/learning/ask', limit(60,60_000,'Too many Ask AI requests.'), askAiRouter(db,cookie=>signedIn(db,cookie)))
   api.use('/learning/interviews', limit(65,60_000,'Too many requests.'), interviewRouter(db))
+  api.use('/learning/judge',judgeRouter(db,cookie=>signedIn(db,cookie),sprintCompetition))
   api.use('/learning/sprints',sprintRouter(db,cookie=>signedIn(db,cookie)))
   api.use('/learning/battles',codeBattleRouter(db,cookie=>signedIn(db,cookie),publicBattleJudge))
   api.use('/learning/code', limit(100,60_000,'Too many requests.'), studentCodeRouter(db))

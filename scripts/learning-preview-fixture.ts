@@ -44,6 +44,12 @@ export async function seedLearningPreview() {
         'fixture-independent',learnerOwner,'Independent','Preview','Independent Preview',0,hash('fixture-independent'),now)
       await db.run('INSERT INTO student_accounts(student_id,email,password,created,verified_at) VALUES (?,?,?,?,?)',
         'fixture-independent',learningPreview.independent,digest,now,now)
+      if(process.env.BR_UNIVERSE==='1')for(let n=1;n<=60;n++){
+        const key='fixture-coder-'+n
+        await db.run('INSERT INTO students VALUES (?,?,?,?,?,?,?,0,?)',key,'fixture-lecturer','Coder',String(n),'Coder '+n,0,hash(key),now)
+        await db.run('INSERT INTO student_accounts(student_id,email,password,created,verified_at) VALUES (?,?,?,?,?)',key,'coder'+n+'@learning-preview.invalid',digest,now,now)
+        await db.run('INSERT INTO memberships VALUES (?,?,?,0)',learningPreview.group,key,now)
+      }
       const questions: Question[] = [
         { id:'fixture-q-a',text:'Which operation reads an integer in C?',type:'single',seconds:20,points:500,mode:'accuracy',shuffle:true,
           code:'',explanation:'scanf reads formatted input.',answers:[{id:'a',text:'scanf',correct:true},{id:'b',text:'printf',correct:false}],

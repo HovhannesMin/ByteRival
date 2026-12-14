@@ -1,16 +1,9 @@
+import type { Language, Status } from '../shared/judge'
+import { judgeLanguages } from '../shared/learning-code'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { io } from 'socket.io-client'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Clock,
-  Flag,
-  Lock,
-  Radio,
-  Trophy,
-  CheckCircle2,
-} from 'lucide-react'
+import { ArrowLeft, ArrowRight, Clock, Flag, Lock, Radio, Trophy, CheckCircle2 } from 'lucide-react'
 import type { Lobby, Mode, Sprint } from '../shared/sprint'
 import { useResource } from './state'
 import { api } from './api'
@@ -25,6 +18,7 @@ function words(hy: boolean) {
     lobby: 'Սպասասրահ',
     running: 'Ընթացքում է',
     countdown: 'Հետհաշվարկ',
+    judging: 'Ստուգվում է',
     finished: 'Ավարտված',
     cancelled: 'Չեղարկված',
   }
@@ -48,11 +42,7 @@ export default function SprintPage({ role }: { role: Role }) {
         <ArrowLeft size={17} />
         {id ? t('Competitions', 'Մրցույթներ') : 'Code Universe'}
       </Link>
-      {id ? (
-        <Live key={id} id={id} role={role} path={path} />
-      ) : (
-        <Setup role={role} path={path} />
-      )}
+      {id ? <Live key={id} id={id} role={role} path={path} /> : <Setup role={role} path={path} />}
     </div>
   )
 }
@@ -62,16 +52,20 @@ function Setup({ role, path }: { role: Role; path: string }) {
     [params] = useSearchParams(),
     teacher = role === 'lecturer'
   const { data, error } = useResource<Lobby>(root + role)
+  const engine = useResource<Status>('/learning/judge/' + role)
+  const [code, enable] = useState(params.get('judge') === '1'),
+    [mystery, hide] = useState(false),
+    [languages, allow] = useState<Language[]>(['Python', 'C', 'C++'])
+  const [challenge, add] = useState<{ version: string; points: number }[]>([]),
+    [filter, search] = useState('')
   const [mode, modeTo] = useState<Mode>('duel'),
     [group, pick] = useState(''),
     [capacity, size] = useState(4),
     [minutes, time] = useState(10)
-  const [title, label] = useState(
-      t('Algorithm sprint', 'Ալգորիթմների մրցույթ'),
-    ),
+  const [title, label] = useState(t('Algorithm sprint', 'Ալգորիթմների մրցույթ')),
     [tasks, choose] = useState([0]),
     [chain, sequence] = useState(false)
-  const [pin, enter] = useState((params.get('pin') || '').slice(0,6)),
+  const [pin, enter] = useState((params.get('pin') || '').slice(0, 6)),
     [team, join] = useState(1),
     [err, fail] = useState(''),
     [busy, wait] = useState(false)
@@ -97,14 +91,11 @@ function Setup({ role, path }: { role: Role; path: string }) {
               minutes,
               chain,
               group: teacher ? group || data?.groups[0]?.id : '',
-              tasks,
-              custom: custom ? draft : undefined,
+              tasks: code ? [] : tasks,
+              judged: code ? { languages, mystery, tasks: challenge } : undefined,
+              custom: !code && custom ? draft : undefined,
             }
-      const r = await api<{ id: string }>(
-        root + role + '/' + action,
-        'POST',
-        body,
-      )
+      const r = await api<{ id: string }>(root + role + '/' + action, 'POST', body)
       go(path + '/' + r.id)
     } catch (e) {
       fail((e as Error).message)
@@ -118,10 +109,17 @@ function Setup({ role, path }: { role: Role; path: string }) {
       <AuroraHero
         scene="code"
         title={t('Live competitions', 'Ուղիղ մրցույթներ')}
-        description={t(
-          'Write a program, run it on your device and submit three outputs. Only the numbers are checked. Practice points stay separate from grades.',
-          'Գրեք ծրագիր, գործարկեք ձեր սարքում և ուղարկեք երեք արդյունքը։ Ստուգվում են միայն թվերը։ Միավորները չեն ազդում գնահատականների վրա։',
-        )}
+        description={
+          code
+            ? t(
+                'Submit code to check it against public and private cases.',
+                'Ուղարկեք ծրագիրը։ ByteRival-ը ստուգում է բաց և թաքնված դեպքերը։',
+              )
+            : t(
+                'Write a program, run it on your device and submit three outputs. Only the numbers are checked. Practice points stay separate from grades.',
+                'Գրեք ծրագիր, գործարկեք ձեր սարքում և ուղարկեք երեք արդյունքը։ Ստուգվում են միայն թվերը։ Միավորները չեն ազդում գնահատականների վրա։',
+              )
+        }
       />
       {!teacher && (
         <form
@@ -154,6 +152,7 @@ function Setup({ role, path }: { role: Role; path: string }) {
           </button>
         </form>
       )}
+      <Link to={(teacher?'/code-battle':'/student/code-battle')+'?classic=1'}>{t('Classic battle history','Նախկին մրցույթներ')}</Link>
       {err && <p role="alert">{err}</p>}
       <details className="sp-panel" open={!pin}>
         <summary>{t('Create competition', 'Ստեղծել մրցույթ')}</summary>
@@ -171,6 +170,7 @@ function Setup({ role, path }: { role: Role; path: string }) {
                 type="button"
                 aria-pressed={mode === m}
                 onClick={() => {
+                  if (m === 'duel') add(challenge.slice(0, 1))
                   modeTo(m)
                   size(4)
                   if (m === 'duel') {
@@ -219,11 +219,8 @@ function Setup({ role, path }: { role: Role; path: string }) {
             {mode !== 'duel' && (
               <label>
                 {t('Players', 'Մասնակիցներ')}
-                <select
-                  value={capacity}
-                  onChange={(e) => size(+e.target.value)}
-                >
-                  {(mode === 'teams' ? [4, 6] : [2, 3, 4, 5, 6]).map((n) => (
+                <select value={capacity} onChange={(e) => size(+e.target.value)}>
+                  {(mode === 'teams' ? [4, 6] : [2, 3, 4, 5, 6]).filter(n=>!code||n<=(engine.data?.cfg.seats??4)).map((n) => (
                     <option value={n} key={n}>
                       {mode === 'teams' ? n / 2 + ' vs ' + n / 2 : n}
                     </option>
@@ -243,109 +240,189 @@ function Setup({ role, path }: { role: Role; path: string }) {
               />
             </label>
           </div>
-          <h3>
-            {t('Choose challenges', 'Ընտրեք խնդիրներ')} ·{' '}
-            {tasks.length + Number(custom)}
-          </h3>
-          <div className="sp-cards">
-            {data.rounds.map((c, i) => (
-              <button
-                type="button"
-                key={i}
-                disabled={
-                  mode !== 'duel' && tasks.length >= 10 && !tasks.includes(i)
-                }
-                aria-pressed={tasks.includes(i)}
-                onClick={() => {
-                  if (mode === 'duel') {
-                    choose([i])
-                    author(false)
-                  } else
-                    choose(
-                      tasks.includes(i)
-                        ? tasks.filter((n) => n !== i)
-                        : [...tasks, i],
-                    )
+          <div className="bs-bar">
+            <button type="button" aria-pressed={!code} onClick={() => enable(false)}>
+              {t('Three outputs', 'Երեք արդյունք')}
+            </button>
+            <button type="button" aria-pressed={code} onClick={() => enable(true)}>
+              Online Judge
+            </button>
+            <small>
+              {engine.data?.ready
+                ? 'WASI · ' + engine.data.cfg.seats + ' ' + t('seats', 'տեղ')
+                : engine.data?.reason || engine.error}
+            </small>
+          </div>
+          {code ? (
+            <section className="sp-grid">
+              {teacher && <ValidateTask refresh={engine.refresh} />}
+              <div className="bs-bar">
+                {judgeLanguages.map((l) => (
+                  <button
+                    type="button"
+                    key={l}
+                    aria-pressed={languages.includes(l)}
+                    onClick={() =>
+                      allow(languages.includes(l) ? languages.filter((v) => l !== v) : [...languages, l])
+                    }
+                  >
+                    {l}
+                  </button>
+                ))}
+                <button type="button" aria-pressed={mystery} onClick={() => hide(!mystery)}>
+                  {t('Mystery cards', 'Գաղտնի խնդիրներ')}
+                </button>
+              </div>
+              <input
+                aria-label="Filter challenges"
+                placeholder={t('Title, difficulty or topic', 'Վերնագիր, բարդություն կամ թեմա')}
+                value={filter}
+                onChange={(e) => search(e.target.value)}
+              />
+              <select
+                aria-label="Choose challenge"
+                value=""
+                onChange={(e) => {
+                  const v = engine.data?.catalog.find((c) => c.version === e.target.value)
+                  if (v)
+                    add([
+                      ...(mode === 'duel' ? [] : challenge),
+                      {
+                        version: v.version,
+                        points: v.difficulty === 'easy' ? 100 : v.difficulty === 'medium' ? 250 : 500,
+                      },
+                    ])
                 }}
               >
-                <span>
-                  {tasks.includes(i) ? tasks.indexOf(i) + 1 + '. ' : ''}
-                  {name(c)}
-                </span>
-                <b>+{c.points}</b>
-              </button>
-            ))}
-          </div>
-          {teacher && (
+                <option value="">{t('Choose challenges', 'Ընտրեք խնդիրներ')}</option>
+                {engine.data?.catalog
+                  .filter((c) =>
+                    [c.title, c.difficulty, c.topic]
+                      .join(' ')
+                      .toLowerCase()
+                      .includes(filter.toLowerCase()),
+                  )
+                  .map((c) => (
+                    <option
+                      key={c.version}
+                      value={c.version}
+                      disabled={challenge.length >= 10 || challenge.some((v) => v.version === c.version)}
+                    >
+                      {c.difficulty} · {c.title}
+                    </option>
+                  ))}
+              </select>
+              {challenge.map((v) => (
+                <div className="bs-line" key={v.version}>
+                  <b>{engine.data?.catalog.find((c) => c.version === v.version)?.title}</b>
+                  <input
+                    type="number"
+                    min={50}
+                    max={2000}
+                    aria-label="Points"
+                    value={v.points}
+                    onChange={(e) =>
+                      add(challenge.map((x) => (x === v ? { ...v, points: +e.target.value } : x)))
+                    }
+                  />
+                  <button type="button" onClick={() => add(challenge.filter((x) => x !== v))}>
+                    ×
+                  </button>
+                </div>
+              ))}
+            </section>
+          ) : (
             <>
-              <label className="sp-check">
-                <input
-                  type="checkbox"
-                  checked={custom}
-                  onChange={(e) => {
-                    author(e.target.checked)
-                    if (mode === 'duel') choose(e.target.checked ? [] : [0])
-                  }}
-                />
-                {t('Add my own challenge', 'Ավելացնել իմ խնդիրը')}
-              </label>
-              {custom && (
-                <div className="sp-grid">
-                  <small>
-                    {t(
-                      'Give three cases, one per line. Each should start with the array length followed by its values. The three correct integers stay private.',
-                      'Տվեք երեք օրինակ՝ ամեն մեկը առանձին տողով։ Սկզբում գրեք զանգվածի երկարությունը, հետո տարրերը։ Ճիշտ երեք թվերը գաղտնի են։',
-                    )}
-                  </small>
-                  {(['title', 'text', 'input', 'answer'] as const).map(
-                    (field, i) => (
-                      <label key={field}>
-                        {
-                          [
-                            t('Task title', 'Խնդրի անվանում'),
-                            t('Instructions', 'Պայման'),
-                            t('Input cases', 'Մուտքային տվյալներ'),
-                            t(
-                              'Expected outputs (three integers)',
-                              'Սպասվող երեք ամբողջ թվերը',
-                            ),
-                          ][i]
-                        }
-                        <textarea
-                          placeholder={field==='input'?'3 1 2 3\n2 5 9\n4 2 2 2 2':field==='answer'?'6 14 8':undefined}
-                          rows={field === 'input' ? 4 : 2}
-                          required
-                          value={draft[field]}
-                          onChange={(e) =>
-                            edit({ ...draft, [field]: e.target.value })
+              <h3>
+                {t('Choose challenges', 'Ընտրեք խնդիրներ')} · {tasks.length + Number(custom)}
+              </h3>
+              <div className="sp-cards">
+                {data.rounds.map((c, i) => (
+                  <button
+                    type="button"
+                    key={i}
+                    disabled={mode !== 'duel' && tasks.length >= 10 && !tasks.includes(i)}
+                    aria-pressed={tasks.includes(i)}
+                    onClick={() => {
+                      if (mode === 'duel') {
+                        choose([i])
+                        author(false)
+                      } else choose(tasks.includes(i) ? tasks.filter((n) => n !== i) : [...tasks, i])
+                    }}
+                  >
+                    <span>
+                      {tasks.includes(i) ? tasks.indexOf(i) + 1 + '. ' : ''}
+                      {name(c)}
+                    </span>
+                    <b>+{c.points}</b>
+                  </button>
+                ))}
+              </div>
+              {teacher && (
+                <>
+                  <label className="sp-check">
+                    <input
+                      type="checkbox"
+                      checked={custom}
+                      onChange={(e) => {
+                        author(e.target.checked)
+                        if (mode === 'duel') choose(e.target.checked ? [] : [0])
+                      }}
+                    />
+                    {t('Add my own challenge', 'Ավելացնել իմ խնդիրը')}
+                  </label>
+                  {custom && (
+                    <div className="sp-grid">
+                      <small>
+                        {t(
+                          'Give three cases, one per line. Each should start with the array length followed by its values. The three correct integers stay private.',
+                          'Տվեք երեք օրինակ՝ ամեն մեկը առանձին տողով։ Սկզբում գրեք զանգվածի երկարությունը, հետո տարրերը։ Ճիշտ երեք թվերը գաղտնի են։',
+                        )}
+                      </small>
+                      {(['title', 'text', 'input', 'answer'] as const).map((field, i) => (
+                        <label key={field}>
+                          {
+                            [
+                              t('Task title', 'Խնդրի անվանում'),
+                              t('Instructions', 'Պայման'),
+                              t('Input cases', 'Մուտքային տվյալներ'),
+                              t('Expected outputs (three integers)', 'Սպասվող երեք ամբողջ թվերը'),
+                            ][i]
                           }
+                          <textarea
+                            placeholder={
+                              field === 'input'
+                                ? '3 1 2 3\n2 5 9\n4 2 2 2 2'
+                                : field === 'answer'
+                                  ? '6 14 8'
+                                  : undefined
+                            }
+                            rows={field === 'input' ? 4 : 2}
+                            required
+                            value={draft[field]}
+                            onChange={(e) => edit({ ...draft, [field]: e.target.value })}
+                          />
+                        </label>
+                      ))}
+                      <label>
+                        {t('Points', 'Միավորներ')}
+                        <input
+                          type="number"
+                          min={50}
+                          max={1000}
+                          value={draft.points}
+                          onChange={(e) => edit({ ...draft, points: +e.target.value })}
                         />
                       </label>
-                    ),
+                    </div>
                   )}
-                  <label>
-                    {t('Points', 'Միավորներ')}
-                    <input
-                      type="number"
-                      min={50}
-                      max={1000}
-                      value={draft.points}
-                      onChange={(e) =>
-                        edit({ ...draft, points: +e.target.value })
-                      }
-                    />
-                  </label>
-                </div>
+                </>
               )}
             </>
           )}
           {mode !== 'duel' && (
             <label className="sp-check">
-              <input
-                type="checkbox"
-                checked={chain}
-                onChange={(e) => sequence(e.target.checked)}
-              />
+              <input type="checkbox" checked={chain} onChange={(e) => sequence(e.target.checked)} />
               {t('Unlock in order', 'Բացել հերթականությամբ')}
             </label>
           )}
@@ -356,21 +433,24 @@ function Setup({ role, path }: { role: Role; path: string }) {
             )}
           </small>
           {teacher && !data.groups.length && (
-            <p>
-              {t('Create an active group first.', 'Նախ ստեղծեք ակտիվ խումբ։')}
-            </p>
+            <p>{t('Create an active group first.', 'Նախ ստեղծեք ակտիվ խումբ։')}</p>
           )}
           <button
             disabled={
               busy ||
-              (!tasks.length && !custom) ||
+              (code
+                ? !challenge.length ||
+                  !languages.length ||
+                  !engine.data?.ready ||
+                  (mode !== 'duel' && capacity > engine.data.cfg.seats)
+                : !tasks.length && !custom) ||
               (teacher && !data.groups.length)
             }
             className="bs-main"
           >
             {t('Open lobby', 'Բացել սպասասրահը')} <Radio size={17} />
           </button>
-          {err && <p role="alert">{err}</p>}
+      {err && <p role="alert">{err}</p>}
         </form>
       </details>
       <h2>{t('My competitions', 'Իմ մրցույթները')}</h2>
@@ -425,16 +505,10 @@ function Timer({ r }: { r: Sprint }) {
   useEffect(() => {
     const origin = performance.now()
     set(r.now)
-    const timer = setInterval(
-      () => set(r.now + performance.now() - origin),
-      300,
-    )
+    const timer = setInterval(() => set(r.now + performance.now() - origin), 300)
     return () => clearInterval(timer)
   }, [r.now])
-  const left = Math.max(
-    0,
-    Math.ceil(((r.phase === 'countdown' ? r.start : r.end) || 0) - time),
-  )
+  const left = Math.max(0, Math.ceil(((r.phase === 'countdown' ? r.start : r.end) || 0) - time))
   const seconds = Math.ceil(left / 1000)
   return (
     <strong className="bs-bar">
@@ -454,12 +528,7 @@ function Standings({ r }: { r: Sprint }) {
         {r.frozen && <b>{t('Frozen', 'Սառեցված')}</b>}
       </div>
       {r.scores.map((a) => (
-        <div
-          key={a.key}
-          className={
-            'bs-line sp-rank ' + (a.rank === 1 && a.count ? 'sp-gold' : '')
-          }
-        >
+        <div key={a.key} className={'bs-line sp-rank ' + (a.rank === 1 && a.count ? 'sp-gold' : '')}>
           <b>
             #{a.rank} · {a.name}
           </b>
@@ -471,14 +540,12 @@ function Standings({ r }: { r: Sprint }) {
           </strong>
         </div>
       ))}
-      {r.events.length > 0 && (
-        <h3>{t('Solve history', 'Լուծումների պատմություն')}</h3>
-      )}
+      {r.events.length > 0 && <h3>{t('Solve history', 'Լուծումների պատմություն')}</h3>}
       {[...r.events].reverse().map((e) => (
         <small key={e.side + ':' + e.card}>
           {e.first && '⚡ First Blood · '}
-          {r.members.find((m) => m.key === e.by)?.name} ·{' '}
-          {name(r.cards[e.card])} · +{e.points} · {(e.at / 1000).toFixed(1)}s
+          {r.members.find((m) => m.key === e.by)?.name} · {name(r.cards[e.card])} · +{e.points} ·{' '}
+          {(e.at / 1000).toFixed(1)}s
         </small>
       ))}
     </section>
@@ -529,38 +596,35 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
     fail('')
     status('')
     try {
-      const reply = await api<{ watch?: string; correct?: boolean }>(
-        base,
-        'POST',
-        {
-          op,
-          ...(op === 'announce'
-            ? { message }
-            : op === 'submit'
-              ? {
-                  card: selected,
-                  message: outputs[selected] || '',
-                  request: crypto.randomUUID(),
-                }
-              : {}),
-        },
-      )
+      if (op === 'rematch') {
+        const next = await api<{ id: string }>(base + '/rematch', 'POST', {})
+        go(path + '/' + next.id)
+        return
+      }
+      const reply = await api<{ watch?: string; correct?: boolean }>(base, 'POST', {
+        op,
+        ...(op === 'announce'
+          ? { message }
+          : op === 'submit'
+            ? {
+                card: selected,
+                message: outputs[selected] || '',
+                request: crypto.randomUUID(),
+              }
+            : {}),
+      })
       if (op === 'leave') {
         go(path)
         return
       }
-      if (reply.watch)
-        share(location.origin + '/sprint-watch/' + id + '#' + reply.watch)
+      if (reply.watch) share(location.origin + '/sprint-watch/' + id + '#' + reply.watch)
       if (op === 'revoke') share('')
       if (op === 'announce') say('')
       if (reply.correct !== undefined)
         status(
           reply.correct
             ? t('Correct!', 'Ճիշտ է։')
-            : t(
-                'Wrong output. Check all three lines.',
-                'Սխալ արդյունք։ Ստուգեք երեք տողերն էլ։',
-              ),
+            : t('Wrong output. Check all three lines.', 'Սխալ արդյունք։ Ստուգեք երեք տողերն էլ։'),
         )
       refresh()
     } catch (e) {
@@ -602,6 +666,10 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
           {r.announcement}
         </p>
       )}
+      {r.host &&
+        r.languages &&
+        r.phase === 'finished' &&
+        button('rematch', t('Rematch', 'Կրկին մրցել'), true)}
       {lobby && r.pin && <Invite pin={r.pin} />}
       {lobby && (
         <div className="sp-panel sp-grid">
@@ -614,39 +682,29 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
                 {p.team ? (p.team === 1 ? 'Mint · ' : 'Lavender · ') : ''}
                 {p.name}
               </b>
-              <span>
-                {p.ready
-                  ? '✓ ' + t('Ready', 'Պատրաստ')
-                  : t('Waiting', 'Սպասում է')}
-              </span>
+              <span>{p.ready ? '✓ ' + t('Ready', 'Պատրաստ') : t('Waiting', 'Սպասում է')}</span>
             </div>
           ))}
           <small>
-            {t(
-              'Five attempts per side per problem. Run the code locally and submit three integers. Ranking uses points, then solve count, then time of the last solve.',
-              'Յուրաքանչյուր կողմը մեկ խնդրի համար ունի 5 փորձ։ Կոդը գործարկեք ձեր սարքում և ուղարկեք երեք ամբողջ թիվ։ Հաշվվում են միավորները, լուծումների քանակն ու վերջին լուծման ժամանակը։',
-            )}
+            {r.languages
+              ? 'Online Judge · 5 attempts · ' + r.languages.join(' / ')
+              : t(
+                  'Five attempts per side per problem. Run the code locally and submit three integers. Ranking uses points, then solve count, then time of the last solve.',
+                  'Յուրաքանչյուր կողմը մեկ խնդրի համար ունի 5 փորձ։ Կոդը գործարկեք ձեր սարքում և ուղարկեք երեք ամբողջ թիվ։ Հաշվվում են միավորները, լուծումների քանակն ու վերջին լուծման ժամանակը։',
+                )}
           </small>
           {r.chain && (
-            <small>
-              {t(
-                'Challenges unlock in sequence.',
-                'Խնդիրները բացվում են հերթականությամբ։',
-              )}
-            </small>
+            <small>{t('Challenges unlock in sequence.', 'Խնդիրները բացվում են հերթականությամբ։')}</small>
           )}
           <div className="bs-bar">
             {me &&
               button(
                 'ready',
-                me.ready
-                  ? t('Not ready', 'Դեռ պատրաստ չեմ')
-                  : t('Ready', 'Պատրաստ եմ'),
+                me.ready ? t('Not ready', 'Դեռ պատրաստ չեմ') : t('Ready', 'Պատրաստ եմ'),
                 !me.ready,
               )}
             {me && !r.host && button('leave', t('Leave', 'Դուրս գալ'))}
-            {r.host &&
-              button('start', t('Start countdown', 'Սկսել հետհաշվարկը'), true)}
+            {r.host && button('start', t('Start countdown', 'Սկսել հետհաշվարկը'), true)}
             {r.host && button('cancel', t('Cancel room', 'Չեղարկել սենյակը'))}
           </div>
         </div>
@@ -670,14 +728,7 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
                 <button
                   disabled={busy}
                   onClick={() => {
-                    if (
-                      confirm(
-                        t(
-                          'End this competition now?',
-                          'Ավարտե՞լ մրցույթը հիմա։',
-                        ),
-                      )
-                    )
+                    if (confirm(t('End this competition now?', 'Ավարտե՞լ մրցույթը հիմա։')))
                       void send('finish')
                   }}
                 >
@@ -703,10 +754,7 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
                 <input
                   aria-label={t('Announcement', 'Հայտարարություն')}
                   maxLength={160}
-                  placeholder={t(
-                    'Visible to viewers too',
-                    'Տեսանելի է նաև դիտորդներին',
-                  )}
+                  placeholder={t('Visible to viewers too', 'Տեսանելի է նաև դիտորդներին')}
                   value={message}
                   onChange={(e) => say(e.target.value)}
                 />
@@ -761,14 +809,41 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
             <article className="sp-panel sp-grid">
               <h2>{name(task)}</h2>
               <p>{name({ title: task.text, hy: task.am })}</p>
-              <small>
-                {t(
-                  'Three cases. Each line starts with n, followed by n integers. Submit one result per line in the same order.',
-                  'Երեք դեպք։ Ամեն տողում նախ տրված է n-ը, ապա n ամբողջ թիվ։ Յուրաքանչյուր տողի համար ուղարկեք մեկ արդյունք՝ նույն հերթականությամբ։',
-                )}
-              </small>
+              {task.version ? (
+                <>
+                  <small>
+                    {task.topic} · {task.difficulty}
+                  </small>
+                  {task.examples?.map((v, i) => (
+                    <pre key={i}>
+                      {v.input} → {v.output}
+                    </pre>
+                  ))}
+                </>
+              ) : (
+                <small>
+                  {t(
+                    'Three cases. Each line starts with n, followed by n integers. Submit one result per line in the same order.',
+                    'Երեք դեպք։ Ամեն տողում նախ տրված է n-ը, ապա n ամբողջ թիվ։ Յուրաքանչյուր տողի համար ուղարկեք մեկ արդյունք՝ նույն հերթականությամբ։',
+                  )}
+                </small>
+              )}
               <pre>{task.input}</pre>
-              {me && running && !c.solved && (
+              {me && running && !c.solved && task.version && (
+                <Desk
+                  key={selected}
+                  prefix={'sprint:' + id + ':' + me.key + ':' + selected}
+                  ctx={{
+                    room: id,
+                    version: task.version,
+                    role,
+                    card: selected,
+                    languages: r.languages,
+                    examples: task.examples,
+                  }}
+                />
+              )}
+              {me && !task.version && running && !c.solved && (
                 <form
                   className="bs-line"
                   onSubmit={(e) => {
@@ -783,39 +858,51 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
                       placeholder="12 34 56"
                       maxLength={80}
                       value={outputs[selected] || ''}
-                      onChange={(e) =>
-                        set({ ...outputs, [selected]: e.target.value })
-                      }
+                      onChange={(e) => set({ ...outputs, [selected]: e.target.value })}
                     />
                   </label>
                   <small>
                     {5 - c.attempts} {t('attempts left', 'փորձ է մնացել')}
                   </small>
-                  <button
-                    className="bs-main"
-                    disabled={busy || c.attempts >= 5}
-                  >
+                  <button className="bs-main" disabled={busy || c.attempts >= 5}>
                     {t('Submit outputs', 'Ուղարկել արդյունքները')}
                   </button>
                 </form>
               )}
-              <p role="status">
-                {c.solved ? '✓ ' + t('Solved', 'Լուծված') : feedback}
-              </p>
-              {me && (
+              <p role="status">{c.solved ? '✓ ' + t('Solved', 'Լուծված') : feedback}</p>
+              {me && !task.version && (
                 <details>
-                  <summary>
-                    {t('Write and download code', 'Գրել և ներբեռնել կոդը')}
-                  </summary>
-                  <Desk
-                    key={selected}
-                    prefix={'sprint:' + id + ':' + me.key + ':' + selected}
-                  />
+                  <summary>{t('Write and download code', 'Գրել և ներբեռնել կոդը')}</summary>
+                  <Desk key={selected} prefix={'sprint:' + id + ':' + me.key + ':' + selected} />
                 </details>
               )}
             </article>
           )}
         </>
+      )}
+      {!!r.pending && (
+        <p role="status">
+          ⏳ {r.pending} · {t('Judging', 'Ստուգվում է')}
+        </p>
+      )}
+      {r.reports && (
+        <details className="sp-panel">
+          <summary>{t('Submissions', 'Ուղարկված լուծումներ')}</summary>
+          {r.reports.map((j, i) => (
+            <p key={i}>
+              {j.name} · #{j.card + 1} · {j.language} · {j.status}
+            </p>
+          ))}
+          <a
+            download="results.json"
+            href={
+              'data:application/json;charset=utf-8,' +
+              encodeURIComponent(JSON.stringify({ scores: r.scores, submissions: r.reports }))
+            }
+          >
+            Export JSON
+          </a>
+        </details>
       )}
       {!done && !lobby && <Standings r={r} />}
     </>
@@ -862,11 +949,7 @@ export function SprintWatch() {
               <h1>{r.title}</h1>
             </div>
             {['running', 'countdown'].includes(r.phase) && <Timer r={r} />}
-            <button
-              onClick={() =>
-                void document.documentElement.requestFullscreen?.()
-              }
-            >
+            <button onClick={() => void document.documentElement.requestFullscreen?.()}>
               {t('Fullscreen', 'Ամբողջ էկրան')}
             </button>
           </header>
@@ -877,5 +960,110 @@ export function SprintWatch() {
         <p>{err || '…'}</p>
       )}
     </main>
+  )
+}
+
+function ValidateTask({ refresh }: { refresh: () => void }) {
+  const base = '/learning/judge/lecturer'
+  const { t } = useWords(),
+    tasks = useResource<{ id: string; title: string }[]>(base + '/custom')
+  const [problem, pick] = useState(''),
+    [source, edit] = useState(''),
+    [language, choose] = useState('Python'),
+    [message, say] = useState(''),
+    [job, key] = useState(''),
+    [waiting, wait] = useState(false)
+  useEffect(() => {
+    if (!job) return
+    let live = true,
+      timer: number
+    async function poll() {
+      try {
+        const x = await api<{ status: string }>(base + '/' + job)
+        if (!live) return
+        say(x.status)
+        if (['Queued', 'Running'].includes(x.status)) timer = window.setTimeout(poll, 1250)
+        else {
+          key('')
+          if (x.status === 'Accepted') {
+            refresh()
+            edit('')
+          }
+        }
+      } catch (e) {
+        if (live) {
+          say((e as Error).message)
+          key('')
+        }
+      }
+    }
+    void poll()
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [job, refresh])
+  async function verify() {
+    wait(true)
+    say('')
+    try {
+      key(
+        (
+          await api<{ id: string }>(base + '/custom', 'POST', {
+            problem,
+            source,
+            language,
+            request: crypto.randomUUID(),
+          })
+        ).id,
+      )
+    } catch (e) {
+      say((e as Error).message)
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <details>
+      <summary>{t('Validate a custom challenge', 'Ստուգել սեփական խնդիրը')}</summary>
+      <div className="sp-grid">
+        <Link to="/code-battle?classic=1">
+          {t(
+            'Create a problem with examples and private tests',
+            'Ստեղծել խնդիր՝ օրինակներով ու փակ ստուգումներով',
+          )}{' '}
+          ↗
+        </Link>
+        <select aria-label="Custom problem" value={problem} onChange={(e) => pick(e.target.value)}>
+          <option value="">—</option>
+          {tasks.data?.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.title}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Reference language"
+          value={language}
+          onChange={(e) => choose(e.target.value)}
+        >
+          {judgeLanguages.map((l) => (
+            <option key={l}>{l}</option>
+          ))}
+        </select>
+        <label>
+          {t('Reference solution', 'Ստուգիչ լուծում')}
+          <textarea value={source} maxLength={16000} rows={5} onChange={(e) => edit(e.target.value)} />
+        </label>
+        <button
+          type="button"
+          disabled={!!job || waiting || !source.trim() || !problem}
+          onClick={() => void verify()}
+        >
+          {t('Verify and add to my list', 'Ստուգել ու ավելացնել իմ ցանկում')}
+        </button>
+        <small role="status">{message || tasks.error}</small>
+      </div>
+    </details>
   )
 }

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Clock3, Code2, History, Plus, Radio, SquareTerminal, Trash2, Trophy } from 'lucide-react'
 import type { BattleLanguage, BattleLobby, BattleProblem, BattleView } from '../shared/code-battle'
 import { practiceTemplate, isPracticeInput, isPracticeOutput } from '../shared/practice-template'
@@ -23,8 +23,11 @@ export function CodeBattle({role}:{role:Role}) {
   const {id} = useParams()
   const path = role==='student' ? '/student/code-battle' : '/code-battle'
   const props = {role,path,base:'/learning/battles/'+role}
+  const [query]=useSearchParams()
+  const judge=useResource<{ready:boolean}>('/learning/judge-status')
+  if(!id&&!query.has('pin')&&!query.has('classic')&&judge.data?.ready)return <Navigate replace to={role==='student'?'/student/sprints?judge=1':'/sprints?judge=1'}/>
   return <div className="learning-space aurora2-workspace battle">
-    <Link className="button primary" to={role==='student'?'/student/sprints':'/sprints'}>Code Universe · {t('Live competitions')} <ArrowRight size={16}/></Link>
+    <Link className="button primary" to={role==='student'?'/student/sprints?judge=1':'/sprints?judge=1'}>Online Judge · {t('Live competitions')} <ArrowRight size={16}/></Link>
     {id ? <Match key={id} {...props} id={id}/> : <Lobby {...props}/>}
   </div>
 }
@@ -71,14 +74,14 @@ function Lobby({role,base,path}:Space) {
     <AuroraHero scene="code" title={t('Code Battle')} state={t(profile?'Open for matches':'Matches paused')}
       description={t(lecturer?'Build a coding challenge for your group. Results stay separate from official grades.':
         'Solve one problem together. The earliest correct submission wins, regardless of judge speed.')}/>
-    <div className="battle-notice" data-ready={!!profile} role="status">
+    {params.has('classic')?<p>Classic · {t('Code Battle')}</p>:<div className="battle-notice" data-ready={!!profile} role="status">
       <Radio size={21} aria-hidden/>
       <div><strong>{t(profile?'Competition judge available':'Competition judge unavailable')}</strong>
         <p>{profile ? [profile.provider,t('Up to {0} participants',profile.maxPlayers)].join(' · ') :
           t(lecturer?'You can prepare problems and review past matches. Live battles require a verified competition judge.':
             'You can review past matches. Creating and joining battles is paused until a competition judge is available.')}</p>
       </div>
-    </div>
+    </div>}
     {external && <WandboxNotice/>}
     <Alert>{t(error||lobby.error||'')}</Alert>
     <div className="battle-grid">

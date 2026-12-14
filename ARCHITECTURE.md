@@ -177,3 +177,7 @@ The authenticated read-only GET /api/learning/study/:role serves the public proj
 
 ### Output competitions
 The output-v1 profile uses migration 038's existing code_battles and code_battle_players tables. Legacy room reads exclude this profile. Each room holds randomized task snapshots, alias IDs, team membership, attempt IDs, solves and spectator access digest. Expected triples are hashed server-side with the room and task index. Received values and source files are not persisted by the competition endpoint. Writes use the existing database transaction lane. The /sprints Socket.IO namespace only signals a refresh. Authenticated API reads recheck room and active group access. Spectators use revocable links and see aliases. No judge provider is enabled. Do not roll back to a server that assumes all profiles are Wandbox JSON without preserving the output-v1 exclusions.
+
+## Online Judge
+
+See [execution and competition operations](docs/code/online-judge.md). The web service authenticates, persists, orders and grades submissions. Only the loopback sandbox receives execution inputs. Hidden expected values and score calculation stay on the trusted side. Migration 039 leaves earlier rooms intact.

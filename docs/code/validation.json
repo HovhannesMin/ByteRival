@@ -1,0 +1,11 @@
+{
+  "count": 150,
+  "cases": 2580,
+  "sha256": "8255ef1469811ed0d97cc402eaa3fd4dc31fed97c40f3929e7a7c0b67c21139d",
+  "languages": [
+    "C",
+    "C++",
+    "Python"
+  ],
+  "rejectedConstant": 150
+}

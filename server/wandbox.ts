@@ -70,6 +70,7 @@ function decodeReply(raw:unknown,pin:Compiler):ExecutionResult {
   const stdout=data.program_output??''
   const diagnostic=[data.compiler_error,data.compiler_output,data.program_error].filter(Boolean).join('\n')
   // Killed may mean a signal, a resource limit or an outage. It is not proof of a timeout.
+  if((exitCode===126||exitCode===127)&&!!data.compiler_error||/resource temporarily unavailable|failed to spawn|cannot allocate memory/i.test(data.compiler_error??''))throw new Error('Compiler infrastructure unavailable')
   const compilation=exitCode!==0&&!!data.compiler_error&&!stdout&&!data.program_error&&!signal
   const status=compilation?'Compilation Error':signal||exitCode!==0?'Runtime Error':'Accepted'
   return {compiler:pin,status,stdout,stderr:diagnostic,exitCode,signal}

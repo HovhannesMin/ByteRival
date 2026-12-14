@@ -1,3 +1,4 @@
+import {TerminalPanel,type Mode} from './judge'
 import { lazy, Suspense, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowUpRight, Bookmark, Braces, Download, Expand, Minimize, Search, Shuffle } from 'lucide-react'
@@ -46,7 +47,7 @@ export default function CodeStudy({role}:{role:'student'|'lecturer'}){
  const problem=data.problems.find(p=>p.slug===slug)
  if(slug)return <div className="br-study">
   <Link to={base}><ArrowLeft size={18}/>{t('Problem Arena','Խնդիրների գրադարան')}</Link>
-  {problem||slug==='playground'?<Desk key={key+slug} prefix={key+slug} p={problem} />:<p>{t('Problem unavailable.','Խնդիրն անհասանելի է։')}</p>}
+  {problem||slug==='playground'?<Desk key={key+slug} prefix={key+slug} p={problem} ctx={{role,slug:problem?.slug,examples:problem?.examples}} />:<p>{t('Problem unavailable.','Խնդիրն անհասանելի է։')}</p>}
  </div>
  return <div className="br-study">
   <AuroraHero scene="code" title="Code Universe" description={t('Explore 150 programming challenges, from your first loop to graph algorithms.','Բացահայտեք ծրագրավորման 150 խնդիր՝ առաջին ցիկլից մինչև գրաֆների ալգորիթմներ։')}>
@@ -73,9 +74,9 @@ export default function CodeStudy({role}:{role:'student'|'lecturer'}){
   {found.length>15&&<div className="bs-line"><button disabled={!start} onClick={()=>show(start/15-1)}>{t('Previous','Նախորդ')}</button><span>{start+1} – {Math.min(found.length,start+15)} / {found.length}</span><button disabled={start+15>=found.length} onClick={()=>show(start/15+1)}>{t('Next','Հաջորդ')}</button></div>}
  </div>
 }
-export function Desk({p,prefix}:{p?:Exercise;prefix:string}){
+export function Desk({p,prefix,ctx}:{p?:Exercise;prefix:string;ctx?:Mode}){
  const {t,hy,title,topic,level}=useWords()
- const [lang,select]=useState<Language>('Python'),[wide,expand]=useState(false)
+ const [lang,select]=useState<Language>(ctx?.languages?.[0]||'Python'),[wide,expand]=useState(false)
  const [sources,set]=useState(()=>Object.fromEntries(judgeLanguages.map(l=>[l,read(prefix+l,starter[l])])))
  const [notes,write]=useState(()=>read(prefix+'notes')),[ok,saved]=useState(true)
  function download(){
@@ -93,11 +94,11 @@ export function Desk({p,prefix}:{p?:Exercise;prefix:string}){
    {p.examples.map((x,i)=><div key={i}><b>{t('Example','Օրինակ')} {i+1}</b><div className="bs-example"><pre>{x.input}</pre><span aria-label={t('Output','Ելք')}>→</span><pre>{x.output}</pre></div></div>)}
   </article>}
   <article>
-   <div className="bs-line"><select aria-label={t('Programming language','Ծրագրավորման լեզու')} value={lang} onChange={e=>select(e.target.value as Language)}>{judgeLanguages.map(l=><option key={l}>{l}</option>)}</select>
+   <div className="bs-line"><select aria-label={t('Programming language','Ծրագրավորման լեզու')} value={lang} onChange={e=>select(e.target.value as Language)}>{(ctx?.languages||judgeLanguages).map(l=><option key={l}>{l}</option>)}</select>
    <div className="bs-bar">{p&&<button onClick={()=>expand(!wide)} aria-label={t('Expand editor','Ընդլայնել խմբագրիչը')} aria-pressed={wide}>{wide?<Minimize size={16}/>:<Expand size={16}/>}</button>}
    <button className="bs-main" onClick={download}><Download size={16}/>{t('Download','Ներբեռնել')}</button></div></div>
    <Suspense fallback="…"><Editor key={lang} source={sources[lang]} language={lang} onChange={v=>{set({...sources,[lang]:v});saved(save(prefix+lang,v))}}/></Suspense>
-   <small>{t('Download your file to run it on your computer. Online judging is unavailable.','Ներբեռնեք ֆայլը և գործարկեք ձեր համակարգչում։ Առցանց ստուգումն անհասանելի է։')}</small>
+   {ctx&&<TerminalPanel ctx={ctx} source={sources[lang]} lang={lang} restore={(l,v)=>{select(l);set({...sources,[l]:v});saved(save(prefix+l,v))}}/>}
    <label>{t('Notes','Նշումներ')}<textarea rows={4} value={notes} maxLength={4000} onChange={e=>{write(e.target.value);saved(save(prefix+'notes',e.target.value))}}/></label>
    <small role="status">{ok?t('Drafts stay in this tab. Download before closing it.','Սևագրերը պահվում են այս ներդիրում։ Ներբեռնեք մինչև փակելը։'):t('Save failed. Download your file.','Պահպանումը ձախողվեց։ Ներբեռնեք ֆայլը։')}</small>
   </article>

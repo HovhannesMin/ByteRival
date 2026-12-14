@@ -1,0 +1,20 @@
+# ByteRival Online Judge
+
+## Entry points
+- Open Code Universe → Problem Arena to submit a versioned exercise. Run Code in the Playground accepts custom stdin and never scores.
+- Code Battle opens Live competitions with Online Judge selected when available. A separate classic history link keeps earlier rooms accessible. Use a PIN or scan the room QR. In team play choose the side before joining.
+- Lecturer custom challenges start in the classic authoring form. In Live competitions open Online Judge → Validate a custom challenge. Supply a reference program. Only an accepted reference makes the challenge selectable for that lecturer. Use 1–5 examples and 1–17 private cases, each field up to 4096 characters. Check the specification and boundaries by hand before inviting a class.
+- Super Admin → Learning shows the independent WASI controls. A recent administrative session and audit reason are required for changes.
+
+## Operation
+Migration 039 adds the immutable version library and durable jobs. PostgreSQL uses two scoped views for the sprint state and unstarted nonhost seats. Runtime needs SELECT/INSERT on both judge tables, UPDATE(published) on judge_library and UPDATE(status,source,stdin,retries,claim,claimed,finished,passed,total,diagnostic,duration) on judge_jobs. Give SELECT(id,profile), UPDATE(problem) on judge_sprint_state and SELECT, DELETE on judge_lobby_seats. Leave base game privileges unchanged. Keep the bank and solution generator outside Git. Verify the bank digest against validation.json before private import. Never put it in the web bundle.
+
+Render builds a SHA-256 pinned Wasmtime 51 worker with clang 8, LLD, C11/C++17 and CPython 3.15.2 targeting WASI. A trusted supervisor starts a separate low-priority process with an ephemeral bearer secret, stripped environment and loopback-only listener. No external execution account or public sending of hidden tests. Startup exercises all languages, isolation, and positive/negative grading. GET /api/learning/judge-status reports eligibility. BR_DISABLE_WASI=1 is an emergency disable switch for the service. If disabled, existing quizzes and classic history remain accessible. Revert the web release to the pre-online-judge-512f3af checkpoint if necessary. Retain additive tables and backups.
+
+Only trusted build artifacts can be deserialized. Student modules are compiled from WASM in the sandbox. No guest process creation, inherited sockets or host directories. Read-only library mounts, per-compilation temporary directory, fresh Store per test, fuel, epoch deadlines, output bounds, file limits and a worker watchdog. The parent checks RSS as an additional guard. Resources are shared with the web instance. This is a small pilot, with one execution lane, a maximum of four seats, 8 outstanding jobs by default, 5 requests per user per minute, 150 jobs per rolling day and up to 22 tests per job. Low memory and provider interruptions can cancel a competition. No external failover for hidden workloads. Queue claims expire after 55 seconds. One retry on infrastructure failure. Grading uses the original receipt order. Academic results are separate. Finished source, stdin and diagnostics are cleared after 90 days by periodic cleanup.
+
+## Evidence
+- 150 bilingual exercises, 2580 cases in each of three languages. Fixed reference-check digest in validation.json. The exercises reuse themed algorithm families.
+- Isolated learner accounts validated duels, rematch, simultaneous team submissions, scoreboard freeze and a four-player CTF with a lecturer-authored challenge. No production learners used.
+- scripts/load-judge.mjs requires a local PostgreSQL fixture. It tests the queue, transaction and persisted board with a simulated 10 ms worker. Its throughput is not a real compiler capacity estimate.
+- scripts/verify-judge.mjs expects the isolated fixture on loopback ports 54841 and 54843. scripts/verify-wasi.py requires the private bank path as its argument. Do not send the bank to public compiler services.

@@ -124,7 +124,7 @@ const tasks: [
     'Գտեք ամենաերկար խիստ աճող ենթահաջորդականության երկարությունը։ Կարելի է տարրեր բաց թողնել։',
     (a) => {
       const dp: number[] = []
-      a.forEach((x, i) =>
+      a.forEach((x) =>
         dp.push(1 + Math.max(0, ...dp.filter((_, j) => a[j] < x))),
       )
       return Math.max(...dp)

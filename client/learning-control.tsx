@@ -1,3 +1,4 @@
+import {JudgeAdmin} from './judge'
 import { ExecutionPanel } from './execution-panel'
 import { useState, type FormEvent } from 'react'
 import { api, date } from './api'
@@ -173,6 +174,7 @@ function ControlBody({value,refresh,recent}:{value:View;refresh:()=>void;recent:
           {row.model} · {row.purpose} · {row.status} · {row.requests} · {row.input_tokens??'—'}/{row.output_tokens??'—'} · {formatCost(row.cost_microusd)}</li>)}</ul>
       </section>
     </div>
+    <JudgeAdmin/>
     <ExecutionPanel value={value.execution} settings={execution} setSettings={setExecution} refresh={refresh}
       disabled={!approved||pending} test={test=>void run(async()=>{
         try{await api(endpoint+'/execution/test','POST',{test,reason,confirm})}

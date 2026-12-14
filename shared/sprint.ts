@@ -3,6 +3,7 @@ export type Card = {
   title: string
   hy: string
   points: number
+  version?:string;examples?:{input:string;output:string}[];topic?:string;difficulty?:string
   text: string
   am: string
   input: string
@@ -33,6 +34,7 @@ export type Sprint = {
   end: number | null
   minutes: number
   capacity: number
+  languages?:import('./judge').Language[]; pending?:number; reports?:{name:string;language:string;card:number;status:string;received:number}[]
   frozen: boolean
   mine?: string
   side?: string
