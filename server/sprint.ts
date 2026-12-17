@@ -1,6 +1,7 @@
 import { type Competition, settings, version } from './online-judge'
 import { pin as wasiPin, wasi } from './judge-gateway'
-import { language, type Language } from '../shared/judge'
+import { sprintAttempts } from '../shared/sprint'
+import { battleSeats, maxBattleSeats, language, type Language } from '../shared/judge'
 import { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import type { Server, Namespace } from 'socket.io'
@@ -64,7 +65,7 @@ const create = z.strictObject({
     .optional(),
   title: z.string().trim().min(2).max(80),
   mode: z.enum(['duel', 'teams', 'solo']),
-  capacity: z.number().int().min(2).max(6),
+  capacity: z.number().int().min(2).max(maxBattleSeats),
   minutes: z.number().int().min(1).max(60),
   chain: z.boolean(),
   group: z.string().max(100),
@@ -183,7 +184,8 @@ async function open(db: DB, u: Actor, x: z.infer<typeof create>) {
     count > 0 &&
       new Set(x.tasks).size === x.tasks.length &&
       (x.mode !== 'duel' || (x.capacity === 2 && count === 1)) &&
-      (x.mode !== 'teams' || [4, 6].includes(x.capacity)),
+      (x.judged || x.capacity <= 6) &&
+      (x.mode !== 'teams' || (x.capacity >= 4 && x.capacity % 2 === 0)),
     'Check challenge count or team size.',
   )
   const recent = await db.one<{ n: number }>(
@@ -226,7 +228,7 @@ async function open(db: DB, u: Actor, x: z.infer<typeof create>) {
         !x.tasks.length &&
         wasi.healthy &&
         cfg.enabled &&
-        x.capacity <= cfg.seats &&
+        x.capacity <= battleSeats(cfg) &&
         new Set(x.judged.tasks.map((t) => t.version)).size === count,
       'Judge unavailable, duplicate challenge or seat limit exceeded.',
     )
@@ -419,7 +421,7 @@ async function act(db: DB, data: Data, u: Actor, x: z.infer<typeof command>) {
       if (s.languages) {
         const cfg = await settings(db)
         ensure(
-          wasi.healthy && cfg.enabled && s.pin === wasiPin && s.capacity <= cfg.seats,
+          wasi.healthy && cfg.enabled && s.pin === wasiPin && s.capacity <= battleSeats(cfg),
           'Judge unavailable or seat limit exceeded.',
         )
       }
@@ -430,7 +432,7 @@ async function act(db: DB, data: Data, u: Actor, x: z.infer<typeof command>) {
         'Wait for all participants to be ready.',
       )
       if (r.group_id)
-        for (const p of players) await eligibleGroup(db, r.lecturer_id!, r.group_id, p.account_id)
+        await eligibleGroup(db, r.lecturer_id!, r.group_id, { battle: r.id })
       const starts = Date.now() + 5000
       await db.run(
         'UPDATE code_battles SET starts=?,ends=? WHERE id=?',
@@ -460,6 +462,16 @@ async function act(db: DB, data: Data, u: Actor, x: z.infer<typeof command>) {
   return { watch, correct }
 }
 let channel: Namespace | undefined
+// One trailing invalidation per room, even during a full class join/submit burst.
+const scheduled = new Set<string>()
+function notifyRoom(key: string) {
+  if (!channel || scheduled.has(key)) return
+  scheduled.add(key)
+  setTimeout(() => {
+    scheduled.delete(key)
+    channel?.to(key).emit('refresh')
+  }, 1200).unref()
+}
 export function sprintEvents(io: Server, db: DB, staff: Staff) {
   channel = io.of('/sprints')
   channel.use(async (s, next) => {
@@ -577,7 +589,7 @@ export function sprintRouter(db: DB, staff: Staff) {
           await enter(db, match.id, res.locals.user, x.team)
           return match.id
         })
-        channel?.to(key).emit('refresh')
+        notifyRoom(key)
         res.json({ id: key })
       })
     api.get('/:id', async (req, res) => {
@@ -596,7 +608,7 @@ export function sprintRouter(db: DB, staff: Staff) {
         x = parse(command, req.body),
         u: Actor = res.locals.user
       const result = await db.transaction(async () => act(db, await room(db, key, u), u, x))
-      if (x.op !== 'submit' || result.correct) channel?.to(key).emit('refresh')
+      if (x.op !== 'submit' || result.correct) notifyRoom(key)
       res.json(result)
     })
   }
@@ -631,7 +643,7 @@ export const sprintCompetition: Competition = {
           i,
         ),
       )
-      ensure(used.n < 5, 'Attempt limit reached.')
+      ensure(used.n < sprintAttempts(s.mode, s.capacity), 'Attempt limit reached.')
       s.pending = (s.pending || 0) + 1
       await update(db, r, s)
     }
@@ -687,6 +699,6 @@ export const sprintCompetition: Competition = {
     return result
   },
   signal(key) {
-    channel?.to(key).emit('refresh')
+    notifyRoom(key)
   },
 }

@@ -1,4 +1,7 @@
 export type Mode = 'duel' | 'teams' | 'solo'
+// Keep the five shared tries for small sides. Larger teams get at least one per seat.
+export const sprintAttempts = (mode: Mode, capacity: number) =>
+  mode === 'teams' ? Math.max(5, capacity / 2) : 5
 export type Card = {
   title: string
   hy: string

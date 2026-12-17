@@ -5,6 +5,8 @@ import { hash, id, required, Problem, type DB } from './db'
 import {
   exercise,
   jobRequest,
+  maxBattleSeats,
+  maxQueue,
   options,
   type Ticket,
   type IndexEntry,
@@ -18,12 +20,15 @@ const defaults: Dashboard['cfg'] = {
   enabled: true,
   daily: 150,
   perMinute: 5,
-  queue: 8,
-  seats: 4,
+  queue: maxQueue,
+  seats: maxBattleSeats,
   maxTests: 22,
   maxSource: 16000,
   maxOutput: 8192,
 }
+// Bound queue age independently of the 45s execution watchdog. A full FIFO
+// can contain 60 jobs, each with one infrastructure retry, even after a cap change.
+const queueLifetime = maxQueue * 2 * 55000
 const pending = "status IN ('Queued','Running')"
 export const available = () => Boolean(process.env.BR_WASI_KEY && process.env.BR_WASI_KEY.length >= 48)
 export async function settings(db: DB) {
@@ -128,6 +133,7 @@ export async function submit(
   x: Ticket,
   arena: Competition,
   provider: Gateway = wasi,
+  now = Date.now(),
 ) {
   const actor = u.key,
     role = u.teacher ? 'lecturer' : 'student',
@@ -139,8 +145,7 @@ export async function submit(
       ensure(old.digest === digest, 'Request already used.')
       return { id: key }
     }
-    const cfg = await settings(db),
-      now = Date.now()
+    const cfg = await settings(db)
     ensure(cfg.enabled && provider.healthy, 'Execution service unavailable.')
     ensure(
       x.source.length <= cfg.maxSource &&
@@ -238,16 +243,17 @@ export async function cycle(db: DB, arena: Competition, provider: Gateway = wasi
   let result: { status: string; passed: number; total: number; diagnostic: string | null }
   const start = Date.now(),
     cfg = await settings(db)
+  const expired = start - j.received >= queueLifetime
   try {
     ensure(
-      j.provider === provider.pin && cfg.enabled && provider.healthy && start - j.received < 180000,
+      !expired && j.provider === provider.pin && cfg.enabled && provider.healthy,
       'Expired or unavailable.',
     )
     const p = j.kind === 'submit' ? await version(db, j.version) : null
     result = await evaluate(provider, j.language, j.source, j.stdin, p, cfg.maxOutput)
   } catch {
-    if (provider === wasi && provider.healthy) wasi.down()
-    if (j.retries < 1 && cfg.enabled && start - j.received < 120000) {
+    if (!expired && cfg.enabled && j.provider === provider.pin && provider === wasi && provider.healthy) wasi.down()
+    if (j.retries < 1 && cfg.enabled && !expired && j.provider === provider.pin) {
       await db.run(
         "UPDATE judge_jobs SET status='Queued',retries=retries+1,claim=NULL WHERE id=? AND claim=? AND status='Running'",
         j.id,
@@ -256,7 +262,7 @@ export async function cycle(db: DB, arena: Competition, provider: Gateway = wasi
       return
     }
     result = {
-      status: start - j.received >= 180000 ? 'Expired' : 'Service Unavailable',
+      status: expired ? 'Expired' : 'Service Unavailable',
       passed: 0,
       total: 0,
       diagnostic: null,
@@ -350,6 +356,7 @@ export function judgeRouter(
       teacher = role === 'lecturer'
     router.use('/' + role, api)
     api.use(async (req, res, next) => {
+      res.locals.received = Date.now()
       const user = teacher
         ? await staff(req.headers.cookie)
         : await verifiedLearner(db, req.headers.cookie)
@@ -360,6 +367,12 @@ export function judgeRouter(
     api.use(
       rateLimit({ windowMs: 60000, limit: 180, keyGenerator: (_, res) => role + res.locals.u.key }),
     )
+    // Classroom users often share an IP. Use the authenticated participant
+    // rate limit for routing instead of the public monitoring endpoint.
+    api.get('/availability', async (_, res) => {
+      const cfg = await settings(db)
+      res.set('Cache-Control', 'no-store').json({ ready: available() && cfg.enabled && wasi.healthy })
+    })
     api.get('/', async (_, res) => res.json(await status(db, teacher ? res.locals.u.key : 'library')))
     if (teacher) {
       api.get('/custom', async (_, res) =>
@@ -429,7 +442,7 @@ export function judgeRouter(
     api.post('/', async (req, res) => {
       const x = jobRequest.safeParse(req.body)
       if (!x.success) throw new Problem(400, 'Invalid job request.')
-      res.status(202).json(await submit(db, res.locals.u, x.data, competition))
+      res.status(202).json(await submit(db, res.locals.u, x.data, competition, wasi, res.locals.received))
       scan = 0
       if (x.data.room) competition.signal(x.data.room)
     })
@@ -446,7 +459,10 @@ export function judgeRouter(
       res.json(
         required(
           await db.one(
-            'SELECT id,kind,language,room,version,card,received,status,passed,total,duration,source,stdin,diagnostic FROM judge_jobs WHERE role=? AND actor=? AND id=?',
+            `SELECT id,kind,language,room,version,card,received,status,passed,total,duration,source,stdin,diagnostic,
+              CASE WHEN j.status='Queued' THEN (SELECT COUNT(*) FROM judge_jobs q
+                WHERE q.status IN ('Queued','Running') AND q.ordinal<=j.ordinal) END AS position
+              FROM judge_jobs j WHERE role=? AND actor=? AND id=?`,
             role,
             res.locals.u.key,
             req.params.id,

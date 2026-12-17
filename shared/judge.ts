@@ -9,12 +9,16 @@ export const comparison = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('numeric'), epsilon: z.number().positive().max(0.01) }),
 ])
 export type Policy = z.infer<typeof comparison>
+export const maxBattleSeats = 50
+export const maxQueue = 60
+export const battleSeats = (cfg: { seats: number; queue: number; daily: number }) =>
+  Math.min(maxBattleSeats, cfg.seats, cfg.queue, cfg.daily)
 export const options = z.strictObject({
   enabled: z.boolean(),
   daily: z.number().int().min(1).max(5000),
   perMinute: z.number().int().min(1).max(12),
-  queue: z.number().int().min(1).max(60),
-  seats: z.number().int().min(2).max(4),
+  queue: z.number().int().min(1).max(maxQueue),
+  seats: z.number().int().min(2).max(maxBattleSeats),
   maxTests: z.number().int().min(2).max(22),
   maxSource: z.number().int().min(200).max(16000),
   maxOutput: z.number().int().min(512).max(8192),
@@ -25,6 +29,7 @@ export type Job = {
   room: string | null
   kind: string
   language: Language
+  position?: number | null
   received: number
   status: string
   passed: number | null

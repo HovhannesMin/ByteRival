@@ -24,7 +24,7 @@ export function CodeBattle({role}:{role:Role}) {
   const path = role==='student' ? '/student/code-battle' : '/code-battle'
   const props = {role,path,base:'/learning/battles/'+role}
   const [query]=useSearchParams()
-  const judge=useResource<{ready:boolean}>('/learning/judge-status')
+  const judge=useResource<{ready:boolean}>('/learning/judge/'+role+'/availability')
   if(!id&&!query.has('pin')&&!query.has('classic')&&judge.data?.ready)return <Navigate replace to={role==='student'?'/student/sprints?judge=1':'/sprints?judge=1'}/>
   return <div className="learning-space aurora2-workspace battle">
     <Link className="button primary" to={role==='student'?'/student/sprints?judge=1':'/sprints?judge=1'}>Online Judge · {t('Live competitions')} <ArrowRight size={16}/></Link>

@@ -5,7 +5,7 @@ import type { Server } from 'node:http'
 import pg from 'pg'
 import { afterEach,beforeEach,expect,it,vi } from 'vitest'
 import { hash,id,openDatabase,Problem,token,type DB } from '../server/db'
-import { activeBattleFor,codeBattleRouter,hasActiveBattles,pruneBattles,type BattleJudge,type BattleProfile } from '../server/code-battle'
+import { eligibleGroup,activeBattleFor,codeBattleRouter,hasActiveBattles,pruneBattles,type BattleJudge,type BattleProfile } from '../server/code-battle'
 import type { BattleLobby,BattleView } from '../shared/code-battle'
 import { practiceTemplate } from '../shared/practice-template'
 
@@ -185,7 +185,10 @@ it('monitors only group submissions and never discloses hidden diagnostics or cu
     expect(JSON.stringify(event)).not.toContain('hidden diagnostic')
     expect(JSON.stringify(event)).not.toContain('8 9')
   }
+  const roster={battle:path.slice(1)}
+  await eligibleGroup(db,'owner','owner',roster)
   await db.run("UPDATE memberships SET archived=1 WHERE student_id='beta'")
+  await expect(eligibleGroup(db,'owner','owner',roster)).rejects.toMatchObject({status:403})
   await request('beta',path,undefined,403)
   await request('beta',path+'/submit',task(),403)
   await request('alpha',path+'/submit',task())

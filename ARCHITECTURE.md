@@ -181,3 +181,5 @@ The output-v1 profile uses migration 038's existing code_battles and code_battle
 ## Online Judge
 
 See [execution and competition operations](docs/code/online-judge.md). The web service authenticates, persists, orders and grades submissions. Only the loopback sandbox receives execution inputs. Hidden expected values and score calculation stay on the trusted side. Migration 039 leaves earlier rooms intact.
+
+Judged competitions share a durable 60-job FIFO and one isolated worker. The room cap defaults to 50 with no new schema. Existing admin policy can reduce it. Lobby starts recheck all active memberships in one query, including account links. The authenticated judge availability check is rate-limited per account so a class can share an IP. Room invalidations coalesce over 1.2 seconds, status polling backs off with queue position and the deadline timer stops polling during final grading. Only authorized reads return room or submission details. Grades use server receipt time, independent of queue wait.

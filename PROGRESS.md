@@ -1,6 +1,12 @@
 # ByteRival progress
 
-Updated 2026-12-14.
+Updated 2026-12-17.
+
+## 50-seat Code Battle (local verification)
+
+Online Judge supports 50 individual seats or two teams of 25. Existing lower admin settings still apply. The compiler runs serially with a 60-job default queue, server receipt times, adaptive client polling and coalesced updates. No changes to the database schema, official scoring or hosting plan.
+
+In isolated PostgreSQL, 50 fictional accounts on one IP joined over HTTP with 50 live sockets. Real WASI C, C++ and Python checked 950 cases per round. Solo submissions arrived in the final 3.5 seconds, with 125 ms p95 acknowledgement, 23.38 s through final polling, 50 accepted and 12,500 points. Teams recorded 106 ms p95, 21.53 s, two awards and 48 already-solved cancellations. Both rounds had zero disconnects and no duplicate scores. The 51st join was denied. Chrome verified lecturer and student selectors at 1440 and 390 px. Lint, build, 129 SQLite and 129 PostgreSQL-mode tests and nine learning browser tests passed. See scripts/verify-battle50.mjs and docs/code/online-judge.md. Render Free timing and capacity remain unverified. No production rollout.
 
 ## Verified execution pilot
 

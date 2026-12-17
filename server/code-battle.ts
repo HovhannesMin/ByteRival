@@ -86,13 +86,21 @@ function compatible(room:Room,current:BattleProfile|null){
   return pin.provider===current.provider&&pin.configuration===current.configuration&&pin.hidden===current.hidden&&
     pin.maxPlayers<=current.maxPlayers&&languages.every(key=>pin.compilers[key]&&pin.compilers[key]===current.compilers[key])
 }
-export async function eligibleGroup(db:DB,lecturer:string,group:string,account?:string){
+export async function eligibleGroup(db:DB,lecturer:string,group:string,subject?:string|{battle:string}){
+  // Recheck the entire roster at start in one query, with the same linked-account
+  // predicate as individual joins. Both SQL expressions below are fixed constants.
+  const roster=typeof subject==='object'
+  const account=roster?'p.account_id':'?'
+  const member=`EXISTS (SELECT 1 FROM memberships m JOIN students s ON s.id=m.student_id
+    WHERE m.group_id=g.id AND m.archived=0 AND s.archived=0 AND s.owner=c.owner AND
+    (s.id=${account} OR EXISTS (SELECT 1 FROM student_account_links l
+      WHERE l.student_id=s.id AND l.owner=c.owner AND l.account_id=${account})))`
+  const check=roster
+    ? ` AND NOT EXISTS (SELECT 1 FROM code_battle_players p WHERE p.battle_id=? AND NOT ${member})`
+    : subject !== undefined ? ' AND '+member : ''
+  const args=roster?[subject.battle]:subject !== undefined?[subject,subject]:[]
   const found=await db.one(`SELECT 1 FROM groups g JOIN courses c ON c.id=g.course_id
-    WHERE g.id=? AND c.owner=? AND c.archived=0 AND g.archived=0 `+(account?`
-    AND EXISTS (SELECT 1 FROM memberships m JOIN students s ON s.id=m.student_id
-      WHERE m.group_id=g.id AND m.archived=0 AND s.archived=0 AND s.owner=c.owner AND
-       (s.id=? OR EXISTS(SELECT 1 FROM student_account_links l
-        WHERE l.student_id=s.id AND l.owner=c.owner AND l.account_id=?)))`:''),group,lecturer,...(account?[account,account]:[]))
+    WHERE g.id=? AND c.owner=? AND c.archived=0 AND g.archived=0`+check,group,lecturer,...args)
   if(!found)throw new Problem(403,'This battle requires active group membership.')
 }
 async function access(db:DB,actor:Actor,key:string,hostOnly=false){

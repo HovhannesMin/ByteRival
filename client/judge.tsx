@@ -3,7 +3,7 @@ import { Play, Send, Terminal, LoaderCircle, CheckCircle2, History } from 'lucid
 import { api } from './api'
 import { useTranslation } from './i18n'
 import { useResource } from './state'
-import { pending, type Language, type Job, type Status, type Dashboard } from '../shared/judge'
+import { battleSeats, pending, type Language, type Job, type Status, type Dashboard } from '../shared/judge'
 import './judge.css'
 export type Mode = {
   role: 'student' | 'lecturer'
@@ -46,8 +46,10 @@ export function TerminalPanel({
         const next = await api<Job>(base + '/' + key)
         if (!live) return
         set(next)
-        if (pending(next.status)) handle = window.setTimeout(poll, 850)
-        else {
+        if (pending(next.status)) {
+          const delay = next.status === 'Queued' ? Math.min(8000, 1000 + (next.position ?? 1) * 120) : 1000
+          handle = window.setTimeout(poll, delay + Math.random() * 200)
+        } else {
           track('')
           refresh()
         }
@@ -156,7 +158,8 @@ export function TerminalPanel({
           ) : (
             <Terminal size={16} />
           )}{' '}
-          {job?.status || (busy ? '…' : 'Console')} {job?.total ? job.passed + ' / ' + job.total : ''}
+          {job?.status || (busy ? '…' : 'Console')}
+          {job?.position ? (hy ? ' · Հերթում №' : ' · Queue #') + job.position : ''} {job?.total ? job.passed + ' / ' + job.total : ''}
         </strong>
         {result && (
           <>
@@ -244,7 +247,7 @@ export function JudgeAdmin() {
       <p>
         C11 · C++17 · Python ·{' '}
         {v.ready
-          ? 'Online Judge, Code Battle & CTF · ' + v.cfg.seats + ' seats'
+          ? 'Online Judge, Code Battle & CTF · ' + battleSeats(v.cfg) + ' seats'
           : 'Competition launches paused'}{' '}
         · {v.rateLimited} throttled since restart
       </p>

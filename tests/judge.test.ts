@@ -1,8 +1,9 @@
 import { it, expect } from 'vitest'
 import { compare, evaluate, pin, type Gateway } from '../server/judge-gateway'
-import { exercise, jobRequest } from '../shared/judge'
+import { sprintAttempts } from '../shared/sprint'
+import { battleSeats, options, exercise, jobRequest } from '../shared/judge'
 import { openDatabase, id } from '../server/db'
-import { submit, cycle, addExercise, type Competition } from '../server/online-judge'
+import { settings, submit, cycle, addExercise, type Competition } from '../server/online-judge'
 const empty: Competition = {
   seat: async () => {
     throw Error()
@@ -87,6 +88,42 @@ it('prevents client verdicts and duplicate or competing jobs, reclaims stale lea
     expect(await db.all('SELECT status,retries,passed FROM judge_jobs')).toEqual([
       { status: 'Service Unavailable', retries: 1, passed: 0 },
     ])
+  } finally {
+    await db.close()
+  }
+})
+
+it('admits a full class, honors lower policy limits and grades work after a long queue wait', async () => {
+  const db = await openDatabase(':memory:')
+  try {
+    const cfg = await settings(db)
+    expect(battleSeats(cfg)).toBe(50)
+    expect(battleSeats({ ...cfg, queue: 8 })).toBe(8)
+    expect(battleSeats({ ...cfg, seats: 4 })).toBe(4)
+    expect(options.safeParse({ ...cfg, seats: 51 }).success).toBe(false)
+    expect(sprintAttempts('teams', 50)).toBe(25)
+    expect(sprintAttempts('solo', 50)).toBe(5)
+    expect(sprintAttempts('teams', 4)).toBe(5)
+    const version = await addExercise(db, p, 'library')
+    const x = jobRequest.parse({
+      language: 'Python',
+      source: 'print(3)',
+      request: id(),
+      kind: 'submit',
+      version,
+      stdin: '',
+    })
+    const earlier = Date.now() - 15 * 60000
+    const { id: key } = await submit(db, { key: 'queued', teacher: false }, x, empty, provider, earlier)
+    await cycle(db, empty, {
+      ...provider,
+      execute: async (work) =>
+        work.inputs.map((_, i) => ({ stdout: i ? '0' : '3', stderr: '', status: 'Accepted', exit: 0 })),
+    })
+    expect(await db.one('SELECT status,received FROM judge_jobs WHERE id=?', key)).toEqual({
+      status: 'Accepted',
+      received: earlier,
+    })
   } finally {
     await db.close()
   }

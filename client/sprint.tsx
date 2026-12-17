@@ -1,4 +1,5 @@
-import type { Language, Status } from '../shared/judge'
+import { sprintAttempts } from '../shared/sprint'
+import { battleSeats, type Language, type Status } from '../shared/judge'
 import { judgeLanguages } from '../shared/learning-code'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -60,7 +61,7 @@ function Setup({ role, path }: { role: Role; path: string }) {
     [filter, search] = useState('')
   const [mode, modeTo] = useState<Mode>('duel'),
     [group, pick] = useState(''),
-    [capacity, size] = useState(4),
+    [requested, size] = useState(4),
     [minutes, time] = useState(10)
   const [title, label] = useState(t('Algorithm sprint', 'Ալգորիթմների մրցույթ')),
     [tasks, choose] = useState([0]),
@@ -77,6 +78,10 @@ function Setup({ role, path }: { role: Role; path: string }) {
       answer: '',
       points: 250,
     })
+  const limit = code ? (engine.data ? battleSeats(engine.data.cfg) : 4) : 6
+  const capacities = Array.from({length: limit}, (_, i) => i + 1)
+    .filter(n => mode === 'teams' ? n >= 4 && n % 2 === 0 : n >= 2)
+  const capacity = capacities.includes(requested) ? requested : (capacities.at(-1) ?? 4)
   async function launch(action: string) {
     wait(true)
     fail('')
@@ -220,7 +225,7 @@ function Setup({ role, path }: { role: Role; path: string }) {
               <label>
                 {t('Players', 'Մասնակիցներ')}
                 <select value={capacity} onChange={(e) => size(+e.target.value)}>
-                  {(mode === 'teams' ? [4, 6] : [2, 3, 4, 5, 6]).filter(n=>!code||n<=(engine.data?.cfg.seats??4)).map((n) => (
+                  {capacities.map((n) => (
                     <option value={n} key={n}>
                       {mode === 'teams' ? n / 2 + ' vs ' + n / 2 : n}
                     </option>
@@ -241,7 +246,7 @@ function Setup({ role, path }: { role: Role; path: string }) {
             </label>
           </div>
           <div className="bs-bar">
-            <button type="button" aria-pressed={!code} onClick={() => enable(false)}>
+            <button type="button" aria-pressed={!code} onClick={() => { enable(false); if (requested > 6) size(4) }}>
               {t('Three outputs', 'Երեք արդյունք')}
             </button>
             <button type="button" aria-pressed={code} onClick={() => enable(true)}>
@@ -249,7 +254,7 @@ function Setup({ role, path }: { role: Role; path: string }) {
             </button>
             <small>
               {engine.data?.ready
-                ? 'WASI · ' + engine.data.cfg.seats + ' ' + t('seats', 'տեղ')
+                ? 'WASI · ' + battleSeats(engine.data.cfg) + ' ' + t('seats', 'տեղ')
                 : engine.data?.reason || engine.error}
             </small>
           </div>
@@ -428,10 +433,18 @@ function Setup({ role, path }: { role: Role; path: string }) {
           )}
           <small>
             {t(
-              'Five attempts per side per problem. Points, then solve count, then earliest final solve. First Blood is cosmetic. Lobbies expire in 30 minutes.',
-              'Յուրաքանչյուր խնդրի համար կողմն ունի 5 փորձ։ Հաշվվում են միավորները, հետո լուծվածների քանակը, ապա վերջին լուծման ժամանակը։ Առաջին լուծման համար բոնուս չկա։ Մուտքը փակվում է 30 րոպեից։',
+              sprintAttempts(mode, capacity) + ' attempts per side per problem. Points, then solve count, then earliest final solve. First Blood is cosmetic. Lobbies expire in 30 minutes.',
+              'Յուրաքանչյուր խնդրի համար կողմն ունի ' + sprintAttempts(mode, capacity) + ' փորձ։ Հաշվվում են միավորները, հետո լուծվածների քանակը, ապա վերջին լուծման ժամանակը։ Առաջին լուծման համար բոնուս չկա։ Մուտքը փակվում է 30 րոպեից։',
             )}
           </small>
+          {code && mode !== 'duel' && capacity > 6 && (
+            <small>
+              {t(
+                'Solutions are checked one at a time. Ranking uses the submission time, even if judging finishes after the timer.',
+                'Լուծումները ստուգվում են հերթով։ Դասակարգման համար հաշվի է առնվում ուղարկելու պահը, նույնիսկ եթե ստուգումն ավարտվի ժամանակը լրանալուց հետո։',
+              )}
+            </small>
+          )}
           {teacher && !data.groups.length && (
             <p>{t('Create an active group first.', 'Նախ ստեղծեք ակտիվ խումբ։')}</p>
           )}
@@ -442,7 +455,7 @@ function Setup({ role, path }: { role: Role; path: string }) {
                 ? !challenge.length ||
                   !languages.length ||
                   !engine.data?.ready ||
-                  (mode !== 'duel' && capacity > engine.data.cfg.seats)
+                  (mode === 'duel' ? limit < 2 : capacity > limit)
                 : !tasks.length && !custom) ||
               (teacher && !data.groups.length)
             }
@@ -573,10 +586,10 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
         debounce = window.setTimeout(() => {
           debounce = undefined
           refresh()
-        }, 200)
+        }, 200 + Math.random() * 350)
     }
     socket.on('refresh', sync).on('connect', sync)
-    const tick = window.setInterval(sync, 5000)
+    const tick = window.setInterval(sync, 12000 + Math.random() * 3000)
     return () => {
       socket.disconnect()
       clearInterval(tick)
@@ -584,7 +597,7 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
     }
   }, [id, role, done, refresh])
   useEffect(() => {
-    if (!r || done) return
+    if (!r || done || r.phase === 'judging') return
     const boundary = r.phase === 'countdown' ? r.start : r.end
     if (!boundary) return
     const timeout = setTimeout(refresh, Math.max(100, boundary - r.now + 100))
@@ -687,7 +700,7 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
           ))}
           <small>
             {r.languages
-              ? 'Online Judge · 5 attempts · ' + r.languages.join(' / ')
+              ? 'Online Judge · ' + sprintAttempts(r.mode, r.capacity) + t(' attempts per side · ', ' փորձ յուրաքանչյուր կողմին · ') + r.languages.join(' / ')
               : t(
                   'Five attempts per side per problem. Run the code locally and submit three integers. Ranking uses points, then solve count, then time of the last solve.',
                   'Յուրաքանչյուր կողմը մեկ խնդրի համար ունի 5 փորձ։ Կոդը գործարկեք ձեր սարքում և ուղարկեք երեք ամբողջ թիվ։ Հաշվվում են միավորները, լուծումների քանակն ու վերջին լուծման ժամանակը։',

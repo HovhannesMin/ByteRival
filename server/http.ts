@@ -7,6 +7,7 @@ import { askAiRouter } from './learning-ask'
 import { aiProvider } from './learning-ai'
 import { aiRouting } from './multi-ai'
 import { quizGeneration, quizGenerationInput } from './learning-quiz-ai'
+import {battleSeats} from '../shared/judge'
 import {wasi} from './judge-gateway'
 import {settings as judgeConfig,judgeRouter} from './online-judge'
 import {sprintRouter,sprintCompetition} from './sprint'
@@ -425,7 +426,7 @@ export function buildApi(db: DB, games: GameEngine, notify: (room: string) => vo
     const cfg=await judgeConfig(db)
     const {n}=required(await db.one<{n:number}>("SELECT count(*) AS n FROM judge_library WHERE owner='library' AND published=1"))
     const ready=wasi.healthy&&cfg.enabled
-    res.set('Cache-Control','no-store').json({ready,problems:n,seats:ready?cfg.seats:0,compiler:ready?wasi.pin:null})
+    res.set('Cache-Control','no-store').json({ready,problems:n,seats:ready?battleSeats(cfg):0,compiler:ready?wasi.pin:null})
   })
   api.get('/learning/features' , limit(60, 60_000, 'Too many requests.'), async (_req, res) => res.json(await learningFlags(db)))
   api.get('/learning/me', limit(45, 60_000, 'Too many requests.'), async (req,res) => {
