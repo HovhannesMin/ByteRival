@@ -8,6 +8,7 @@ import './judge.css'
 export type Mode = {
   role: 'student' | 'lecturer'
   slug?: string
+  initial?: Language
   version?: string
   card?: number
   room?: string
@@ -19,7 +20,9 @@ export function TerminalPanel({
   source,
   lang,
   restore,
+  onVerdict,
 }: {
+  onVerdict?: () => void
   ctx: Mode
   source: string
   lang: Language
@@ -51,6 +54,7 @@ export function TerminalPanel({
           handle = window.setTimeout(poll, delay + Math.random() * 200)
         } else {
           track('')
+          if(next.kind==='submit')onVerdict?.()
           refresh()
         }
       } catch (e) {
@@ -65,7 +69,7 @@ export function TerminalPanel({
       live = false
       clearTimeout(handle)
     }
-  }, [base, key, refresh])
+  }, [base, key, refresh,onVerdict])
   async function submit(kind: string) {
     send(true)
     fail('')
@@ -179,7 +183,7 @@ export function TerminalPanel({
           </>
         )}
       </div>
-      <details>
+      {!ctx.slug&&<details>
         <summary>
           <History size={16} /> {hy ? 'Իմ ուղարկած լուծումները' : 'My submissions'}
         </summary>
@@ -203,7 +207,7 @@ export function TerminalPanel({
             {hy ? 'Բեռնել կոդը' : 'Load code into editor'}
           </button>
         )}
-      </details>
+      </details>}
     </section>
   )
 }

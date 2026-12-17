@@ -51,6 +51,16 @@ for (let i = 1; i <= 51; i += 3)
   )
 const players = clients.slice(0, 50)
 await Promise.all(players.map(async (p) => assert((await p(api + '/availability')).ready)))
+async function acceptedByPlayer() {
+  return Promise.all(
+    players.map(
+      async (p) =>
+        (await p(api + '/progress')).records.find((row) => row.slug === 'signal-desk-total-frames')
+          ?.accepted ?? 0,
+    ),
+  )
+}
+const before = await acceptedByPlayer()
 const mode = process.argv.includes('--teams') ? 'teams' : 'solo'
 const x = {
   title: 'Fixture 50',
@@ -204,6 +214,12 @@ try {
       .sort((a, b) => a - b),
   )
   assert.equal(final.reports.length, 50)
+  const after = await acceptedByPlayer()
+  assert.deepEqual(
+    after,
+    before.map((n, i) => n + Number(results[i].status === 'Accepted')),
+  )
+  console.log('PASS individual progress credited only to accepted authors', sides)
   assert.equal(drops + errors, 0)
   assert(Math.min(...updates) > 0)
   console.log(

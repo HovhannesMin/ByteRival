@@ -1,4 +1,5 @@
 import {supervise} from './judge-process'
+import {progressEvents} from './problem-progress'
 import {runQueue} from './online-judge'
 import {sprintEvents,sprintCompetition} from './sprint'
 import { startLearningRetention } from './learning-control'
@@ -107,6 +108,7 @@ const io = new Server(server, {
   },
 })
 sprintEvents(io,db,cookie=>signedIn(db,cookie))
+progressEvents(io,db,cookie=>signedIn(db,cookie))
 const errorMessage = (error: unknown) =>
   error instanceof Problem ? error.message : 'The room is temporarily unavailable.'
 const roomOwner = async (cookie: string | undefined, game: NonNullable<Awaited<ReturnType<GameEngine['game']>>>) => {

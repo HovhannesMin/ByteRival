@@ -10,6 +10,7 @@ import { useResource } from './state'
 import { api } from './api'
 import { useTranslation } from './i18n'
 import { AuroraHero } from './aurora-experience'
+import { useProgress, StatusMark } from './problem-progress'
 import { Desk } from './code-study'
 import './sprint.css'
 type Role = 'student' | 'lecturer'
@@ -53,6 +54,11 @@ function Setup({ role, path }: { role: Role; path: string }) {
     [params] = useSearchParams(),
     teacher = role === 'lecturer'
   const { data, error } = useResource<Lobby>(root + role)
+  const personal=useProgress(role)
+  function personalRecord(version:string){
+    const entry=personal.data?.versions.find(p=>p.version===version)
+    return entry && personal.bySlug.get(entry.slug)
+  }
   const engine = useResource<Status>('/learning/judge/' + role)
   const [code, enable] = useState(params.get('judge') === '1'),
     [mystery, hide] = useState(false),
@@ -313,12 +319,13 @@ function Setup({ role, path }: { role: Role; path: string }) {
                       value={c.version}
                       disabled={challenge.length >= 10 || challenge.some((v) => v.version === c.version)}
                     >
-                      {c.difficulty} · {c.title}
+                      {personalRecord(c.version)?.accepted?'✓ ':''}{c.difficulty} · {c.title}
                     </option>
                   ))}
               </select>
               {challenge.map((v) => (
                 <div className="bs-line" key={v.version}>
+                  {!!personalRecord(v.version)?.accepted&&<StatusMark record={personalRecord(v.version)}/>}
                   <b>{engine.data?.catalog.find((c) => c.version === v.version)?.title}</b>
                   <input
                     type="number"
@@ -564,6 +571,20 @@ function Standings({ r }: { r: Sprint }) {
     </section>
   )
 }
+function PersonalResults({r,role}:{r:Sprint;role:Role}) {
+  const {data,bySlug}=useProgress(role)
+  const {t,name}=useWords()
+  const entries=r.cards.flatMap(card=>{
+    const problem=data?.versions.find(p=>p.version===card.open?.version)
+    return problem?[{card,slug:problem.slug}]:[]
+  })
+  if(!entries.length)return null
+  return <section className="sp-panel sp-grid"><b>{t('My Progress','Իմ առաջընթացը')}</b>
+    {entries.map(({slug,card})=><Link key={card.open?.version} to={(role==='student'?'/student':'')+'/universe/'+slug}>
+      <StatusMark label record={bySlug.get(slug)}/> · {name(card)}
+    </Link>)}
+  </section>
+}
 function Live({ id, role, path }: { id: string; role: Role; path: string }) {
   const go = useNavigate(),
     { t, name, phase } = useWords()
@@ -781,6 +802,7 @@ function Live({ id, role, path }: { id: string; role: Role; path: string }) {
       {done && (
         <>
           <Standings r={r} />
+          {r.phase==='finished'&&r.languages&&<PersonalResults r={r} role={role}/>}
           <Link to={path}>
             {t('New competition', 'Նոր մրցույթ')} <ArrowRight size={17} />
           </Link>

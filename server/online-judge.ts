@@ -14,6 +14,7 @@ import {
   type Dashboard,
 } from '../shared/judge'
 import { evaluate, wasi, pin, type Gateway } from './judge-gateway'
+import { notifyProgress, progressRoutes, restricted } from './problem-progress'
 import { verifiedLearner } from './learning-auth'
 
 const defaults: Dashboard['cfg'] = {
@@ -297,6 +298,7 @@ export async function cycle(db: DB, arena: Competition, provider: Gateway = wasi
     )
   })
   if (j.room) arena.signal(j.room)
+  if (j.kind === 'submit') notifyProgress({key:j.actor,teacher:j.role==='lecturer'})
 }
 let busy = false,
   scan = 0,
@@ -446,6 +448,7 @@ export function judgeRouter(
       scan = 0
       if (x.data.room) competition.signal(x.data.room)
     })
+    progressRoutes(api,db)
     api.get('/history', async (_, res) =>
       res.json(
         await db.all(
@@ -455,10 +458,9 @@ export function judgeRouter(
         ),
       ),
     )
-    api.get('/:id', async (req, res) =>
-      res.json(
-        required(
-          await db.one(
+    api.get('/:id', async (req, res) => {
+      const job = required(
+          await db.one<import('../shared/judge').Job>(
             `SELECT id,kind,language,room,version,card,received,status,passed,total,duration,source,stdin,diagnostic,
               CASE WHEN j.status='Queued' THEN (SELECT COUNT(*) FROM judge_jobs q
                 WHERE q.status IN ('Queued','Running') AND q.ordinal<=j.ordinal) END AS position
@@ -467,9 +469,13 @@ export function judgeRouter(
             res.locals.u.key,
             req.params.id,
           ),
-        ),
-      ),
-    )
+        )
+      if(job.source && await restricted(db,res.locals.u)) {
+        delete job.source
+        delete job.stdin
+      }
+      res.set('Cache-Control','private, no-store').json(job)
+    })
     api.delete('/:id', async (req, res) => {
       ensure(
         (

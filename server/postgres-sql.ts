@@ -3,6 +3,7 @@
 export function postgresQuery(sql: string) {
   let index = 0
   return sql
+    .replace(/\b(l\.body|b\.problem) ->/g, '$1::json ->')
     .replace(/^UPDATE code_battles SET problem=/, 'UPDATE judge_sprint_state SET problem=')
     .replace(/^DELETE FROM code_battle_players WHERE battle_id=/, 'DELETE FROM judge_lobby_seats WHERE battle_id=')
     .replace(/c\.rowid\b/g, 'c.sort_order')

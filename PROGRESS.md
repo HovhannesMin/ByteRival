@@ -2,6 +2,12 @@
 
 Updated 2026-12-17.
 
+## Personal Problem Arena
+
+Added permanent per-account status from trusted WASI verdicts, live progress updates, bookmarks, difficulty and personal acceptance statistics, combined filters, paginated private solution history and code restore. No schema changes. Production read-only preflight identified two qualifying Accepted submissions across the two roles. Both runs were excluded.
+
+Local verification included 131 tests in each database mode, nine learning browser tests, real Python submissions with reload and restart, English desktop and Armenian mobile, and real 50-person solo and team checks for individual credit. Run scripts/verify-progress.mjs with node --import tsx in the isolated judge fixture, then repeat with --persisted after restart. scripts/verify-battle50.mjs checks individual credit after each competition.
+
 ## 50-seat Code Battle (local verification)
 
 Online Judge supports 50 individual seats or two teams of 25. Existing lower admin settings still apply. The compiler runs serially with a 60-job default queue, server receipt times, adaptive client polling and coalesced updates. No changes to the database schema, official scoring or hosting plan.

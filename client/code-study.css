@@ -29,4 +29,4 @@
 .bs-desk .cm-editor{font-size:.9rem;min-height:19rem}
 .bs-desk .cm-scroller{max-height:60vh}
 .bs-wide{grid-template-columns:minmax(0,1fr)}
-@media(max-width:880px){.bs-desk{grid-template-columns:minmax(0,1fr)}.bs-row a{display:grid;grid-template-columns:minmax(0,1fr) auto}.bs-row strong{grid-column:1/-1}.bs-row a svg{display:none}.bs-row span{min-width:0}.bs-row button{padding:.4rem}.bs-desk article{padding:.85rem}}
+@media(max-width:880px){.bs-desk{grid-template-columns:minmax(0,1fr)}.bs-row a{display:grid;grid-template-columns:minmax(0,1fr) auto}.bs-row strong{grid-column:1/-1}.bs-row a>svg{display:none}.bs-row span{min-width:0}.bs-row button{padding:.4rem}.bs-desk article{padding:.85rem}}
